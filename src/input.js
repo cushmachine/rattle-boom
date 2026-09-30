@@ -1,3 +1,9 @@
+// One notch of a mouse wheel is 100-120 deltaY; a trackpad flick is a burst of
+// events a few units each. So a weapon swap is a THRESHOLD on accumulated delta
+// and not the sign of one event — otherwise a two-finger swipe cycles the gun
+// six times and you have no idea what you are holding.
+const WHEEL_NOTCH = 40
+
 export class Input {
   constructor(canvas, gate) {
     this.keys = new Set()
@@ -9,6 +15,9 @@ export class Input {
     this.onJump = () => {}
     this.onRespawn = () => {}
     this.onToggleTune = () => {}
+    this.onWeapon = () => {}        // fn(index) — 1 and 2, outright
+    this.onCycleWeapon = () => {}   // fn(+1 | -1) — the wheel
+    this._wheel = 0
 
     // Chrome rejects a re-lock made too soon after Esc; swallow it rather
     // than throw, the player can just click again.
@@ -26,6 +35,17 @@ export class Input {
     })
     document.addEventListener('mouseup', e => { if (e.button === 0) this.firing = false })
 
+    document.addEventListener('wheel', e => {
+      if (!this.locked) return
+      // A flick the other way is a NEW gesture, not a partial undo of the last
+      // one, so a sign change resets the accumulator rather than cancelling it.
+      if (Math.sign(e.deltaY) !== Math.sign(this._wheel)) this._wheel = 0
+      this._wheel += e.deltaY
+      if (Math.abs(this._wheel) < WHEEL_NOTCH) return
+      this._wheel = 0
+      this.onCycleWeapon(e.deltaY > 0 ? 1 : -1)
+    }, { passive: true })   // nothing here preventDefaults; the page cannot scroll
+
     document.addEventListener('mousemove', e => {
       if (!this.locked) return
       this.dx += e.movementX
@@ -38,6 +58,10 @@ export class Input {
       if (e.code === 'Space') { e.preventDefault(); this.onJump() }
       if (e.code === 'KeyR') this.onRespawn()
       if (e.code === 'KeyT') this.onToggleTune()
+      // Swapping has to be cheap and one-handed, and the left hand is spoken
+      // for: Q/E roll, SHIFT runs, WASD crawls. The digits and the wheel are
+      // what is left that never asks you to let go of anything.
+      if (e.code === 'Digit1' || e.code === 'Digit2') this.onWeapon(+e.code.slice(5) - 1)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
     addEventListener('blur', () => this.keys.clear())

@@ -436,6 +436,158 @@ export class Sfx {
     return this._ends(v, o)
   }
 
+
+  /**
+   * The sniper. Everything laser() is not: an octave lower, twice as long, with
+   * a body under it and a real tail into the room. It fires at most once a
+   * second, so it can afford what the AR cannot — the two guns have to be
+   * distinguishable with your eyes shut, and rate alone will not do that when
+   * one of them is a single round.
+   */
+  rifle() {
+    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    const j = 0.97 + Math.random() * 0.06
+    const v = this._voice('rifle')
+    const out = this._out(v, 0.45)   // wetter than the AR: a big gun in a metal box
+
+    const o = ctx.createOscillator()
+    o.type = 'sawtooth'
+    o.frequency.setValueAtTime(820 * j, t0)
+    o.frequency.exponentialRampToValueAtTime(88 * j, t0 + 0.14)
+    // Lowpass, where laser() uses a highpass: the AR has to cut through its own
+    // repeats, this one has to sound like mass.
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(3600, t0)
+    lp.frequency.exponentialRampToValueAtTime(700, t0 + 0.2)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.24, t0)
+    g.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.26)
+    o.connect(lp); lp.connect(g); g.connect(out)
+    v.nodes.push(o, lp, g)
+
+    // The crack. Brighter and 6x louder than the AR's 2 ms chip, and it is what
+    // actually reads as a heavy round leaving.
+    const nz = ctx.createBufferSource()
+    nz.buffer = this.noise
+    nz.playbackRate.value = 1.1
+    const nf = ctx.createBiquadFilter()
+    nf.type = 'highpass'
+    nf.frequency.value = 1400
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(0.22, t0)
+    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.07)
+    nz.connect(nf); nf.connect(ng); ng.connect(out)
+    v.nodes.push(nz, nf, ng)
+    nz.start(t0, Math.random() * 1.5, 0.1)
+
+    // And a thump you feel rather than hear. Sine, so it adds no grit.
+    const lo = ctx.createOscillator()
+    lo.type = 'sine'
+    lo.frequency.setValueAtTime(130, t0)
+    lo.frequency.exponentialRampToValueAtTime(46, t0 + 0.18)
+    const lg = ctx.createGain()
+    lg.gain.setValueAtTime(0.13, t0)
+    lg.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.22)
+    lo.connect(lg); lg.connect(out)
+    v.nodes.push(lo, lg)
+    lo.start(t0); lo.stop(t0 + 0.23)
+
+    o.start(t0); o.stop(t0 + 0.28)
+    return this._ends(v, o)
+  }
+
+  /**
+   * Overheat. `cleared` false is the lockout — a dull jammed clunk, deliberately
+   * unmusical and deliberately quiet, because you will hear it while holding a
+   * trigger that has stopped working and a loud one would be a punishment twice.
+   * `cleared` true is the vent: the same shape inverted, so "stopped" and
+   * "ready" are one sound played two ways round.
+   */
+  overheat(cleared = false) {
+    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    const v = this._voice('overheat')
+    const out = this._out(v, 0.25)
+    const dur = cleared ? 0.1 : 0.16
+
+    const o = ctx.createOscillator()
+    o.type = 'square'
+    o.frequency.setValueAtTime(cleared ? 240 : 430, t0)
+    o.frequency.exponentialRampToValueAtTime(cleared ? 540 : 150, t0 + dur)
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'lowpass'
+    bp.frequency.value = 1500
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(cleared ? 0.05 : 0.085, t0)
+    g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur)
+    o.connect(bp); bp.connect(g); g.connect(out)
+    v.nodes.push(o, bp, g)
+
+    // A hiss on the vent only. Steam is the one cue that needs no explaining.
+    if (cleared) {
+      const nz = ctx.createBufferSource()
+      nz.buffer = this.noise
+      nz.playbackRate.value = 0.8
+      const nf = ctx.createBiquadFilter()
+      nf.type = 'bandpass'
+      nf.frequency.value = 3800
+      nf.Q.value = 1.2
+      const ng = ctx.createGain()
+      ng.gain.setValueAtTime(0.0005, t0)
+      ng.gain.linearRampToValueAtTime(0.07, t0 + 0.03)
+      ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.24)
+      nz.connect(nf); nf.connect(ng); ng.connect(out)
+      v.nodes.push(nz, nf, ng)
+      nz.start(t0, Math.random() * 1.5, 0.3)
+    }
+
+    o.start(t0); o.stop(t0 + dur + 0.02)
+    return this._ends(v, o)
+  }
+
+  /**
+   * Swapping weapons. A mechanism, not a note: bright filtered noise and a small
+   * knock. It is the only confirmation that a mouse wheel flick did anything —
+   * the HUD says which gun you hold, but not that it just changed.
+   */
+  swap() {
+    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
+    const ctx = this.ctx
+    const t0 = ctx.currentTime
+    const v = this._voice('swap')
+    const out = this._out(v, 0.2)
+
+    const nz = ctx.createBufferSource()
+    nz.buffer = this.noise
+    nz.playbackRate.value = 1.4
+    const nf = ctx.createBiquadFilter()
+    nf.type = 'bandpass'
+    nf.frequency.value = 2600
+    nf.Q.value = 3.5
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(0.1, t0)
+    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.06)
+    nz.connect(nf); nf.connect(ng); ng.connect(out)
+    v.nodes.push(nz, nf, ng)
+    nz.start(t0, Math.random() * 1.5, 0.09)
+
+    const o = ctx.createOscillator()
+    o.type = 'triangle'
+    o.frequency.setValueAtTime(180, t0)
+    o.frequency.exponentialRampToValueAtTime(92, t0 + 0.05)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.07, t0)
+    g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.07)
+    o.connect(g); g.connect(out)
+    v.nodes.push(o, g)
+    o.start(t0); o.stop(t0 + 0.08)
+    return this._ends(v, o)
+  }
+
   // --------------------------------------------------------- hits and deaths
 
   /** A target coming apart, at the target. `size` 1 = a drone, 0.5 = a splash. */
@@ -758,6 +910,7 @@ export class Sfx {
 // once beats a try/catch at every call site in combat.js, and the log is fired
 // once so a fault is findable without flooding the console.
 for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
+  'rifle', 'overheat', 'swap',
   'pop', 'hit', 'damage', 'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]
   Sfx.prototype[k] = function (...a) {

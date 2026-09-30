@@ -12,19 +12,27 @@ const _mid = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 const _los = new THREE.Vector3()   // drone -> you. Kept off _oc: raySphere owns that
 const _bp = new THREE.Vector3()
-const _stop = new THREE.Vector3()  // where a shot ends. Kept off _mid: _beam owns that
+const _stop = new THREE.Vector3()  // where a shot ends. Kept off _mid: _streak owns that
+const _hitAt = new THREE.Vector3() // where an AR round connected. Off _stop: trace owns that
 const WHITE = new THREE.Color(0xffffff)
+// How long a drone stays white after a round that did not kill it. Not a CFG
+// dial: it is the frame budget of a flinch, not a thing to argue about.
+const HIT_FLASH = 0.13
 
-/** Soft radial dot. Billboarded and additive, so a target reads at any range. */
-function glowTexture() {
+/**
+ * Soft radial dot. Billboarded and additive, so a target reads at any range.
+ * Parameterised because a sprite's `color` MULTIPLIES the texture: tinting the
+ * pink one cyan gives you grey, which is how you lose a cyan round's halo.
+ */
+function glowTexture(mid = '255,140,180', edge = '255,60,110') {
   const N = 128
   const c = document.createElement('canvas')
   c.width = c.height = N
   const ctx = c.getContext('2d')
   const g = ctx.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
   g.addColorStop(0, 'rgba(255,255,255,1)')
-  g.addColorStop(0.25, 'rgba(255,140,180,0.75)')
-  g.addColorStop(1, 'rgba(255,60,110,0)')
+  g.addColorStop(0.25, 'rgba(' + mid + ',0.75)')
+  g.addColorStop(1, 'rgba(' + edge + ',0)')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, N, N)
   return new THREE.CanvasTexture(c)
@@ -36,8 +44,14 @@ export class Combat {
     this.world = world
     this.targets = []
     this.shots = 0
-    this.hits = 0
-    this.cooldown = 0
+    this.hits = 0      // rounds that CONNECTED, not drones killed. They stopped
+                       // being one number the moment a drone got a health pool:
+                       // the sniper kills in one, the AR needs three
+    this.kills = 0
+    this.onHit = null  // fn(killed). A callback and not fire()'s return value,
+                       // because an AR round lands up to 0.7 s AFTER the trigger
+                       // and the flash belongs to the landing
+    this._buildWeapons()
 
     this.clock = 0
 
@@ -67,7 +81,98 @@ export class Combat {
     this._buildBeams()
     this._buildPops()
     this._buildBolts()
+    this._buildRounds()
     this._buildTells()
+  }
+
+  // ---------------------------------------------------------------- weapons
+
+  /**
+   * Two guns that differ in KIND, not in a damage number.
+   *
+   *   SNIPER — a ray. Instant, exact, heavy, slow. It pays you for holding
+   *            still, which is what being attached to a rock already is.
+   *   AR     — a THING that flies, at arBoltSpeed. Fast, weak, and past about
+   *            75 m you have to lead a crossing target (the crossover maths is
+   *            in config.js). It pays you for volume and for tumbling.
+   *
+   * Every number is a GETTER onto CFG rather than a copy. A weapon table that
+   * snapshots CFG at boot is a tuning panel that silently stops working for half
+   * the game, and that failure is invisible — the slider still moves.
+   *
+   * Heat is PER WEAPON, so a swap is the way out of a lockout. That is
+   * deliberate and it is the mechanical argument for carrying two: the decision
+   * the heat creates is "burn the rest of this magazine or change hands".
+   */
+  _buildWeapons() {
+    const mk = (name, slot, hitscan, keys) => ({
+      name, slot, hitscan, cooldown: 0, heat: 0, locked: false, ...keys,
+    })
+    this.weapons = [
+      mk('AR', 1, false, {
+        // The AR fires at fireInterval: that is the rate the old single gun had,
+        // and that gun was an AR in everything but the travel time.
+        get interval() { return CFG.fireInterval },
+        get damage() { return CFG.arDamage },
+        get heatRate() { return CFG.arHeat },
+        get coolRate() { return CFG.arCool },
+      }),
+      mk('SNIPER', 2, true, {
+        get interval() { return CFG.sniperInterval },
+        get damage() { return CFG.sniperDamage },
+        get heatRate() { return CFG.sniperHeat },
+        get coolRate() { return CFG.sniperCool },
+      }),
+    ]
+    this.weaponIndex = 0
+    this.onWeapon = null   // fn(weapon) — main.js redraws the HUD off this
+  }
+
+  get weapon() { return this.weapons[this.weaponIndex] }
+  get heat() { return this.weapon.heat }
+  get locked() { return this.weapon.locked }
+
+  /**
+   * The ACTIVE weapon's cooldown, as a property. Every script in scratchpad/
+   * zeroes `combat.cooldown` to fire on demand and none of them should have to
+   * learn about a weapon table to keep doing it.
+   */
+  get cooldown() { return this.weapon.cooldown }
+  set cooldown(v) { this.weapon.cooldown = v }
+
+  /** Heat is not reset by a swap — see _buildWeapons. */
+  selectWeapon(i) {
+    const n = this.weapons.length
+    const next = ((i % n) + n) % n
+    if (next === this.weaponIndex) return false
+    this.weaponIndex = next
+    // The gun you just drew cannot fire the frame the last one did. Without this
+    // the mouse wheel is a rate-of-fire exploit: two intervals, interleaved.
+    this.weapon.cooldown = Math.max(this.weapon.cooldown, CFG.fireInterval)
+    sfx.swap()
+    this.onWeapon?.(this.weapon)
+    return true
+  }
+
+  cycleWeapon(dir = 1) { return this.selectWeapon(this.weaponIndex + (dir >= 0 ? 1 : -1)) }
+
+  /**
+   * Heat sheds on BOTH guns, stowed or not — putting the AR away has to actually
+   * cool it, or the swap is a dodge rather than a trade.
+   *
+   * The lockout ends at heatReset and not at 1, and the hysteresis is the load-
+   * bearing half: release it the instant heat leaves the ceiling and topping out
+   * buys you one round per frame up there, which is the opposite of a punishment.
+   */
+  _cool(dt) {
+    for (const w of this.weapons) {
+      w.cooldown = Math.max(0, w.cooldown - dt)
+      w.heat = Math.max(0, w.heat - w.coolRate * dt)
+      if (w.locked && w.heat <= CFG.heatReset) {
+        w.locked = false
+        if (w === this.weapon) sfx.overheat(true)
+      }
+    }
   }
 
   // ---------------------------------------------------------------- targets
@@ -100,6 +205,8 @@ export class Combat {
         dead: 0,    // seconds left before it comes back
         charge: 0,  // >0 = winding up a shot; the tell is drawn off this
         reload: 0,  // seconds until it may wind up again
+        hp: CFG.targetHp,
+        flash: 0,   // s of white left on a hit that did NOT kill it
       }
       this._respawn(t)
       this.scene.add(mesh)
@@ -121,6 +228,8 @@ export class Combat {
     t.mesh.visible = true
     t.dead = 0
     t.charge = 0
+    t.hp = CFG.targetHp
+    t.flash = 0
     sfx.cancel(t)   // it may have died mid-wind-up; the tone must not outlive it
     // A drone that pops back in your face and fires the same frame is a hit you
     // could not have read. Give every fresh one most of a reload of grace.
@@ -167,10 +276,14 @@ export class Combat {
     // you notice one drifting behind you.
     this.clock += dt
     const pulse = 0.75 + 0.25 * Math.sin(this.clock * 2.4)
-    for (const t of this.targets) t.mesh.children[1].material.opacity = pulse
+    for (const t of this.targets) {
+      t.mesh.children[1].material.opacity = pulse
+      if (t.flash > 0) t.flash = Math.max(0, t.flash - dt)
+    }
 
-    this.cooldown = Math.max(0, this.cooldown - dt)
+    this._cool(dt)
     this._fadeBeams(dt)
+    this._flyRounds(dt)
     this._fadePops(dt)
 
     // Return fire runs after the drift, so a drone's line of sight is tested
@@ -231,6 +344,9 @@ export class Combat {
     // this it arrives at the new body the frame after it respawns.
     for (const b of this.bolts) { b.live = false; b.mesh.visible = false }
     for (const t of this.targets) { t.charge = 0; t.reload = CFG.droneReload * 0.5 }
+    // Dying hands you a cool weapon. Coming back locked out is a punishment for
+    // the death you already paid for.
+    for (const w of this.weapons) { w.heat = 0; w.locked = false; w.cooldown = 0 }
     sfx.cancelAll()
   }
 
@@ -395,11 +511,15 @@ export class Combat {
       const halo = t.mesh.children[1]
       if (t.dead > 0 || t.charge <= 0) {
         // Reset every frame rather than on the edge: one missed transition and
-        // a drone stays white-hot for the rest of the session.
+        // a drone stays white-hot for the rest of the session. Which is also why
+        // the hit flash is driven from its own timer HERE rather than written
+        // onto the halo at the moment of impact — this loop would wipe it the
+        // very next frame, and a one-frame flinch is not a flinch.
         if (t.tell.visible) t.tell.visible = false
-        halo.scale.setScalar(CFG.targetRadius * 4.5)
-        halo.material.color.copy(HOT)
-        t.mesh.material.emissiveIntensity = 2.2
+        const f = Math.max(0, t.flash) / HIT_FLASH
+        halo.scale.setScalar(CFG.targetRadius * (4.5 + 5 * f))
+        halo.material.color.copy(HOT).lerp(WHITE, 0.8 * f)
+        t.mesh.material.emissiveIntensity = 2.2 + 6 * f
         continue
       }
 
@@ -450,8 +570,8 @@ export class Combat {
    * shot at your own feet you actually asked for.
    */
   trace(player, out = _stop) {
-    const origin = player.pos
-    const dir = player.aimDir
+    const origin = this.shotOrigin(player)
+    const dir = this.shotDir(player)
 
     // Nearest target on the line...
     let best = null, bestT = Infinity
@@ -472,40 +592,214 @@ export class Combat {
     return { target: null, surface: null, dist: CFG.range, point: out.copy(origin).addScaledVector(dir, CFG.range) }
   }
 
-  /** Hitscan along the player's own aim. Returns true if a target died. */
+  /**
+   * THE origin and direction of every shot, hitscan and projectile alike, in
+   * one place each. Both are the BODY's, never the camera's.
+   *
+   * Nothing is ignored, and the reason is the comment above trace(): the body is
+   * seated exactly playerRadius off a CONVEX hull, so an outward aim cannot
+   * touch the rock you are standing on at any range. That is what closed the
+   * shoot-through-your-own-rock exploit, and an AR round launched from here
+   * inherits it for free.
+   *
+   * Whether a shot should instead come from the camera is an open question. When
+   * it is answered these two lines are what change, and nothing else asks.
+   */
+  shotOrigin(player) { return player.pos }
+  shotDir(player) { return player.aimDir }
+
+  /**
+   * Pull the trigger. Returns true if a round LEFT — not whether it hit, which
+   * the AR genuinely cannot know yet: at 150 m its round is still 0.4 s from the
+   * target. Hits arrive on this.onHit instead, and the delay is the point.
+   */
   fire(player) {
-    if (this.cooldown > 0) return false
-    this.cooldown = CFG.fireInterval
+    const w = this.weapon
+    if (w.locked || w.cooldown > 0) return false
+    w.cooldown = w.interval
     this.shots++
-    sfx.laser()
+    w.heat = Math.min(1, w.heat + w.heatRate)
+    if (w.heat >= 1) { w.locked = true; sfx.overheat(false) }
 
-    const shot = this.trace(player)
-    // _beam mutates a scratch vector of its own, so hand it the trace's point
-    // and not a shared one: aliasing the two is what made the drawn bolt on a
-    // HIT come out the length of the muzzle's distance from the world origin.
-    this._beam(player, shot.point)
-    if (!shot.target) return false
-
-    const best = shot.target
-    this.hits++
-    this._pop(best.mesh.position)
-    sfx.pop(best.mesh.position)
-    sfx.hit()
-    sfx.cancel(best)   // shot mid-wind-up: kill the tone with the drone
-    best.dead = CFG.targetRespawn
-    best.mesh.visible = false
+    if (w.hitscan) this._snipe(player, w)
+    else this._launchRound(player, w)
     return true
   }
 
+  /** Hitscan. Instant and exact; what it leaves behind is a streak, not a bolt. */
+  _snipe(player, w) {
+    sfx.rifle()
+    const shot = this.trace(player)
+    // _streak mutates a scratch vector of its own, so hand it the trace's point
+    // and not a shared one: aliasing the two is what made the drawn bolt on a
+    // HIT come out the length of the muzzle's distance from the world origin.
+    this._streak(player, shot.point)
+    if (shot.target) this._damage(shot.target, w.damage, shot.target.mesh.position)
+    else {
+      // It chips whatever it lands on. The sniper's impact gets a sound because
+      // it fires at most once a second; the AR's does not — eight of those a
+      // second is a rattle, and the shot going off is already the sound of it.
+      this._pop(shot.point, 0.4)
+      sfx.pop(shot.point, 0.4)
+    }
+  }
+
+  /**
+   * A round connects. Drones have a pool (targetHp) so that "heavy" and "weak"
+   * are claims about the same target rather than vibes: the sniper is one round,
+   * the AR is three.
+   *
+   * Anything that survives flashes white. Without that, a non-lethal hit is
+   * indistinguishable from a miss at any range worth the name, and the whole
+   * texture of firing a weak gun in volume goes with it.
+   */
+  _damage(t, amount, at) {
+    this.hits++
+    t.hp -= amount
+    const killed = t.hp <= 0
+    this._pop(at, killed ? 1 : 0.45)
+    sfx.pop(at, killed ? 1 : 0.45)
+    if (killed) {
+      this.kills++
+      sfx.hit()
+      sfx.cancel(t)   // shot mid-wind-up: kill the tone with the drone
+      t.dead = CFG.targetRespawn
+      t.charge = 0
+      t.mesh.visible = false
+    } else {
+      t.flash = HIT_FLASH
+    }
+    this.onHit?.(killed)
+    return killed
+  }
+
+  // -------------------------------------------------------- the AR's rounds
+
+  _buildRounds() {
+    // Cyan, where a drone's bolt is pink: hue alone says whose round it is.
+    // A head AND a trail, and the trail is the half that matters — a 0.4 m dot
+    // moving 6 m per frame is a flickering pixel, while a streak dragged behind
+    // it is what the eye reads as one object travelling.
+    this.glowCool = glowTexture('170,232,255', '60,170,255')
+    const head = new THREE.SphereGeometry(0.26, 8, 6)
+    const tail = new THREE.CylinderGeometry(0.16, 0.012, 1, 6, 1, true)
+    tail.translate(0, -0.5, 0)  // pivot at the HEAD, body hanging back along -Y
+    this.rounds = []
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Mesh(head, new THREE.MeshBasicMaterial({
+        color: 0xe8fcff, transparent: true, opacity: 1, fog: false,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }))
+      const trail = new THREE.Mesh(tail, new THREE.MeshBasicMaterial({
+        color: BEAM, transparent: true, opacity: 0.75, fog: false,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }))
+      trail.frustumCulled = false // rescaled every frame; culling misjudges it
+      m.add(trail)
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glowCool, color: 0xbff0ff, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      }))
+      // 2.6 m of halo on a 0.26 m head. Sized off the RANGE it has to survive,
+      // not off the round: at 150 m this is 8 px and the head alone is under one,
+      // and a round you cannot see leave is a round you cannot learn to lead.
+      halo.scale.setScalar(2.6)
+      m.add(halo)
+      m.visible = false
+      this.scene.add(m)
+      this.rounds.push({
+        mesh: m, trail, pos: new THREE.Vector3(), dir: new THREE.Vector3(),
+        flown: 0, live: false, damage: 0,
+      })
+    }
+    this.nextRound = 0
+  }
+
+  _launchRound(player, w) {
+    sfx.laser()
+    const r = this.rounds[this.nextRound = (this.nextRound + 1) % this.rounds.length]
+    r.dir.copy(this.shotDir(player))
+    r.pos.copy(this.shotOrigin(player))
+    // Drawn at the true ray and not offset to the hand, unlike the old beam.
+    // A beam was a static line and you could see where it started, so starting
+    // it at the navel read as a bug; a round is 6 m downrange on its first drawn
+    // frame and the only thing that ever shows the origin is the tail of its
+    // trail, one frame, at contact range.
+    r.flown = 0
+    r.damage = w.damage
+    r.live = true
+    r.mesh.position.copy(r.pos)
+    r.mesh.visible = true
+    r.trail.quaternion.setFromUnitVectors(_up, r.dir)
+    r.trail.scale.set(1, 0.01, 1)
+  }
+
+  /**
+   * Same shape as _flyBolts (the drones' return fire) and for the same reason:
+   * BOTH hits along this frame's segment, nearer one wins. Getting that order
+   * wrong is how a round passes through the rock something is hiding behind and
+   * kills it anyway.
+   *
+   * The wall sweep ignores nothing, exactly as the hitscan ignores nothing.
+   */
+  _flyRounds(dt) {
+    const step = CFG.arBoltSpeed * dt
+    for (const r of this.rounds) {
+      if (!r.live) continue
+
+      let best = null, bestT = Infinity
+      for (const t of this.targets) {
+        if (t.dead > 0) continue
+        const d = raySphere(r.pos, r.dir, t.mesh.position, CFG.targetRadius)
+        if (d !== null && d <= step && d < bestT) { bestT = d; best = t }
+      }
+      const wall = this.world.sweep(r.pos, r.dir, step)
+      const wallT = wall ? r.pos.distanceTo(wall.point) : Infinity
+
+      if (best && bestT <= wallT) {
+        this._damage(best, r.damage, _hitAt.copy(r.pos).addScaledVector(r.dir, bestT))
+        this._kill(r)
+        continue
+      }
+      if (wallT <= step) {
+        this._pop(wall.point, 0.4)   // visual only — see _snipe
+        this._kill(r)
+        continue
+      }
+
+      r.pos.addScaledVector(r.dir, step)
+      r.flown += step
+      r.mesh.position.copy(r.pos)
+      // The trail cannot be longer than the round has flown, or a point-blank
+      // shot draws a streak out of the back of your own head.
+      r.trail.scale.y = Math.min(CFG.arTrail, r.flown)
+      if (r.flown >= CFG.arBoltRange) this._kill(r)
+    }
+  }
+
+  /** Rounds that CONNECTED over rounds fired. Three AR hits are three hits. */
   get accuracy() {
     return this.shots ? Math.round((this.hits / this.shots) * 100) : 0
   }
 
-  // ------------------------------------------------------------------ beams
+  // --------------------------------------------------- the sniper's streak
 
   _buildBeams() {
     // A pool: firing allocates nothing, so a long burst can't stutter.
-    const geo = new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true)
+    // Tapered the "wrong" way on purpose: 0.045 at the muzzle, 0.14 at the far
+    // end. Perspective already makes the near end wide and the far end vanish,
+    // and a taper that AGREES with it turns the streak into a cone aimed at your
+    // own face — that was the first cut and it reads as a blade, not a shot.
+    // Widening with distance partly cancels perspective and leaves something
+    // nearer a line of even thickness, which is the only thing "thin streak" can
+    // mean on a screen. It cannot cancel it exactly — that would need the radius
+    // to track the range, and the range changes every shot.
+    //
+    // The far radius is a floor set by pixels, not by taste: measured at 110 m,
+    // 0.075 m came out under half a pixel wide and the lingering thread was
+    // simply invisible, alpha regardless. A line under about a pixel is not a
+    // faint line, it is no line.
+    const geo = new THREE.CylinderGeometry(0.14, 0.045, 1, 6, 1, true)
     geo.translate(0, 0.5, 0) // pivot at the base so scale.y is length
     this.beams = []
     for (let i = 0; i < 12; i++) {
@@ -520,17 +814,25 @@ export class Combat {
     this.nextBeam = 0
   }
 
-  _beam(player, to) {
+  _streak(player, to) {
     const b = this.beams[this.nextBeam = (this.nextBeam + 1) % this.beams.length]
     // Leaves the hand, not the navel — the shot is computed from the body
     // centre, so the two are a few degrees apart at close range. That reads as
-    // a gun being held rather than as an error.
+    // a gun being held rather than as an error. It matters more here than it
+    // ever did for a travelling round: a streak is a static line and you can
+    // see exactly where it starts.
     const from = player.muzzle()
     b.mesh.position.copy(from)
     b.mesh.quaternion.setFromUnitVectors(_up, _mid.copy(to).sub(from).normalize())
-    b.mesh.scale.set(1, from.distanceTo(to), 1)
+    b.mesh.scale.set(1.3, from.distanceTo(to), 1.3)
     b.mesh.visible = true
-    b.life = CFG.beamLife
+    b.life = CFG.beamLife + CFG.sniperLinger
+    // Opacity set HERE as well as in _fadeBeams, and this is not redundant: the
+    // loop runs update() BEFORE fire(), so the fade never sees a streak on the
+    // frame it was born and the brightest frame of the whole effect rendered at
+    // whatever alpha the pool slot was left at — which for a fresh one is 0.
+    // Measured: the first frame of every sniper shot was invisible.
+    b.mesh.material.opacity = 1
   }
 
   // ------------------------------------------------------------------- pops
@@ -538,7 +840,9 @@ export class Combat {
   _buildPops() {
     const geo = new THREE.SphereGeometry(1, 12, 8)
     this.pops = []
-    for (let i = 0; i < 6; i++) {
+    // 12, not 6: the AR chips a wall eight times a second and each impact wants
+    // its own flash, so a six-deep ring buffer eats its own tail mid-burst.
+    for (let i = 0; i < 12; i++) {
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
         color: 0xffd0e0, transparent: true, opacity: 0, fog: false,
         blending: THREE.AdditiveBlending, depthWrite: false,
@@ -569,12 +873,25 @@ export class Combat {
     }
   }
 
+  /**
+   * Two stages, and this is the whole of the sniper's visual language. A ray has
+   * no travel to watch, so what has to read is that a line WAS there: a bright
+   * fat core for beamLife, then a thin thread hanging on for sniperLinger while
+   * it goes out. Against the AR's moving head-and-trail the two are one glance
+   * apart — one of them is somewhere, the other was everywhere at once.
+   *
+   * x/z only. scale.y is the streak's LENGTH and touching it would walk the far
+   * end back toward the muzzle as it faded, which reads as a retracting rod.
+   */
   _fadeBeams(dt) {
+    const linger = Math.max(0.001, CFG.sniperLinger)
     for (const b of this.beams) {
       if (b.life <= 0) continue
       b.life -= dt
-      const k = Math.max(0, b.life / CFG.beamLife)
-      b.mesh.material.opacity = k
+      const hot = Math.min(1, Math.max(0, (b.life - linger) / Math.max(0.001, CFG.beamLife)))
+      const thread = Math.min(1, Math.max(0, b.life / linger))
+      b.mesh.material.opacity = 0.42 * thread + 0.58 * hot
+      b.mesh.scale.x = b.mesh.scale.z = 0.85 + 0.45 * hot
       if (b.life <= 0) b.mesh.visible = false
     }
   }

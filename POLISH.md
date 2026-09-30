@@ -209,8 +209,147 @@ The bar: it should look and feel epic. Not "the test passes".
    long ones. Not obviously worth the machinery; worth knowing before anyone
    turns the slider up.
 
+20. **README.md is stale on weapons and controls.** "Deliberately absent:
+   ... a second weapon" is no longer true, the Controls table has no `1`/`2` or
+   wheel row, and the "Shooting and being shot" section describes one hitscan
+   laser at `fireInterval`. It also still says drones die to one shot, which is
+   only true of the sniper now. Not touched this pass — README was outside the
+   file ownership for it.
+
+21. **The jump trace line and the AR's rounds share a lane.** While attached,
+   main.js draws an orange line from the body to the aim point, and an AR round
+   flies straight down it. At short range the round is a bright bead sliding
+   along a line that is already there, which reads fine; it is worth a look at
+   whether the trace should thin or drop out while the trigger is down.
+
+22. **A non-lethal hit only says so on the drone.** `_damage` flashes the target
+   white for 0.13 s and the crosshair pips, but there is no health read on a
+   drone at all — three AR rounds into one at 120 m and the only difference
+   between "chipping it" and "missing" is a flash you may be looking away from.
+   A hit marker that distinguishes chip from kill exists (`.hit` vs `.killed`);
+   a damage read on the target does not.
+
+23. **Overheat has no diegetic tell on the weapon itself.** It is a bar in the
+   corner and a sound. The gun in the character's hands does nothing — no glow,
+   no vent, no pose change — so in a third-person game the one object you are
+   actually watching is silent about its own most important state.
+
+24. **Drone return fire is still one bolt speed and one damage.** They were
+   tuned against a player with one gun. Now that the player has a fast weak gun
+   and a slow heavy one, whether the drones should mirror that split — or
+   deliberately not — is an open design question rather than a defect.
+
 
 ## Done
+
+- **Two weapons that differ in KIND, and the travel time that fixed the
+  tracers.** `1` is an **AR**: a real projectile at `arBoltSpeed` 375 m/s, 34
+  damage, `fireInterval` 0.12. `2` is a **SNIPER**: hitscan, 100 damage,
+  `sniperInterval` 0.85. Drones grew a pool (`targetHp` 100) so that "heavy" and
+  "weak" are claims about the same target — one sniper round, three AR rounds.
+
+  375 m/s is set from the room, not from taste. A crossing drone does 12 m/s and
+  is 2.4 m across, so an unled shot stops landing where the lead exceeds the
+  radius: `d* = v_bolt·r / v_target = 375 × 2.4 / 12 = 75 m`, right in the middle
+  of the 95 m engagement band. Measured over 40 shots a cell
+  (`scratchpad/weapons.mjs`, driving `combat.update` at a fixed 1/120 with the
+  render loop stopped, because swiftshader's frame rate would otherwise be the
+  thing being measured):
+
+  | | 30 m | 80 m | 150 m |
+  |---|---|---|---|
+  | AR, aimed at the drone | **100%** | **0%** | **0%** |
+  | AR, led | 100% | **100%** | **100%** |
+  | sniper, aimed at the drone | 100% | 100% | 100% |
+  | sniper, led | 100% | **0%** | **0%** |
+
+  So the split is real and it is symmetric: leading is mandatory for one gun past
+  75 m and an outright error for the other. The 150 m flight is 0.40 s and the
+  lead is 4.8 m. Worth knowing, because it is not obvious: the ANGULAR lead for a
+  crossing target is `atan(v_target/v_bolt)` = 1.83 deg at every range — what
+  changes with distance is the target's angular radius (4.6 deg at 30 m, 1.7 at
+  80, 0.9 at 150), and the crossover is where the two cross.
+
+- **"Your ballistics look terrible" — there was no projectile.** `_beam()` drew a
+  cylinder that appeared instantly at full length and faded over 90 ms: a line,
+  not a thing. The AR now has a real travelling round (`_launchRound` /
+  `_flyRounds` in combat.js, built on the drones' own return-fire pattern) — a
+  0.26 m head, a 2.6 m halo and a 9 m tapered trail, pooled 28 deep. A burst
+  reads as a string of ordnance strung down the lane at different ranges, which
+  is the thing a fading cylinder could never be.
+
+  The sniper stays hitscan and got a DIFFERENT language rather than a shorter
+  one: a streak in two stages, a bright fat core for `beamLife` and then a thin
+  thread that hangs on for `sniperLinger` (0.30 s) while it goes out. Three
+  things had to be right and each was wrong first:
+  - **The first frame rendered at opacity 0.** The loop runs `update()` before
+    `fire()`, so `_fadeBeams` never sees a streak on the frame it was born and it
+    drew at whatever alpha the pool slot was left at. The brightest frame of
+    every sniper shot was invisible. `_streak` now sets it itself.
+  - **Tapering thin-with-distance made it a blade.** Perspective already widens
+    the near end; a taper that agrees with it produces a cone aimed at your own
+    face. It is tapered the other way now — 0.045 m at the muzzle, 0.14 at the
+    far end — which partly cancels perspective and leaves something nearer a line
+    of even thickness.
+  - **The lingering thread was sub-pixel.** At 110 m a 0.075 m radius comes out
+    under half a pixel wide, and a line under a pixel is not a faint line, it is
+    no line. The far radius is a floor set by pixels, not by taste.
+
+  Honest verdict on the pair: the AR is plainly better than what it replaced —
+  it is several objects in transit and you can watch one go. The sniper is
+  better too but by less; the core frame is stronger than the old beam and the
+  thread is the new part, and at 110 m broadside the thread is faint even now.
+  Screenshots read, not just numbers: down the barrel and broadside, both guns,
+  in flight and on impact.
+
+- **Overheat, not a flat cooldown.** Heat per round, shed per second, locked out
+  at 1 until it falls back to `heatReset` (0.35 — hysteresis, because releasing
+  at the ceiling buys a round per frame up there). Each weapon carries its own
+  heat and both shed whether stowed or not, which makes a swap the way out of a
+  lockout and is the mechanical argument for carrying two.
+
+  THE trap, and it cost a measurement: rounds-to-lock is **not** `1/heatRate`,
+  because the gun cools the whole time you fire. Held down, heat climbs at
+  `heatRate/interval − coolRate`. The first cut of `arHeat` (0.075) measured 43
+  rounds and 5.3 s before it locked — fourteen drones' worth, no decision at all.
+  At 0.095: **23 rounds, 2.8 s, then 1.54 s locked out**, sustainable rate 4.4/s
+  against 8.3 with the trigger held, so discipline is worth 1.9x.
+
+  On the sniper it is very nearly irrelevant, which is the right answer for a gun
+  whose limit is already its rate: **9 rounds over 6.9 s** of firing as fast as it
+  will go, and nine sniper rounds is nine dead drones. There is still a ceiling
+  for a panic, and it is not a special case in the code.
+
+  HUD: a 6 px heat bar under vitals, matched to the thrust bar, amber → red →
+  blinking white-on-red with the weapon name greyed at lockout. Placed ABOVE the
+  thrust block, because thrust is hidden while attached and anything under it
+  walks up and down the corner every time you jump.
+
+- **Swapping is `1`/`2` and the mouse wheel.** `Q`/`E` are roll and `SHIFT` is
+  run, so the digits and the wheel are what is left that never asks the left hand
+  to let go of anything. The wheel accumulates to a 40-unit threshold rather than
+  reading the sign of one event: a mouse notch is 100–120 deltaY but a trackpad
+  flick is a burst of small ones, and per-event cycling turns one swipe into six
+  swaps. A swap also floors the new gun's cooldown at `fireInterval`, or the
+  wheel is a rate-of-fire exploit — two intervals, interleaved.
+
+- **The shot origin is now in one place.** `combat.shotOrigin(player)` and
+  `combat.shotDir(player)`, asked by `trace()`, the hitscan and the AR's launch
+  alike. Still the body and still ignoring nothing, which is what keeps the
+  shoot-through-your-own-rock exploit closed — the body is seated exactly
+  `playerRadius` off a convex hull, so an outward aim cannot touch the host at
+  any range, and a round launched from there inherits that for free. Whether it
+  should come from the camera instead is Charles' open question; when it is
+  answered, those two lines are what change.
+
+- **`fire()` stopped claiming to know whether it hit.** It cannot: at 150 m the
+  AR's round is 0.4 s from the target when the call returns. It reports that a
+  round LEFT, and hits arrive on `combat.onHit(killed)`, which main.js wires to
+  the crosshair flash. The delay is the AR's character rather than a defect —
+  you watch the round go and find out. `combat.hits` is now rounds that
+  CONNECTED and `combat.kills` is drones dead, which stopped being one number
+  the moment drones got a health pool; the HUD prints both.
+
 
 - **A very weak wrist thruster in flight.** WASD now pushes you along the
   SCREEN's own axes while airborne (`_thrust`/`_screen` in player.js) — the

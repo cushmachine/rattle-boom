@@ -264,6 +264,81 @@ export const CFG = {
                           // across: without it the commit dies by attrition
                           // rather than by strength, however weak the push is.
                           // 1.5 s against the 2.35 s an 80 m gap takes
+
+  // --- two weapons, and the reason they are two ----------------------------
+  // They differ in KIND, not in a damage number: the sniper is hitscan and the
+  // AR is a projectile with travel time. That is the whole of the split, and it
+  // is what makes carrying both a choice — a fast gun and a slow gun with the
+  // same instant ray is one gun with two sliders.
+  //
+  // arBoltSpeed is the load-bearing number, and it is set from the room rather
+  // than from taste. A crossing drone does targetSpeed (12 m/s) and is
+  // targetRadius (2.4 m) across, so an UNLED shot stops landing at the range
+  // where the required lead exceeds the radius:
+  //     d* = arBoltSpeed * targetRadius / targetSpeed = 375 * 2.4 / 12 = 75 m
+  // That puts the crossover in the middle of the engagement band (droneRange is
+  // 95 m): point-blank you ignore it, past ~75 m you have to lead. At 150 m the
+  // flight is 0.40 s and the lead is 4.8 m, which is 1.8 deg of mouse — a real
+  // correction you can actually make. Slower and it becomes a mortar: at 200 m/s
+  // a 150 m shot needs 9 m of lead and 0.75 s, long enough for the target to
+  // bounce off a wall mid-flight. Faster and it stops being a projectile: at 800
+  // m/s the 150 m lead is 2.25 m, inside the drone, so leading never matters and
+  // you have paid for hitscan with extra steps.
+  arBoltSpeed: 375,       // m/s. THE dial. See the crossover maths above.
+  arDamage: 34,           // 3 rounds kills a drone. Weak per round on purpose —
+                          // the AR's case is volume, not weight
+  arTrail: 9,             // m of trail behind the head. It is the trail, not the
+                          // head, that makes 375 m/s read as a moving THING: one
+                          // 0.3 m dot at 8 rounds a second is a flickering pixel
+  arBoltRange: 500,       // m before a round expires. A closed 264 m room means
+                          // every round hits something first; this is the net
+  // The AR fires at fireInterval above — it is the rate the old single gun had,
+  // and that gun was already an AR in everything but name.
+  sniperInterval: 0.85,   // s between rounds. Slow enough that missing costs you
+                          // the engagement, which is what makes stillness pay
+  sniperDamage: 100,      // one round, one drone (targetHp)
+  sniperLinger: 0.30,     // s the thin thread hangs on after the bright core has
+                          // gone (beamLife). Two stages, because an instant ray
+                          // has no travel to watch — what sells it is that the
+                          // line was THERE and is going
+  targetHp: 100,          // a drone's pool. Exists so that "heavy" and "weak"
+                          // are statements about the same target and not vibes
+
+  // --- overheat, not a cooldown -------------------------------------------
+  // Heat per round, shed per second, and you are locked out at 1 until it falls
+  // back to heatReset. A flat interval only caps your rate and contains no
+  // decision; heat lets you empty the thing into something that matters and
+  // makes holding the trigger for its own sake cost you the next two seconds.
+  //
+  // Each weapon carries its OWN heat, so swapping is a way out of a lockout.
+  // That is deliberate: it is the mechanical reason to carry two.
+  //
+  // THE trap in setting these, and it cost a measurement: rounds-to-lock is NOT
+  // 1/heatRate, because the thing cools the entire time you are firing. Held
+  // down, heat climbs at heatRate/interval - coolRate, so
+  //     AR      0.095/0.12 - 0.42 = 0.372/s  ->  measured 2.8 s, 23 rounds
+  //     SNIPER  0.34 /0.85 - 0.30 = 0.100/s  ->  measured 6.9 s,  9 rounds
+  // (the sniper beats that rate because its FIRST round is a third of the pool
+  // on its own, which the steady-state climb does not see)
+  // The first cut of arHeat was 0.075 and measured 43 rounds and 5.3 s before it
+  // locked — fourteen drones' worth, which is no decision at all. Measured, not
+  // asserted: scratchpad/weapons.mjs holds the trigger down and counts.
+  //
+  // Sustainable rate is coolRate/heatRate: 4.4 rounds/s on the AR against 8.3
+  // with the trigger held, so trigger discipline is worth 1.9x. The lockout runs
+  // (1 - heatReset)/coolRate = 1.55 s on the AR and 2.2 s on the sniper.
+  //
+  // On the sniper it is very nearly irrelevant, and that is the right answer for
+  // a gun whose limit is already its rate: you must empty nine rounds as fast as
+  // it will go to lock it, and nine sniper rounds is nine dead drones. There is
+  // still a ceiling there for a panic, and it is not a special case in the code.
+  arHeat: 0.095,          // per round, of a pool of 1
+  arCool: 0.42,           // /s shed
+  sniperHeat: 0.34,
+  sniperCool: 0.30,
+  heatReset: 0.35,        // heat you must fall BACK to before the lockout ends.
+                          // Hysteresis, not a threshold: without it, topping out
+                          // gives you one round per frame at the ceiling
 }
 
 // Which of the above get sliders, and their ranges. Order matters — the dials
@@ -332,4 +407,17 @@ export const TUNABLES = [
   ['bodyFadeMin',    0,   1,   0.02],
   ['thrust',         0,   3,   0.02],
   ['thrustBudget',   0,   4,   0.1],
+  ['arBoltSpeed',  120, 900, 5],
+  ['arDamage',       2, 100, 1],
+  ['arTrail',        1,  40, 0.5],
+  ['arBoltRange',   50, 900, 10],
+  ['sniperInterval', 0.1, 3, 0.05],
+  ['sniperDamage',  10, 200, 5],
+  ['sniperLinger',   0,   1, 0.02],
+  ['targetHp',      10, 300, 5],
+  ['arHeat',         0,  0.5, 0.005],
+  ['arCool',         0,   2, 0.02],
+  ['sniperHeat',     0,   1, 0.01],
+  ['sniperCool',     0,   2, 0.02],
+  ['heatReset',      0,  0.9, 0.05],
 ]

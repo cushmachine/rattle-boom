@@ -74,6 +74,12 @@
   #reticle.hit::before, #reticle.hit::after {
     background: #fff; box-shadow: 0 0 6px #ff3d6e;
   }
+  /* A drone has a health pool now, so a connecting round and a dead drone are
+     two different results and the crosshair has to say which. Listed after .hit
+     because it only ever rides on top of it. */
+  #reticle.killed::before, #reticle.killed::after {
+    box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e;
+  }
 
   /* --- readouts --- */
   #hud {
@@ -127,6 +133,38 @@
     background: linear-gradient(180deg, #cfefff, #4fc8ff);
   }
   #thrustbar.burning { box-shadow: 0 0 12px rgba(79, 200, 255, .55); }
+
+  /* --- weapon and heat --- */
+  /* The same 6 px bar as thrust, for the same reason: a resource you spend, not
+     a thing that kills you. What it has to do that thrust does not is SHOUT when
+     it tops out — a trigger that has quietly stopped working is indistinguishable
+     from a bug, and you will be holding it down when that happens. */
+  #weapwrap { margin-top: 6px; }
+  #weapwrap .cap { margin-bottom: 3px; }
+  #weapname { letter-spacing: .1em; }
+  #weapwrap.swap b { color: var(--accent); }
+  /* Listed after .swap so a lockout beats the swap flash where both land in the
+     same 0.35 s — which they do constantly, since swapping out of a locked gun
+     is exactly what the lockout is for. */
+  #weapwrap.locked b { color: #ff5478; }
+  #heatbar {
+    position: relative; height: 6px; border: 1px solid #24364c; border-radius: 2px;
+    background: #070c14; overflow: hidden;
+  }
+  #heatfill {
+    position: absolute; left: 0; top: 0; bottom: 0; display: block; width: 0;
+    background: linear-gradient(180deg, #ffe6b0, #ffa42e);
+  }
+  #heatbar.hot #heatfill { background: linear-gradient(180deg, #ffd0d8, #ff5478); }
+  /* Locked out. Two channels at once — the bar blinks AND the name greys —
+     because this is the one state in which the gun is not the gun. steps(1), not
+     a fade: a blink is read as an alarm and a pulse is read as decoration. */
+  #heatbar.locked {
+    border-color: #6a2038; box-shadow: 0 0 14px rgba(255, 61, 110, .6);
+    animation: overheat .28s steps(1) infinite alternate;
+  }
+  #heatbar.locked #heatfill { background: linear-gradient(180deg, #fff, #ff3d6e); }
+  @keyframes overheat { from { opacity: 1; } to { opacity: .4; } }
 
   #hpbar.warn { box-shadow: inset 0 0 10px #000, 0 0 16px rgba(255, 164, 46, .34); }
   #hpbar.warn #hpfill { background: linear-gradient(180deg, #ffe0b0, #ffa42e); }
@@ -243,6 +281,13 @@
   <div id="vitals">
     <div class="cap"><span>vitals</span><b id="hpnum">100</b></div>
     <div id="hpbar"><i id="hpghost"></i><i id="hpfill"></i></div>
+    <!-- Above the thrust bar, not below it: thrust is hidden while you are
+         attached, so anything under it walks up and down the corner every time
+         you jump, and a readout that moves is one you cannot find in a fight. -->
+    <div id="weapwrap">
+      <div class="cap"><span>weapon</span><b id="weapname">AR</b></div>
+      <div id="heatbar"><i id="heatfill"></i></div>
+    </div>
     <!-- Only drawn while airborne: on a surface the budget is always full, and
          a bar that never moves is a bar you stop looking at. -->
     <div id="thrustwrap" hidden>
@@ -256,6 +301,9 @@
   <div id="down"><div><b>DOWN</b><span>respawning…</span></div></div>
 
   <div id="keys">WASD crawl, or nudge in flight · SHIFT run · mouse aim · LMB fire
+1 AR — a round that FLIES, so lead a crosser past ~75 m
+2 SNIPER — instant, one drone one round, slow · wheel swaps
+hold the trigger and it overheats; swap or wait it out
 drones shoot back — a white flare means incoming
 SPACE jump — crawls to the edge first if it must
 Q/E roll (in flight)
@@ -271,7 +319,8 @@ R respawn · T tuning (frees the cursor)</div>
 
   <div id="gate">
     <h1>RATTLE BOOM</h1>
-    <p>Null-g movement test. Crawl a rock, point at another, jump the gap. Shoot the pink ones.</p>
+    <p>Null-g movement test. Crawl a rock, point at another, jump the gap. Shoot the pink ones —
+       1 is an assault rifle whose rounds take time to arrive, 2 is a sniper that does not.</p>
     <div class="go">CLICK TO ENTER</div>
   </div>
 

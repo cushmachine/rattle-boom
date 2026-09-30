@@ -120,6 +120,10 @@ const tunePanel = document.getElementById('tune')
 const thrustWrap = document.getElementById('thrustwrap')
 const thrustBar = document.getElementById('thrustbar')
 const thrustFill = document.getElementById('thrustfill')
+const weapWrap = document.getElementById('weapwrap')
+const weapName = document.getElementById('weapname')
+const heatBar = document.getElementById('heatbar')
+const heatFill = document.getElementById('heatfill')
 const hpBar = document.getElementById('hpbar')
 const hpFill = document.getElementById('hpfill')
 const hpGhost = document.getElementById('hpghost')
@@ -147,6 +151,9 @@ input.onJump = () => {
   player.requestJump(aim)
 }
 input.onRespawn = () => { player.spawn(world.randomStar()); combat.revive() }
+// Two guns, and Combat owns which one is out. main.js only forwards the key.
+input.onWeapon = i => combat.selectWeapon(i)
+input.onCycleWeapon = d => combat.cycleWeapon(d)
 input.onToggleTune = () => {
   tuneOpen = !tuneOpen
   tunePanel.style.display = tuneOpen ? 'block' : 'none'
@@ -161,6 +168,11 @@ input.onToggleTune = () => {
 // main.js is the only thing that moves the player.
 combat.onRespawn = () => player.spawn(world.randomStar())
 combat.onDamage = markThreat
+combat.onHit = flashHit
+// The HUD already reads the weapon every frame, so this exists only to flash the
+// readout on the swap itself: the name changing by one word in the corner is not
+// something you notice while someone is shooting at you.
+combat.onWeapon = () => { weapFlash = 0.35 }
 
 buildTuner()
 player.spawn(world.randomStar())
@@ -196,7 +208,10 @@ renderer.setAnimationLoop(now => {
   player.update(dt, input)
   input.flush()
   combat.update(dt, player)
-  if (input.firing && combat.fire(player)) flashHit()
+  // No hit test here any more: fire() only says whether a round LEFT. An AR
+  // round is still in the air for up to 0.7 s, so the hit flash is pushed back
+  // from the impact through combat.onHit.
+  if (input.firing) combat.fire(player)
   updateCamera(camera, player, world, dt)
   fadeBody()
 
@@ -500,10 +515,19 @@ function updateMarker() {
 }
 
 let hitFlash = 0
+let weapFlash = 0
 
-function flashHit() {
-  hitFlash = 0.12
+/**
+ * Wired to combat.onHit rather than to fire()'s return value, because with a
+ * travelling round the trigger and the impact are different moments — and that
+ * gap is the AR's whole character: at 150 m you watch the round go and find out
+ * 0.4 s later. A kill gets its own class and a longer flash, because now that
+ * drones have a health pool, "I hit it" and "it is dead" are two results.
+ */
+function flashHit(killed) {
+  hitFlash = killed ? 0.18 : 0.1
   reticle.classList.add('hit')
+  reticle.classList.toggle('killed', !!killed)
 }
 
 // --- taking fire ------------------------------------------------------------
@@ -557,6 +581,19 @@ function updateVitals(dt) {
     thrustFill.style.width = `${player.thrustLeft * 100}%`
     thrustBar.classList.toggle('burning', player.thrusting > 0)
   }
+
+  // Weapon and heat, read off combat every frame rather than pushed on a swap:
+  // one source of truth, and the heat is moving on most frames anyway.
+  const w = combat.weapon
+  weapName.textContent = w.name
+  heatFill.style.width = `${Math.min(1, w.heat) * 100}%`
+  heatBar.classList.toggle('hot', !w.locked && w.heat > 0.6)
+  heatBar.classList.toggle('locked', w.locked)
+  // Also on the wrapper: the NAME greys on a lockout, and CSS has no way to
+  // reach backwards from the bar to the caption above it.
+  weapWrap.classList.toggle('locked', w.locked)
+  weapFlash = Math.max(0, weapFlash - dt)
+  weapWrap.classList.toggle('swap', weapFlash > 0)
 
   hpFill.style.width = `${frac * 100}%`
   hpGhost.style.width = `${Math.max(0, Math.min(1, hpGhostLevel / max)) * 100}%`
@@ -632,7 +669,7 @@ function updateIncoming(dt) {
 }
 
 function updateHud() {
-  if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit')
+  if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
 
   let line2
   switch (player.mode) {
@@ -657,7 +694,7 @@ function updateHud() {
   hud.innerHTML =
     `<span class="mode">${combat.down ? 'DOWN' : player.mode.toUpperCase()}</span>\n` +
     `<span class="dim">${line2}</span>\n` +
-    `<span class="dim">${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>`
+    `<span class="dim">${combat.kills} killed   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.
   const out = Math.max(Math.abs(player.pos.x), Math.abs(player.pos.y), Math.abs(player.pos.z))
