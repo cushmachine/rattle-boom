@@ -98,3 +98,60 @@ orientation feel good** — nothing else is worth building until that's answered
 - Netcode. Ballistic movement predicts unusually well — trajectories are
   deterministic once launched, which is a real advantage over run-and-gun.
 - Gate mode
+
+## Multiplayer — 4v4, rooms you invite friends to
+
+Raised 2026-09-30. It was in the concept from the first conversation ("timed
+deathmatch", "get X players through the enemy gate"), and it was then filed
+under Later and allowed to influence nothing. Everything since has been built
+single-player. That was a mistake in degree rather than in kind — feel-first was
+right, and the movement genuinely did not need a network to answer its question
+— but it kept being right long after it stopped being true, and the bill is
+below.
+
+### What the game's shape gives you for free
+
+- **Ballistic flight is the cheapest thing there is to network.** A jump sets
+  velocity once. "Launched from P at time T with velocity V" is enough for every
+  other client to compute a four-second trajectory exactly, with no further
+  traffic.
+- **Bandwidth is a non-issue.** Eight players at 20 Hz is a few KB/s.
+- **Hitscan is one message.** The sniper is "I fired this ray, I hit that".
+
+### What it will actually cost
+
+- **The world is unseeded.** Twelve `Math.random()` calls in `world.js`, no PRNG
+  anywhere, so every client builds a different arena. Half a day to seed, and
+  worth doing on its own merits — you currently cannot reproduce a bug report
+  either. **Do this first; it is useful whether or not multiplayer happens.**
+- **The thruster undid the best property, and it was avoidable.** Before it, a
+  trajectory was fully determined at launch. That advantage was written in this
+  file from the start, and the thruster was still recommended and built without
+  anyone weighing it. Keep the thruster — it is a better game — but know the
+  trade was made blind.
+- **No fixed timestep.** Already open; networked physics wants one.
+- **Combat is a single-player singleton.** Health, respawn, scoring, drones and
+  the HUD all assume exactly one player. This, not the transport, is where the
+  time goes. Multiplayer is not a layer you add; it is a constraint you apply to
+  everything already built.
+
+### Shape to aim at
+
+**Cloudflare Durable Objects**, one per match, WebSocket hibernation — the
+project already lives on Cloudflare. "Spin up a server" becomes "click new game,
+share a link", which is what people actually want; literal self-hosted binaries
+and port forwarding are a worse experience and mostly a relic. ~$5/mo for the
+Workers paid plan. WebRTC peer-to-peer is *more* work, not less, because it
+still needs signalling.
+
+**Host-authoritative, not server-authoritative.** Eight friends are not cheating
+at your game, and it halves the work. Revisit only if it ever goes public.
+
+Open question nobody has answered: the AR's bolt takes 0.4 s to cross 150 m, so
+"did that hit" depends whose clock you ask. Needs a call on lag compensation
+before the weapons feel fair.
+
+### The lesson worth keeping
+
+Check a new feature against the constraints already written down in this file.
+The thruster's cost was recorded here before the thruster existed.
