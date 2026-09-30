@@ -1,0 +1,186 @@
+import * as THREE from 'three'
+
+/**
+ * The two guns, built from primitives. No assets, same as the sound.
+ *
+ * Both share one frame, because model.js parents the whole thing onto a hand
+ * bone and points -Z down the fingers: the GRIP is at the origin, the barrel
+ * runs down -Z, +Y is the top of the gun. `tip` sits at the muzzle and is what
+ * player.muzzle() reads, so a streak leaves the end of whichever barrel is out.
+ *
+ * They are meant to differ at a glance from behind and at 40 m, which is where
+ * you actually see them: the sniper is LONG — a metre and a half, most of it
+ * barrel, with a scope you can see over the character's shoulder — and the AR
+ * is a short fat box with a handle on top. Silhouette first, detail second.
+ *
+ * Materials are made per call, never shared across guns or with the world.
+ * main.js fades every material under the player's mesh when the boom closes in,
+ * and a material shared with anything outside it would fade that too.
+ */
+export function buildGun(kind) {
+  return kind === 'SNIPER' ? sniper() : rifle()
+}
+
+const CYAN = 0xa8f6ff
+
+function palette() {
+  return {
+    metal: new THREE.MeshStandardMaterial({ color: 0x3c434d, roughness: 0.42, metalness: 0.55, flatShading: true }),
+    panel: new THREE.MeshStandardMaterial({ color: 0x8a939f, roughness: 0.5, metalness: 0.3, flatShading: true }),
+    black: new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.6, metalness: 0.4, flatShading: true }),
+    glow: new THREE.MeshStandardMaterial({
+      color: 0x0c1c22, emissive: new THREE.Color(CYAN), emissiveIntensity: 1.6, roughness: 0.3,
+    }),
+  }
+}
+
+/** A box, placed by its extents on z rather than its centre — guns are laid out front to back. */
+function box(parent, mat, w, h, z0, z1, y = 0, x = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, Math.abs(z1 - z0)), mat)
+  m.position.set(x, y, (z0 + z1) / 2)
+  parent.add(m)
+  return m
+}
+
+/** A cylinder lying along Z from z0 to z1, radius r0 at z0 and r1 at z1. */
+function tube(parent, mat, r0, r1, z0, z1, y = 0, seg = 10, x = 0) {
+  // CylinderGeometry's top (radiusTop) is +Y; rotated -90° about X, +Y lands on -Z.
+  const g = new THREE.CylinderGeometry(r1, r0, Math.abs(z1 - z0), seg)
+  g.rotateX(-Math.PI / 2)
+  const m = new THREE.Mesh(g, mat)
+  m.position.set(x, y, (z0 + z1) / 2)
+  parent.add(m)
+  return m
+}
+
+/** Side profile (z, y) pairs extruded to `w` wide, centred on x. */
+function profile(parent, mat, pts, w, holes = []) {
+  // Shape is drawn in (x, y) = (-z, y) so the extrusion along +Z becomes width
+  // once rotated; rotating +90° about Y maps shape-x to -z.
+  const v = ([z, y]) => new THREE.Vector2(-z, y)
+  const s = new THREE.Shape(pts.map(v))
+  for (const h of holes) s.holes.push(new THREE.Path(h.map(v)))
+  const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false })
+  g.translate(0, 0, -w / 2)
+  g.rotateY(Math.PI / 2)
+  const m = new THREE.Mesh(g, mat)
+  parent.add(m)
+  return m
+}
+
+function muzzleTip(parent, z, y) {
+  const tip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.035, 8, 6),
+    new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
+  )
+  tip.position.set(0, y, z)
+  parent.add(tip)
+  return tip
+}
+
+/**
+ * SRS99-ish. Bullpup: the magazine sits BEHIND the grip, so the receiver runs
+ * back past the hand into the stock and almost all of the length forward of the
+ * hand is barrel. Big two-bell scope on top, slotted brake on the end.
+ * 1.52 m, butt to brake.
+ */
+function sniper() {
+  const g = new THREE.Group()
+  g.name = 'sniper'
+  const M = palette()
+  const BORE = 0.075 // barrel centreline height above the grip
+
+  // Receiver + stock as one side profile: a long low body that steps up into the
+  // butt, with the bottom of the stock cut back toward the magazine.
+  profile(g, M.metal, [
+    [0.46, 0.13], [0.46, -0.08], [0.36, -0.10], [0.27, -0.03], [0.02, -0.02],
+    [-0.02, 0.00], [-0.34, 0.01], [-0.34, 0.12], [0.10, 0.13], [0.20, 0.15],
+  ], 0.085, [
+    // Thumbhole through the stock — the one cut that makes it read as a rifle
+    // stock and not a plank at 30 m.
+    [[0.36, 0.08], [0.36, -0.04], [0.30, -0.01], [0.24, 0.06]],
+  ])
+  // Light cheek plate over the rear, and a matching panel down the flank.
+  box(g, M.panel, 0.092, 0.05, 0.12, 0.44, 0.13)
+  box(g, M.panel, 0.089, 0.045, -0.30, 0.06, 0.07)
+  // Butt pad.
+  box(g, M.black, 0.09, 0.22, 0.46, 0.49, 0.03)
+
+  // Pistol grip at the origin, raked back; trigger guard in front of it.
+  const grip = box(g, M.black, 0.045, 0.14, -0.03, 0.03, -0.075)
+  grip.rotation.x = -0.28
+  box(g, M.black, 0.02, 0.012, -0.09, 0.0, -0.07)
+  box(g, M.black, 0.02, 0.06, -0.10, -0.085, -0.04)
+  // Magazine behind the grip.
+  box(g, M.black, 0.055, 0.13, 0.10, 0.19, -0.08)
+
+  // Forend: lighter, slightly narrower, with a thin cyan strip down each side.
+  box(g, M.panel, 0.075, 0.085, -0.62, -0.34, BORE)
+  box(g, M.metal, 0.07, 0.03, -0.60, -0.34, BORE - 0.05)
+  for (const s of [-1, 1]) box(g, M.glow, 0.004, 0.012, -0.58, -0.10, 0.07, s * 0.046)
+
+  // Barrel, then a collar, then the brake. The brake is the Halo tell: a fat
+  // rectangular block with slots cut through it, not a round cap.
+  tube(g, M.black, 0.028, 0.024, -0.62, -0.97, BORE, 10)
+  tube(g, M.metal, 0.036, 0.036, -0.68, -0.72, BORE, 10)
+  tube(g, M.metal, 0.034, 0.034, -0.82, -0.85, BORE, 10)
+  box(g, M.metal, 0.09, 0.075, -0.96, -1.08, BORE)
+  for (const z of [-0.99, -1.025, -1.06]) box(g, M.black, 0.094, 0.04, z - 0.009, z + 0.009, BORE)
+
+  // Scope. Two bells on a long tube, riding high on two mounts. Front lens glows.
+  const SY = 0.215
+  box(g, M.metal, 0.035, 0.07, -0.22, -0.17, 0.165)
+  box(g, M.metal, 0.035, 0.07, 0.04, 0.09, 0.165)
+  tube(g, M.black, 0.028, 0.028, -0.26, 0.10, SY, 12)
+  tube(g, M.metal, 0.03, 0.05, -0.26, -0.40, SY, 12)
+  tube(g, M.metal, 0.03, 0.042, 0.10, 0.19, SY, 12)
+  box(g, M.panel, 0.03, 0.03, -0.05, 0.01, SY + 0.035) // turret
+  box(g, M.panel, 0.03, 0.03, -0.05, 0.01, SY, 0.036)
+  tube(g, M.glow, 0.045, 0.045, -0.40, -0.405, SY, 12)
+
+  const tip = muzzleTip(g, -1.09, BORE)
+  return { root: g, tip }
+}
+
+/**
+ * MA5B-ish. Short and fat: a deep box body, a carry handle on top, a slotted
+ * shroud around a stub of barrel, and the ammo counter glowing on the back of
+ * the handle where the shooter's eye is. 0.8 m.
+ */
+function rifle() {
+  const g = new THREE.Group()
+  g.name = 'ar'
+  const M = palette()
+  const BORE = 0.07
+
+  // Body: deep and blunt, sloping down into the butt.
+  profile(g, M.metal, [
+    [0.30, 0.12], [0.30, -0.07], [0.20, -0.08], [0.12, -0.02], [-0.04, -0.03],
+    [-0.30, -0.01], [-0.30, 0.12],
+  ], 0.09)
+  box(g, M.panel, 0.094, 0.05, -0.28, 0.20, 0.08)
+  box(g, M.black, 0.095, 0.2, 0.30, 0.325, 0.03) // butt pad
+
+  // Grip and trigger guard.
+  const grip = box(g, M.black, 0.045, 0.13, -0.03, 0.03, -0.07)
+  grip.rotation.x = -0.25
+  box(g, M.black, 0.02, 0.012, -0.10, 0.0, -0.065)
+  // Magazine behind the grip, raked the same way.
+  const mag = box(g, M.black, 0.05, 0.14, 0.08, 0.16, -0.09)
+  mag.rotation.x = -0.15
+
+  // Carry handle: two posts and a rail over the top.
+  box(g, M.metal, 0.03, 0.06, -0.20, -0.16, 0.15)
+  box(g, M.metal, 0.03, 0.06, 0.08, 0.12, 0.15)
+  box(g, M.metal, 0.03, 0.025, -0.20, 0.12, 0.19)
+  // Ammo counter on the back of the handle.
+  box(g, M.glow, 0.05, 0.035, 0.12, 0.13, 0.16)
+
+  // Shroud: a fat slotted sleeve, then a short stub of barrel out of it.
+  tube(g, M.metal, 0.042, 0.042, -0.30, -0.47, BORE, 8)
+  for (const z of [-0.34, -0.39, -0.44]) box(g, M.black, 0.088, 0.018, z - 0.012, z + 0.012, BORE)
+  tube(g, M.black, 0.017, 0.017, -0.47, -0.53, BORE, 8)
+
+  const tip = muzzleTip(g, -0.54, BORE)
+  return { root: g, tip }
+}

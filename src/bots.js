@@ -1,0 +1,295 @@
+import * as THREE from 'three'
+import { CFG } from './config.js'
+import { Player } from './player.js'
+import { attachModel } from './model.js'
+import { makeWeapons, coolWeapon, trigger } from './combat.js'
+import { nameTag, enemyHalo } from './avatar.js'
+
+// AI pilots. A bot is a real Player — same crawl, same jump, same flight, same
+// two guns with the same heat — driven by a fake Input that this file fills in
+// every frame. Nothing in player.js knows the difference, which is the point:
+// a bot cannot do anything you cannot, and it looks exactly like you doing it.
+//
+// Bots run on the room's HOST (the oldest human), and to everyone else they
+// are just more bodies on the wire. They are meant to be a decent sparring
+// partner, not a wall: they react late, they aim with a wobble, they fire in
+// bursts and they respect overheat.
+
+const _to = new THREE.Vector3()
+const _want = new THREE.Vector3()
+const _loc = new THREE.Vector3()
+const _inv = new THREE.Quaternion()
+const _err = new THREE.Vector3()
+const _up = new THREE.Vector3(0, 1, 0)
+
+const SIGHT = 170          // m. Past this a bot does not notice you
+const TURN = 5.5           // rad/s of aim a bot can sweep while gripping a rock
+const FLY_TURN = 3.2       // rad/s of body it can twist in flight
+const REACT = [0.28, 0.6]  // s from first seeing you to first round
+const WOBBLE = 0.022       // rad of aim error, give or take — about 1.3 deg
+
+class BotInput {
+  constructor() { this.keys = new Set(); this.dx = 0; this.dy = 0; this.firing = false; this.running = false }
+  held(code) { return this.keys.has(code) }
+}
+
+export class Bot {
+  constructor(id, name, world, scene, combat, pickStar = () => world.randomStar()) {
+    this.id = id
+    this.name = name
+    this.world = world
+    this.scene = scene
+    this.combat = combat
+    this.pickStar = pickStar
+    this.player = new Player(world)
+    this.player.local = false
+    scene.add(this.player.mesh)
+    attachModel(this.player)
+    this.input = new BotInput()
+    this.weapons = makeWeapons()
+    this.wi = 0
+    this.tag = nameTag(name)
+    scene.add(this.tag)
+    this.player.mesh.add(enemyHalo())
+    this.onFire = null   // fn(weapon, origin, dir)
+    this.onDied = null   // fn(by)
+    this.rng = Math.random
+
+    this.hp = CFG.hpMax
+    this.sinceHit = 1e3
+    this.down = false
+    this.downFor = 0
+    this.lastBy = null
+    this._lastFrom = new THREE.Vector3()
+
+    this.target = null
+    this.seenFor = 0
+    this.react = 0
+    this.lookT = 0
+    this.moveT = 1 + this.rng() * 3
+    this.burst = 0
+    this.rest = 0
+    this.strafe = null
+    this.strafeT = 0
+    this.wobble = new THREE.Vector3()
+    this.spawn()
+  }
+
+  get weapon() { return this.weapons[this.wi] }
+  get alive() { return !this.down }
+
+  spawn() {
+    this.player.spawn(this.pickStar())
+    this.hp = CFG.hpMax
+    this.down = false
+    this.downFor = 0
+    this.sinceHit = 1e3
+    this.target = null
+    for (const w of this.weapons) { w.heat = 0; w.locked = false; w.cooldown = 0 }
+    this.player.mesh.visible = true
+  }
+
+  hurt(amount, by, from) {
+    if (this.down) return
+    this.hp -= amount
+    this.sinceHit = 0
+    this.lastBy = by
+    if (from) this._lastFrom.copy(from)
+    if (this.hp <= 0) {
+      this.hp = 0
+      this.down = true
+      this.downFor = 0
+      this.player.mesh.visible = false
+      this.onDied?.(by)
+    }
+  }
+
+  _select(i) {
+    if (i === this.wi) return
+    this.wi = i
+    this.weapon.cooldown = Math.max(this.weapon.cooldown, CFG.fireInterval * 2)
+    this.player.setWeapon(this.weapon.name)
+  }
+
+  /** Line of sight, stopping short of the target's own body. */
+  _sees(pos) {
+    _to.copy(pos).sub(this.player.pos)
+    const d = _to.length()
+    if (d > SIGHT || d < 0.5) return d < 0.5
+    _to.divideScalar(d)
+    return !this.world.sweep(this.player.pos, _to, d - 1.2)
+  }
+
+  update(dt, bodies) {
+    const p = this.player
+    const inp = this.input
+    for (const w of this.weapons) coolWeapon(w, dt)
+
+    if (this.down) {
+      if ((this.downFor += dt) >= CFG.hpRespawn) this.spawn()
+      this.tag.visible = false
+      return
+    }
+    this.sinceHit += dt
+    if (this.sinceHit >= CFG.hpRegenDelay) this.hp = Math.min(CFG.hpMax, this.hp + CFG.hpRegen * dt)
+
+    // ---- who to fight. Re-picked a few times a second, not every frame:
+    // twenty-six rock sweeps per candidate is cheap but not free.
+    if ((this.lookT -= dt) <= 0) {
+      this.lookT = 0.2 + this.rng() * 0.15
+      const prev = this.target
+      let best = null, bestD = Infinity
+      for (const b of bodies) {
+        if (!b.alive || b.id === this.id) continue
+        if (!this._sees(b.player.pos)) continue
+        // Whoever shot us last is worth 60 m of distance.
+        const d = b.player.pos.distanceTo(p.pos) - (b.id === this.lastBy && this.sinceHit < 4 ? 60 : 0)
+        if (d < bestD) { bestD = d; best = b }
+      }
+      this.target = best
+      if (best !== prev) {
+        this.seenFor = 0
+        this.react = REACT[0] + this.rng() * (REACT[1] - REACT[0])
+      }
+    }
+    const tgt = this.target?.alive ? this.target : null
+    if (tgt) this.seenFor += dt
+
+    // ---- weapon: the sniper for long lines, the AR for everything else, and
+    // swap rather than sit out a lockout — the same call a person makes.
+    if (tgt) {
+      const d = tgt.player.pos.distanceTo(p.pos)
+      const want = d > 95 ? 1 : 0
+      if (!this.weapons[want].locked) this._select(want)
+      else if (this.weapon.locked) this._select(1 - this.wi)
+    }
+
+    // ---- where to point. Lead an AR round by the target's velocity; aim with
+    // a slowly wandering error so they are good, not perfect.
+    this.wobble.x += (this.rng() - 0.5) * dt * 0.3
+    this.wobble.y += (this.rng() - 0.5) * dt * 0.3
+    this.wobble.z += (this.rng() - 0.5) * dt * 0.3
+    this.wobble.clampLength(0, WOBBLE)
+    let aimOK = false
+    if (tgt) {
+      const tp = tgt.player
+      _want.copy(tp.pos)
+      const dist = tp.pos.distanceTo(p.pos)
+      if (!this.weapon.hitscan && tgt.vel) _want.addScaledVector(tgt.vel, dist / CFG.arBoltSpeed)
+      _want.sub(p.pos).normalize().add(this.wobble).normalize()
+    }
+
+    inp.keys.clear()
+    inp.dx = inp.dy = 0
+    inp.firing = false
+
+    if (p.mode === 'attached') this._ground(dt, tgt)
+    else if (p.mode === 'flying') this._flight(dt, tgt)
+    // approach and crouch steer themselves toward the committed jump
+
+    if (tgt && p.mode !== 'approach' && p.mode !== 'crouch') {
+      const off = p.aimDir.angleTo(_want)
+      aimOK = off < (this.weapon.hitscan ? 0.02 : 0.05)
+    }
+
+    // ---- trigger discipline: bursts, a breath between them, never into a
+    // lockout on purpose.
+    if (tgt && aimOK && this.seenFor >= this.react) {
+      if (this.burst > 0) {
+        this.burst -= dt
+        const w = this.weapon
+        if (w.heat < 0.9 || w.hitscan) {
+          inp.firing = true
+          if (trigger(w)) {
+            const origin = p.pos, dir = p.aimDir
+            this.combat.shoot(origin, dir, p.muzzle(), w, this.id, false)
+            this.onFire?.(w, origin, dir)
+          }
+        }
+        if (this.burst <= 0) this.rest = 0.2 + this.rng() * 0.45
+      } else if ((this.rest -= dt) <= 0) {
+        this.burst = 0.5 + this.rng() * 0.9
+      }
+    }
+
+    p.update(dt, inp)
+    this.tag.visible = true
+    this.tag.position.copy(p.pos).addScaledVector(_up.set(0, 1, 0).applyQuaternion(p.orient), 1.0)
+  }
+
+  _ground(dt, tgt) {
+    const p = this.player
+    const inp = this.input
+    if (tgt) {
+      // Turn the aim toward the target at a limited rate — a flick, not a snap.
+      const ang = p.aimDir.angleTo(_want)
+      if (ang > 1e-4) {
+        const k = Math.min(1, (TURN * dt) / ang)
+        p.aimDir.lerp(_want, k).normalize()
+      }
+      // Side-step while trading fire, in chunks, so they are not a statue.
+      if ((this.strafeT -= dt) <= 0) {
+        this.strafeT = 0.5 + this.rng() * 1.1
+        this.strafe = this.rng() < 0.6 ? (this.rng() < 0.5 ? 'KeyA' : 'KeyD') : null
+      }
+      if (this.strafe) inp.keys.add(this.strafe)
+    }
+
+    // Move on: every few seconds, sooner when hurt and under fire, and much
+    // sooner with nobody to shoot at.
+    const pressed = this.hp < 45 && this.sinceHit < 0.6
+    this.moveT -= dt * (tgt ? 1 : 2.2)
+    if (this.moveT <= 0 || (pressed && this.rng() < dt * 3)) {
+      this.moveT = 4 + this.rng() * 6
+      this._relocate()
+    }
+  }
+
+  /** Pick another rock and jump for it, crawling to the edge if it must. */
+  _relocate() {
+    const p = this.player
+    const stars = this.world.stars
+    for (let tries = 0; tries < 8; tries++) {
+      const s = stars[(this.rng() * stars.length) | 0]
+      if (s === p.host) continue
+      _to.copy(s.position).sub(p.pos)
+      const d = _to.length()
+      if (d < 15 || d > 190) continue
+      _to.divideScalar(d)
+      const hit = this.world.sweep(p.pos, _to, d + 40, p.host)
+      if (!hit || hit.object !== s) continue
+      p.aimDir.copy(_to)
+      const blocked = _to.dot(p.normal) < -0.1
+      p.requestJump({ point: hit.point.clone(), normal: hit.normal.clone(), blocked, object: s })
+      return
+    }
+  }
+
+  /**
+   * In flight the body IS the aim, so turning to face a target is turning the
+   * body — which the bot does the way you do, with (synthetic) mouse deltas in
+   * body space. See _fly in player.js for the axes.
+   */
+  _flight(dt, tgt) {
+    const p = this.player
+    const inp = this.input
+    const g = Math.max(1e-6, CFG.flightTurnGain * CFG.mouseSens)
+    // Nobody to shoot: face the way you are going, boots last.
+    const dir = tgt ? _want : (p.vel.lengthSq() > 1 ? _err.copy(p.vel).normalize() : null)
+    if (!dir) return
+    _loc.copy(dir).applyQuaternion(_inv.copy(p.orient).invert())
+    let ay = Math.atan2(-_loc.x, -_loc.z)
+    let ax = Math.atan2(_loc.y, Math.hypot(_loc.x, _loc.z))
+    const cap = FLY_TURN * dt
+    ay = Math.max(-cap, Math.min(cap, ay))
+    ax = Math.max(-cap, Math.min(cap, ax))
+    inp.dx = -ay / g
+    inp.dy = -ax / g
+  }
+
+  dispose() {
+    this.player.disposed = true
+    this.scene.remove(this.player.mesh)
+    this.scene.remove(this.tag)
+  }
+}

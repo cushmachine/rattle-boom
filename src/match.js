@@ -1,0 +1,315 @@
+import * as THREE from 'three'
+import { CFG } from './config.js'
+import { Avatar, pack } from './avatar.js'
+import { Bot } from './bots.js'
+import { weaponByName } from './combat.js'
+import { sfx } from './audio.js'
+import { inviteLink } from './net.js'
+
+// A deathmatch in a room: everybody for themselves, first to the kill limit.
+//
+// This file is the only place that knows the game is networked. It turns
+// messages into bodies, shots and damage, and turns the local game's events
+// into messages. The rules of who decides what are in server/worker.js; the
+// short version is that every client owns its own body, a shooter owns its
+// own hits, and the host owns the bots.
+
+const SEND_HZ = 20
+const STALE = 3000 // ms without a snapshot before a remote body stops being shootable
+
+const v3 = a => new THREE.Vector3(a[0], a[1], a[2])
+const arr = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100]
+
+export class Match {
+  constructor({ net, world, scene, combat, player, ui }) {
+    Object.assign(this, { net, world, scene, combat, player, ui })
+    this.avatars = new Map()  // id -> Avatar (bodies other clients own)
+    this.bots = new Map()     // id -> Bot (bodies WE own, because we are host)
+    this.feed = []
+    this.sendT = 0
+    this.bannerT = 0
+
+    combat.localId = net.you
+    this.me = { id: net.you, player, alive: true, vel: new THREE.Vector3() }
+    combat.bodies.push(this.me)
+
+    combat.onFire = (w, o, d) => net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
+    combat.onBodyHit = (owner, body, dmg, w, at) => this._bodyHit(owner, body, dmg, w, at)
+    combat.onDown = by => {
+      sfx.playerDown?.()
+      net.send({ t: 'died', id: net.you, by })
+    }
+
+    net.on('s', m => this._states(m))
+    net.on('fire', m => this._remoteFire(m))
+    net.on('hit', m => this._hit(m))
+    net.on('died', m => this._died(m))
+    net.on('roster', () => this._sync())
+    net.on('left', m => this._drop(m.id))
+    net.on('round', m => this._round(m))
+    net.on('close', () => this._banner('DISCONNECTED — reload to rejoin', 1e9))
+
+    addEventListener('keydown', e => {
+      if (e.code === 'Tab') { e.preventDefault(); this.ui.board.classList.add('on') }
+    })
+    addEventListener('keyup', e => {
+      if (e.code === 'Tab' && !net.round?.over) this.ui.board.classList.remove('on')
+    })
+
+    this._sync()
+    if (net.round?.over) this._round({ round: net.round })
+  }
+
+  // --------------------------------------------------------------- per frame
+
+  update(dt) {
+    const now = performance.now()
+    this.me.alive = !this.combat.down
+
+    for (const a of this.avatars.values()) {
+      a.update(dt, now)
+      const body = a.body
+      const old = body.last ?? a.player.pos.clone()
+      body.vel.copy(a.player.pos).sub(old).divideScalar(Math.max(dt, 1e-3))
+      body.last = (body.last ?? new THREE.Vector3()).copy(a.player.pos)
+      body.alive = !a.down && now - a.seen < STALE && a.buf.length > 0
+    }
+
+    const bodies = this.combat.bodies
+    for (const b of this.bots.values()) {
+      b.update(dt, bodies)
+      b.body.alive = b.alive
+      b.body.vel.copy(b.player.vel)
+    }
+    this.me.vel.copy(this.player.vel)
+
+    if ((this.sendT -= dt) <= 0) {
+      this.sendT = 1 / SEND_HZ
+      const list = [pack(this.net.you, this.player, {
+        w: this.combat.weaponIndex, f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
+      })]
+      for (const b of this.bots.values()) {
+        list.push(pack(b.id, b.player, { w: b.wi, f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0 }))
+      }
+      this.net.send({ t: 's', b: list })
+    }
+
+    if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) this.ui.banner.classList.remove('on')
+    this._drawFeed(now)
+  }
+
+  // ------------------------------------------------------------ bodies
+
+  _avatar(id) {
+    let a = this.avatars.get(id)
+    if (a) return a
+    if (id === this.net.you || this.bots.has(id)) return null
+    a = new Avatar(id, this.net.nameOf(id), this.world, this.scene)
+    a.body = { id, player: a.player, alive: false, vel: new THREE.Vector3() }
+    this.combat.bodies.push(a.body)
+    this.avatars.set(id, a)
+    return a
+  }
+
+  _drop(id) {
+    const a = this.avatars.get(id)
+    if (a) {
+      a.dispose()
+      this.avatars.delete(id)
+      this._unbody(a.body)
+    }
+    const b = this.bots.get(id)
+    if (b) {
+      b.dispose()
+      this.bots.delete(id)
+      this._unbody(b.body)
+    }
+  }
+
+  _unbody(body) {
+    const i = this.combat.bodies.indexOf(body)
+    if (i >= 0) this.combat.bodies.splice(i, 1)
+  }
+
+  /** Roster changed: bring avatars and — if we are host — bots into line. */
+  _sync() {
+    const net = this.net
+    const ids = new Set(net.roster.map(r => r.id))
+    for (const id of [...this.avatars.keys(), ...this.bots.keys()]) if (!ids.has(id)) this._drop(id)
+
+    for (const r of net.roster) {
+      if (r.id === net.you) continue
+      if (r.bot && net.isHost) {
+        if (this.bots.has(r.id)) continue
+        // A bot we just inherited was an avatar a moment ago.
+        if (this.avatars.has(r.id)) this._drop(r.id)
+        const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id))
+        bot.body = { id: r.id, player: bot.player, alive: true, vel: new THREE.Vector3() }
+        bot.onFire = (w, o, d) => net.send({ t: 'fire', id: bot.id, w: w.name, o: arr(o), d: arr(d) })
+        bot.onDied = by => net.send({ t: 'died', id: bot.id, by })
+        this.combat.bodies.push(bot.body)
+        this.bots.set(r.id, bot)
+      } else if (!r.bot || !net.isHost) {
+        if (this.bots.has(r.id)) this._drop(r.id) // no longer host: someone else runs it
+        this._avatar(r.id)?.rename(r.name)
+      }
+    }
+    this._drawLobby()
+    this._drawBoard()
+  }
+
+  _states(m) {
+    const now = performance.now()
+    for (const s of m.b ?? []) {
+      if (!s || !s.id || s.id === this.net.you || this.bots.has(s.id)) continue
+      this._avatar(s.id)?.push(s, now)
+    }
+  }
+
+  /** Where a body is, whoever owns it. */
+  _posOf(id) {
+    if (id === this.net.you) return this.player.pos
+    return this.bots.get(id)?.player.pos ?? this.avatars.get(id)?.player.pos ?? null
+  }
+
+  // ------------------------------------------------------------ shooting
+
+  /** Someone else's shot: draw it, and let it stop on what it meets. */
+  _remoteFire(m) {
+    if (!m.o || !m.d) return
+    const a = this.avatars.get(m.id)
+    const origin = v3(m.o), dir = v3(m.d).normalize()
+    const muzzle = a ? a.player.muzzle() : origin
+    this.combat.shoot(origin, dir, muzzle, weaponByName(m.w), m.id, true)
+  }
+
+  /**
+   * One of OUR rounds (ours, or a bot's we run) hit a body. The body's owner
+   * applies the damage — unless that is also us.
+   */
+  _bodyHit(owner, body, dmg, w, at) {
+    const src = this._posOf(owner) ?? at
+    if (owner === this.net.you) this.ui.onHit?.(false)
+    if (body.id === this.net.you) {
+      this.combat.hurt(dmg, src, owner)
+    } else if (this.bots.has(body.id)) {
+      this.bots.get(body.id).hurt(dmg, owner, src)
+    } else {
+      this.net.send({ t: 'hit', to: body.id, by: owner, dmg, w: w.name, src: arr(src) })
+    }
+  }
+
+  _hit(m) {
+    const src = m.src ? v3(m.src) : null
+    if (m.to === this.net.you) this.combat.hurt(m.dmg, src, m.by)
+    else this.bots.get(m.to)?.hurt(m.dmg, m.by, src)
+  }
+
+  _died(m) {
+    const at = this._posOf(m.id)
+    if (at && m.id !== this.net.you) {
+      this.combat._pop(at, 0.9)
+      sfx.frag?.(at)
+    }
+    if (m.by === this.net.you && m.id !== this.net.you) {
+      this.ui.onHit?.(true)
+      sfx.hit()
+    }
+    const name = id => id ? this.net.nameOf(id) : null
+    this.feed.push({
+      t: performance.now(), killer: name(m.by), victim: name(m.id),
+      mine: m.by === this.net.you || m.id === this.net.you,
+    })
+    if (this.feed.length > 6) this.feed.shift()
+    this._drawBoard()
+  }
+
+  _round(m) {
+    const r = m.round
+    if (r.over) {
+      const who = r.winner === this.net.you ? 'YOU WIN' : `${this.net.nameOf(r.winner)} WINS`
+      this._banner(`${who} — next round in a moment`, 8)
+      this.ui.board.classList.add('on')
+    } else {
+      this._banner(`ROUND ${r.n} — FIRST TO ${this.net.limit}`, 3)
+      this.ui.board.classList.remove('on')
+      this.ui.respawn()
+      for (const b of this.bots.values()) b.spawn()
+    }
+    this._drawBoard()
+  }
+
+  /**
+   * Where `id` comes back. Best of a handful of random rocks by distance to the
+   * nearest living enemy: a deathmatch that respawns you beside the person who
+   * just killed you is a loop, not a game. Random rather than simply the
+   * farthest, or everybody queues up on the same two corner rocks.
+   */
+  spawnStar(id) {
+    const stars = this.world.stars
+    let best = null, bestD = -1
+    for (let i = 0; i < 6; i++) {
+      const s = stars[(this.world.play() * stars.length) | 0]
+      let near = Infinity
+      for (const b of this.combat.bodies) {
+        if (!b.alive || b.id === id) continue
+        near = Math.min(near, b.player.pos.distanceTo(s.position))
+      }
+      if (near > bestD) { bestD = near; best = s }
+    }
+    return best ?? this.world.randomStar()
+  }
+
+  // ------------------------------------------------------------------ host
+
+  /** Host only. The server clamps it to the room's free slots. */
+  setBots(n) {
+    if (this.net.isHost) this.net.send({ t: 'bots', n })
+  }
+
+  get botCount() { return this.net.roster.filter(r => r.bot).length }
+
+  // -------------------------------------------------------------------- UI
+
+  _banner(text, secs) {
+    this.ui.banner.textContent = text
+    this.ui.banner.classList.add('on')
+    this.bannerT = secs
+  }
+
+  _drawFeed(now) {
+    const live = this.feed.filter(f => now - f.t < 6000)
+    const html = live.map(f => {
+      const k = f.killer && f.killer !== f.victim ? `<b>${esc(f.killer)}</b> ⟶ ` : ''
+      return `<div class="${f.mine ? 'mine' : ''}">${k}<span>${esc(f.victim)}</span></div>`
+    }).join('')
+    if (html !== this._feedHtml) { this.ui.feed.innerHTML = html; this._feedHtml = html }
+  }
+
+  _drawBoard() {
+    const net = this.net
+    const rows = net.roster.map(r => ({ ...r, ...(net.scores[r.id] ?? { k: 0, d: 0 }) }))
+      .sort((a, b) => b.k - a.k || a.d - b.d)
+    this.ui.board.innerHTML =
+      `<h3>ROOM ${net.code} <span>first to ${net.limit}</span></h3>` +
+      '<table><tr><th></th><th>kills</th><th>deaths</th></tr>' +
+      rows.map(r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('') +
+      '</table><p>hold TAB for this</p>'
+  }
+
+  _drawLobby() {
+    const net = this.net
+    const l = this.ui.lobby
+    const humans = net.roster.filter(r => !r.bot).length
+    l.querySelector('.code').textContent = net.code
+    l.querySelector('.link').value = inviteLink(net.code)
+    l.querySelector('.who').innerHTML = net.roster.map(r =>
+      `<span class="${r.bot ? 'bot' : ''}${r.id === net.you ? ' me' : ''}">${esc(r.name)}</span>`).join('')
+    l.querySelector('.count').textContent = `${net.roster.length}/${net.cap} · ${humans} human${humans === 1 ? '' : 's'}`
+    l.querySelector('.bots').hidden = !net.isHost
+    l.querySelector('.botn').textContent = this.botCount
+    this.ui.status.textContent = `ROOM ${net.code} · ${net.roster.length}/${net.cap}`
+  }
+}
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])

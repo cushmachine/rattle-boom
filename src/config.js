@@ -94,13 +94,18 @@ export const CFG = {
   fovFlightBoost: 16,     // extra degrees at full speed, sells the speed
 
   // --- shooting ---
-  fireInterval: 0.12,     // seconds between shots, held down
+  fireInterval: 0.1,      // seconds between AR rounds, held down
   beamLife: 0.09,         // how long a bolt hangs in the air
   range: 2000,
   targetCount: 10,
   targetRadius: 2.4,
   targetSpeed: 12,        // m/s, scaled 0.6-1.4x per target
-  targetRespawn: 1.2,     // seconds before a popped one comes back
+  targetRespawn: 1.2,     // seconds before a popped one comes back — only
+                          // with droneRespawn on
+  droneRespawn: false,    // Off: a dead drone STAYS dead, and clearing the
+                          // range is something you finish. A constant trickle
+                          // of replacements made every kill feel like nothing.
+                          // R brings a fresh wave once they are all down.
   popLife: 0.35,          // the flash when one dies
 
   // --- optional rigged model (assets/player.glb) ---
@@ -285,7 +290,7 @@ export const CFG = {
   // m/s the 150 m lead is 2.25 m, inside the drone, so leading never matters and
   // you have paid for hitscan with extra steps.
   arBoltSpeed: 375,       // m/s. THE dial. See the crossover maths above.
-  arDamage: 34,           // 3 rounds kills a drone. Weak per round on purpose —
+  arDamage: 25,           // 4 rounds kills a drone. Weak per round on purpose —
                           // the AR's case is volume, not weight
   arTrail: 9,             // m of trail behind the head. It is the trail, not the
                           // head, that makes 375 m/s read as a moving THING: one
@@ -308,37 +313,50 @@ export const CFG = {
   // Heat per round, shed per second, and you are locked out at 1 until it falls
   // back to heatReset. A flat interval only caps your rate and contains no
   // decision; heat lets you empty the thing into something that matters and
-  // makes holding the trigger for its own sake cost you the next two seconds.
+  // makes holding the trigger for its own sake cost you the next second or two.
   //
   // Each weapon carries its OWN heat, so swapping is a way out of a lockout.
   // That is deliberate: it is the mechanical reason to carry two.
   //
-  // THE trap in setting these, and it cost a measurement: rounds-to-lock is NOT
-  // 1/heatRate, because the thing cools the entire time you are firing. Held
-  // down, heat climbs at heatRate/interval - coolRate, so
-  //     AR      0.095/0.12 - 0.42 = 0.372/s  ->  measured 2.8 s, 23 rounds
-  //     SNIPER  0.34 /0.85 - 0.30 = 0.100/s  ->  measured 6.9 s,  9 rounds
-  // (the sniper beats that rate because its FIRST round is a third of the pool
-  // on its own, which the steady-state climb does not see)
-  // The first cut of arHeat was 0.075 and measured 43 rounds and 5.3 s before it
-  // locked — fourteen drones' worth, which is no decision at all. Measured, not
-  // asserted: scratchpad/weapons.mjs holds the trigger down and counts.
+  // Retuned 2026-09-30 towards a Halo-style overheat: nothing sheds while the
+  // trigger is live (coolDelay after the last round), then it vents fast, and a
+  // LOCKED gun vents faster still (ventBoost). The old curve cooled the whole
+  // time you fired, so rounds-to-lock was a race between two rates and a held
+  // trigger felt mushy — you could not feel where the ceiling was. Now it is
+  // plain arithmetic: 1/arHeat rounds held, 22 rounds / 2.2 s on the AR, and
+  // letting go for a third of a second is what buys the heat back.
   //
-  // Sustainable rate is coolRate/heatRate: 4.4 rounds/s on the AR against 8.3
-  // with the trigger held, so trigger discipline is worth 1.9x. The lockout runs
-  // (1 - heatReset)/coolRate = 1.55 s on the AR and 2.2 s on the sniper.
-  //
-  // On the sniper it is very nearly irrelevant, and that is the right answer for
-  // a gun whose limit is already its rate: you must empty nine rounds as fast as
-  // it will go to lock it, and nine sniper rounds is nine dead drones. There is
-  // still a ceiling there for a panic, and it is not a special case in the code.
-  arHeat: 0.095,          // per round, of a pool of 1
-  arCool: 0.42,           // /s shed
+  // Lockout on the AR: coolDelay + (1 - heatReset)/(arCool * ventBoost)
+  //   = 0.3 + 0.7/0.99 = 1.0 s. Long enough to hurt, short enough that a swap
+  // and a swap back is not faster than waiting.
+  arHeat: 0.045,          // per round, of a pool of 1. 22 rounds held to lock
+  arCool: 0.55,           // /s shed once coolDelay has passed
+  arCoolDelay: 0.3,       // s after the last AR round before it starts shedding
   sniperHeat: 0.34,
   sniperCool: 0.30,
-  heatReset: 0.35,        // heat you must fall BACK to before the lockout ends.
+  sniperCoolDelay: 0.5,
+  ventBoost: 1.8,         // cooling multiplier while locked out — the vent
+  heatReset: 0.3,         // heat you must fall BACK to before the lockout ends.
                           // Hysteresis, not a threshold: without it, topping out
                           // gives you one round per frame at the ceiling
+
+  // --- player vs player ---------------------------------------------------
+  // Drones are glass so the guns feel strong; people are not. Per-weapon damage
+  // against another PLAYER (hpMax 100). The AR is a 15-round kill, 1.4 s held
+  // at 10/s — long enough to turn round and fight back, which is the whole of
+  // what makes a duel a duel. The sniper is two bodies, or one and a burst.
+  arPlayerDamage: 7,
+  sniperPlayerDamage: 60,
+  playerHitRadius: 1.1,   // m. A sphere round the body centre
+
+  // --- drone respawn ---------------------------------------------------------
+  // A popped drone comes back in a shell round YOU rather than anywhere in a
+  // 264 m cube: uniform over the room, most of them came back behind a rock or
+  // past the fog and the field simply looked like it was emptying out.
+  droneSpawnMin: 45,
+  droneSpawnMax: 120,
+  droneWarp: 0.55,        // s a fresh drone takes to grow in. Visible, audible,
+                          // and it cannot fire until it is done
 }
 
 // Which of the above get sliders, and their ranges. Order matters — the dials
@@ -420,4 +438,11 @@ export const TUNABLES = [
   ['sniperHeat',     0,   1, 0.01],
   ['sniperCool',     0,   2, 0.02],
   ['heatReset',      0,  0.9, 0.05],
+  ['arCoolDelay',    0,  1.5, 0.05],
+  ['sniperCoolDelay', 0, 1.5, 0.05],
+  ['ventBoost',      1,   4, 0.1],
+  ['arPlayerDamage', 1,  50, 1],
+  ['sniperPlayerDamage', 10, 150, 5],
+  ['droneSpawnMin',  10, 150, 5],
+  ['droneSpawnMax',  30, 250, 5],
 ]

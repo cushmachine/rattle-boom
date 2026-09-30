@@ -1,0 +1,13 @@
+.git
+.wrangler
+.DS_Store
+node_modules
+dist
+server
+tools
+*.md
+package.json
+package-lock.json
+wrangler.jsonc
+.assetsignore
+.gitignore

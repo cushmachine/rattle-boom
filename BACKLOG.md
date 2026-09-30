@@ -95,11 +95,53 @@ orientation feel good** — nothing else is worth building until that's answered
 - Lasers + leg armor + death/respawn
 - Flash-freeze: head/chest kill, limbs impair
 - Frozen bodies as pushable cover
-- Netcode. Ballistic movement predicts unusually well — trajectories are
-  deterministic once launched, which is a real advantage over run-and-gun.
 - Gate mode
 
-## Multiplayer — 4v4, rooms you invite friends to
+## Raised 2026-09-30, second pass
+
+Done the same day, listed so the next pass knows they were asked for:
+
+- ~~Drones shouldn't respawn.~~ The ask was the opposite of how it first read:
+  a constant trickle of replacements made kills feel like nothing. Dead drones
+  now stay dead; clearing all ten puts up RANGE CLEAR, and R warps a new wave
+  in 45–120 m round you with an audible grow-in.
+- ~~Hit indicator on the crosshair.~~ An X that snaps out on every connecting
+  round, red and bigger on a kill, with its own tick.
+- ~~Tune AR damage and cool-off.~~ Halo-style: 4 rounds a drone, 10/s, no
+  shedding while firing, vents after 0.3 s, a locked gun vents 1.8x faster.
+  22 rounds held to lock, ~1 s lockout. Separate damage against players (7 a
+  round) — see the overheat and PvP blocks in config.js. Feel call; the
+  sliders are all in the panel.
+- ~~Halo 1-esque sniper model.~~ `src/guns.js`, procedural: bullpup body,
+  long barrel with a slotted brake, two-bell scope. The AR got an MA5B-ish
+  silhouette too so the two read apart. The sniper's stock pokes back past the
+  shoulder in the carry pose.
+- ~~Very satisfying sound.~~ Every gun and hit sound rebuilt in audio.js, plus
+  hit markers, warp-in, frags, your own death, and other players' guns in 3D.
+- ~~Multiplayer rooms, up to 8, humans or AI.~~ See README.md, Multiplayer.
+
+## Multiplayer — rooms you invite friends to (built 2026-09-30)
+
+What shipped: free-for-all deathmatch rooms of up to eight, humans and bots,
+first to 25. Host-authoritative as planned below, and shooter-authoritative on
+hits. Still open:
+
+- **Teams, 4v4 and the gate mode.** The roster and scoreboard are per body;
+  teams are a column and a colour, the gate mode is the real work.
+- **Lag.** Remote bodies are drawn 110 ms behind the newest snapshot, and the
+  shooter decides hits against what IT saw. So at 150 ms ping you can be hit
+  up to ~250 ms after reaching cover from your own point of view. Normal for
+  favour-the-shooter; worth measuring before anyone calls it a bug.
+- **No fixed timestep yet.** Bots run on the host's frame rate. Fine at 60 Hz,
+  sloppy if a host tab is backgrounded — a hidden tab throttles its timers and
+  its bots freeze for everyone. Host migration only happens when the host
+  LEAVES, not when it stalls.
+- **Drones are off in rooms** (add `&drones` to the URL to keep them). They are
+  simulated per client, so each player would see a different ten.
+- **Trust.** Any client can claim any hit. Fine among friends; the first thing
+  to change if rooms go public.
+
+### The original scoping, kept for the reasoning
 
 Raised 2026-09-30. It was in the concept from the first conversation ("timed
 deathmatch", "get X players through the enemy gate"), and it was then filed
@@ -150,7 +192,8 @@ at your game, and it halves the work. Revisit only if it ever goes public.
 
 Open question nobody has answered: the AR's bolt takes 0.4 s to cross 150 m, so
 "did that hit" depends whose clock you ask. Needs a call on lag compensation
-before the weapons feel fair.
+before the weapons feel fair. **Answered 2026-09-30: favour the shooter.** The
+shooter's client flies its own rounds against what it sees and reports hits.
 
 ### The lesson worth keeping
 

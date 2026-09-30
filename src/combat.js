@@ -39,6 +39,85 @@ function glowTexture(mid = '255,140,180', edge = '255,60,110') {
   return new THREE.CanvasTexture(c)
 }
 
+/**
+ * Two guns that differ in KIND, not in a damage number.
+ *
+ *   SNIPER — a ray. Instant, exact, heavy, slow. It pays you for holding
+ *            still, which is what being attached to a rock already is.
+ *   AR     — a THING that flies, at arBoltSpeed. Fast, weak, and past about
+ *            75 m you have to lead a crossing target (the crossover maths is
+ *            in config.js). It pays you for volume and for tumbling.
+ *
+ * Every number is a GETTER onto CFG rather than a copy. A weapon table that
+ * snapshots CFG at boot is a tuning panel that silently stops working for half
+ * the game, and that failure is invisible — the slider still moves.
+ *
+ * Heat is PER WEAPON, so a swap is the way out of a lockout. That is
+ * deliberate and it is the mechanical argument for carrying two: the decision
+ * the heat creates is "burn the rest of this magazine or change hands".
+ *
+ * A free function rather than a Combat method because bots carry a pair too:
+ * a bot is just another body with two guns and its own heat.
+ */
+export function makeWeapons() {
+  const mk = (name, slot, hitscan, keys) => ({
+    name, slot, hitscan, cooldown: 0, heat: 0, locked: false, sinceShot: 1e3, ...keys,
+  })
+  return [
+    mk('AR', 1, false, {
+      get interval() { return CFG.fireInterval },
+      get damage() { return CFG.arDamage },
+      get heatRate() { return CFG.arHeat },
+      get coolRate() { return CFG.arCool },
+      get coolDelay() { return CFG.arCoolDelay },
+      get playerDamage() { return CFG.arPlayerDamage },
+    }),
+    mk('SNIPER', 2, true, {
+      get interval() { return CFG.sniperInterval },
+      get damage() { return CFG.sniperDamage },
+      get heatRate() { return CFG.sniperHeat },
+      get coolRate() { return CFG.sniperCool },
+      get coolDelay() { return CFG.sniperCoolDelay },
+      get playerDamage() { return CFG.sniperPlayerDamage },
+    }),
+  ]
+}
+
+/** The stats for a weapon by name, for shots other clients report. */
+const TABLE = makeWeapons()
+export const weaponByName = name => TABLE.find(w => w.name === name) ?? TABLE[0]
+
+/**
+ * Heat sheds on BOTH guns, stowed or not — putting the AR away has to actually
+ * cool it, or the swap is a dodge rather than a trade. Nothing sheds while the
+ * trigger is live (coolDelay after the last round), and a locked gun vents
+ * faster than a merely warm one — see the overheat block in config.js.
+ *
+ * The lockout ends at heatReset and not at 1, and the hysteresis is the load-
+ * bearing half: release it the instant heat leaves the ceiling and topping out
+ * buys you one round per frame up there, which is the opposite of a punishment.
+ *
+ * Returns true on the frame a lockout ends.
+ */
+export function coolWeapon(w, dt) {
+  w.cooldown = Math.max(0, w.cooldown - dt)
+  if ((w.sinceShot += dt) >= w.coolDelay) {
+    w.heat = Math.max(0, w.heat - w.coolRate * (w.locked ? CFG.ventBoost : 1) * dt)
+  }
+  if (w.locked && w.heat <= CFG.heatReset) { w.locked = false; return true }
+  return false
+}
+
+/** Spend a round's heat and cooldown. False if the gun cannot fire this frame. */
+export function trigger(w) {
+  if (w.locked || w.cooldown > 0) return false
+  w.cooldown = w.interval
+  w.sinceShot = 0
+  w.heat = Math.min(1, w.heat + w.heatRate)
+  if (w.heat >= 1) w.locked = true
+  return true
+}
+
 export class Combat {
   constructor(scene, world) {
     this.scene = scene
@@ -53,6 +132,17 @@ export class Combat {
                        // because an AR round lands up to 0.7 s AFTER the trigger
                        // and the flash belongs to the landing
     this._buildWeapons()
+
+    // Every BODY a shot can hit that is not a drone: you, other people, bots.
+    // Entries are { id, player, alive } and main.js / match.js own the list.
+    // A shot skips its own owner's entry, so the local player can be in here
+    // and still not shoot itself. Empty in solo, so solo is unchanged.
+    this.bodies = []
+    this.localId = 'me'
+    this.lastBy = null     // who last hurt you, for the kill credit
+    this.onFire = null     // fn(weapon, origin, dir) — a round of OURS left
+    this.onBodyHit = null  // fn(ownerId, body, damage, weapon, at) — someone's
+                           // round hit a body; match.js routes the damage
 
     this.clock = 0
 
@@ -106,25 +196,7 @@ export class Combat {
    * the heat creates is "burn the rest of this magazine or change hands".
    */
   _buildWeapons() {
-    const mk = (name, slot, hitscan, keys) => ({
-      name, slot, hitscan, cooldown: 0, heat: 0, locked: false, ...keys,
-    })
-    this.weapons = [
-      mk('AR', 1, false, {
-        // The AR fires at fireInterval: that is the rate the old single gun had,
-        // and that gun was an AR in everything but the travel time.
-        get interval() { return CFG.fireInterval },
-        get damage() { return CFG.arDamage },
-        get heatRate() { return CFG.arHeat },
-        get coolRate() { return CFG.arCool },
-      }),
-      mk('SNIPER', 2, true, {
-        get interval() { return CFG.sniperInterval },
-        get damage() { return CFG.sniperDamage },
-        get heatRate() { return CFG.sniperHeat },
-        get coolRate() { return CFG.sniperCool },
-      }),
-    ]
+    this.weapons = makeWeapons()
     this.weaponIndex = 0
     this.onWeapon = null   // fn(weapon) — main.js redraws the HUD off this
   }
@@ -167,12 +239,7 @@ export class Combat {
    */
   _cool(dt) {
     for (const w of this.weapons) {
-      w.cooldown = Math.max(0, w.cooldown - dt)
-      w.heat = Math.max(0, w.heat - w.coolRate * dt)
-      if (w.locked && w.heat <= CFG.heatReset) {
-        w.locked = false
-        if (w === this.weapon) sfx.overheat(true)
-      }
+      if (coolWeapon(w, dt) && w === this.weapon) sfx.overheat(true)
     }
   }
 
@@ -209,23 +276,43 @@ export class Combat {
         hp: CFG.targetHp,
         flash: 0,   // s of white left on a hit that did NOT kill it
       }
-      this._respawn(t)
+      this._respawn(t, true)
       this.scene.add(mesh)
       this.targets.push(t)
     }
   }
 
-  _respawn(t) {
+  _respawn(t, fresh = false) {
     // The world's PLAY stream, not its build stream — a drone respawning must
     // never touch numbers the room was made from (see World's constructor).
     const rng = this.world.play
     const H = CFG.roomHalf - 12
+    // A comeback lands in a shell round the player (droneSpawnMin..Max), not
+    // anywhere in the cube: uniform over 264 m, most of them reappeared behind
+    // rock or past the fog and the room read as a field that was emptying out.
+    // The very first placement at boot is uniform — there is no player yet.
+    const near = !fresh && this._player
+    const p = new THREE.Vector3()
     // Keep them out of the rocks at spawn; they'll bounce off after that.
-    for (let tries = 0; tries < 40; tries++) {
-      const p = new THREE.Vector3(rand(rng, H), rand(rng, H), rand(rng, H))
+    for (let tries = 0; tries < 60; tries++) {
+      if (near) {
+        const lo = CFG.droneSpawnMin, hi = Math.max(lo + 1, CFG.droneSpawnMax)
+        randomDir(rng, p).multiplyScalar(lo + rng() * (hi - lo)).add(this._player.pos)
+        if (Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) > H) continue
+      } else {
+        p.set(rand(rng, H), rand(rng, H), rand(rng, H))
+      }
       if (this.world.stars.some(s => p.distanceTo(s.position) < s.userData.radius + 8)) continue
       t.mesh.position.copy(p)
       break
+    }
+    t.warp = fresh ? 0 : CFG.droneWarp
+    if (t.warp > 0) {
+      t.mesh.scale.setScalar(0.05)
+      this._pop(t.mesh.position, 1.3)
+      sfx.warpIn?.(t.mesh.position)
+    } else {
+      t.mesh.scale.setScalar(1)
     }
     randomDir(rng, t.vel).multiplyScalar(CFG.targetSpeed * (0.6 + rng() * 0.8))
     t.spin.set(rand(rng, 1.4), rand(rng, 1.4), rand(rng, 1.4))
@@ -240,12 +327,33 @@ export class Combat {
     t.reload = CFG.droneReload * (0.6 + rng() * 0.7)
   }
 
+  /** Drones still flying. */
+  get dronesLeft() { return this.targets.filter(t => t.dead <= 0).length }
+
+  /** The range is cleared and not empty-by-design (rooms run with none). */
+  get cleared() { return this.targets.length > 0 && this.dronesLeft === 0 }
+
+  /** A fresh wave: every dead drone warps back in round the player. */
+  newWave() {
+    for (const t of this.targets) if (t.dead > 0) this._respawn(t)
+  }
+
   update(dt, player = null) {
     const H = CFG.roomHalf - CFG.targetRadius
     for (const t of this.targets) {
       if (t.dead > 0) {
-        if ((t.dead -= dt) <= 0) this._respawn(t)
+        if (CFG.droneRespawn && (t.dead -= dt) <= 0) this._respawn(t)
         continue
+      }
+
+      // Growing in: a fresh drone swells from a point over droneWarp with a
+      // little overshoot, and cannot wind up a shot until it is whole.
+      if (t.warp > 0) {
+        t.warp = Math.max(0, t.warp - dt)
+        const k = 1 - t.warp / Math.max(0.01, CFG.droneWarp)
+        const s = t.warp > 0 ? 1 + 0.25 * Math.sin(k * Math.PI) - (1 - k) * (1 - k) : 1
+        t.mesh.scale.setScalar(Math.max(0.05, s))
+        t.reload = Math.max(t.reload, 0.3)
       }
 
       const p = t.mesh.position
@@ -293,6 +401,7 @@ export class Combat {
     // Return fire runs after the drift, so a drone's line of sight is tested
     // from where it actually is this frame.
     if (player) {
+      this._player = player
       sfx.tick()   // listener rides the camera; master follows the sliders live
       const m = player.mode
       if (this._mode !== m) {
@@ -327,14 +436,15 @@ export class Combat {
   }
 
   /** Take a hit. `from` is where it came from, for the direction indicator. */
-  hurt(amount, from) {
+  hurt(amount, from, by = null) {
     if (this.down) return
+    this.lastBy = by
     this.hp = Math.max(0, this.hp - amount)
     this.taken += amount
     this.sinceHit = 0
     sfx.damage(from, Math.min(1.4, amount / Math.max(1, CFG.droneDamage)))
     this.onDamage?.(from)
-    if (this.hp <= 0) { this.down = true; this.downFor = 0 }
+    if (this.hp <= 0) { this.down = true; this.downFor = 0; this.onDown?.(this.lastBy) }
   }
 
   /** Back on your feet: full pool, and nothing still in the air aimed at you. */
@@ -574,9 +684,14 @@ export class Combat {
    * shot at your own feet you actually asked for.
    */
   trace(player, out = _stop) {
-    const origin = this.shotOrigin(player)
-    const dir = this.shotDir(player)
+    return this.traceRay(this.shotOrigin(player), this.shotDir(player), this.localId, out)
+  }
 
+  /**
+   * The same question for any ray and any shooter: nearest drone, nearest body
+   * that is not `owner`, or nearest bit of room.
+   */
+  traceRay(origin, dir, owner, out = _stop) {
     // Nearest target on the line...
     let best = null, bestT = Infinity
     for (const t of this.targets) {
@@ -584,16 +699,22 @@ export class Combat {
       const d = raySphere(origin, dir, t.mesh.position, CFG.targetRadius)
       if (d !== null && d < bestT) { bestT = d; best = t }
     }
+    let body = null
+    for (const b of this.bodies) {
+      if (!b.alive || b.id === owner) continue
+      const d = raySphere(origin, dir, b.player.pos, CFG.playerHitRadius)
+      if (d !== null && d < bestT) { bestT = d; best = null; body = b }
+    }
 
     // ...versus the nearest bit of room. Whichever is closer stops the shot.
     const wall = this.world.sweep(origin, dir, CFG.range)
     const wallT = wall ? origin.distanceTo(wall.point) : Infinity
 
-    if (best && bestT < wallT) {
-      return { target: best, surface: null, dist: bestT, point: out.copy(origin).addScaledVector(dir, bestT) }
+    if ((best || body) && bestT < wallT) {
+      return { target: best, body, surface: null, dist: bestT, point: out.copy(origin).addScaledVector(dir, bestT) }
     }
-    if (wall) return { target: null, surface: wall, dist: wallT, point: out.copy(wall.point) }
-    return { target: null, surface: null, dist: CFG.range, point: out.copy(origin).addScaledVector(dir, CFG.range) }
+    if (wall) return { target: null, body: null, surface: wall, dist: wallT, point: out.copy(wall.point) }
+    return { target: null, body: null, surface: null, dist: CFG.range, point: out.copy(origin).addScaledVector(dir, CFG.range) }
   }
 
   /**
@@ -619,27 +740,48 @@ export class Combat {
    */
   fire(player) {
     const w = this.weapon
-    if (w.locked || w.cooldown > 0) return false
-    w.cooldown = w.interval
+    if (!trigger(w)) return false
     this.shots++
-    w.heat = Math.min(1, w.heat + w.heatRate)
-    if (w.heat >= 1) { w.locked = true; sfx.overheat(false) }
-
-    if (w.hitscan) this._snipe(player, w)
-    else this._launchRound(player, w)
+    if (w.locked) sfx.overheat(false)
+    const origin = this.shotOrigin(player), dir = this.shotDir(player)
+    this.shoot(origin, dir, player.muzzle(), w, this.localId, false)
+    this.onFire?.(w, origin, dir)
     return true
   }
 
+  /**
+   * A round leaves, whoever fired it. `owner` is the body it cannot hit;
+   * `cosmetic` is a shot another client fired and is resolving itself, so here
+   * it only has to LOOK right — it stops on what it meets and damages nothing.
+   * `muzzle` is only where the drawn streak starts.
+   */
+  shoot(origin, dir, muzzle, w, owner, cosmetic) {
+    const mine = owner === this.localId
+    if (w.hitscan) {
+      if (mine) sfx.rifle()
+      else sfx.shotAt?.('SNIPER', origin)
+      this._snipe(origin, dir, muzzle, w, owner, cosmetic)
+    } else {
+      if (mine) sfx.laser()
+      else sfx.shotAt?.('AR', origin)
+      this._launchRound(origin, dir, w, owner, cosmetic)
+    }
+  }
+
   /** Hitscan. Instant and exact; what it leaves behind is a streak, not a bolt. */
-  _snipe(player, w) {
-    sfx.rifle()
-    const shot = this.trace(player)
+  _snipe(origin, dir, muzzle, w, owner, cosmetic) {
+    const shot = this.traceRay(origin, dir, owner)
     // _streak mutates a scratch vector of its own, so hand it the trace's point
     // and not a shared one: aliasing the two is what made the drawn bolt on a
     // HIT come out the length of the muzzle's distance from the world origin.
-    this._streak(player, shot.point)
-    if (shot.target) this._damage(shot.target, w.damage, shot.target.mesh.position)
-    else {
+    this._streak(muzzle, shot.point)
+    if (shot.body) {
+      this._pop(shot.point, 0.6)
+      if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage, w, shot.point)
+    } else if (shot.target) {
+      if (cosmetic) this._pop(shot.point, 0.45)
+      else this._damage(shot.target, w.damage, shot.target.mesh.position, owner)
+    } else {
       // It chips whatever it lands on. The sniper's impact gets a sound because
       // it fires at most once a second; the AR's does not — eight of those a
       // second is a rattle, and the shot going off is already the sound of it.
@@ -657,15 +799,15 @@ export class Combat {
    * indistinguishable from a miss at any range worth the name, and the whole
    * texture of firing a weak gun in volume goes with it.
    */
-  _damage(t, amount, at) {
-    this.hits++
+  _damage(t, amount, at, owner = this.localId) {
+    const mine = owner === this.localId
+    if (mine) this.hits++
     t.hp -= amount
     const killed = t.hp <= 0
     this._pop(at, killed ? 1 : 0.45)
     sfx.pop(at, killed ? 1 : 0.45)
     if (killed) {
-      this.kills++
-      sfx.hit()
+      if (mine) { this.kills++; sfx.hit() }
       sfx.cancel(t)   // shot mid-wind-up: kill the tone with the drone
       t.dead = CFG.targetRespawn
       t.charge = 0
@@ -673,7 +815,7 @@ export class Combat {
     } else {
       t.flash = HIT_FLASH
     }
-    this.onHit?.(killed)
+    if (mine) this.onHit?.(killed)
     return killed
   }
 
@@ -689,7 +831,9 @@ export class Combat {
     const tail = new THREE.CylinderGeometry(0.16, 0.012, 1, 6, 1, true)
     tail.translate(0, -0.5, 0)  // pivot at the HEAD, body hanging back along -Y
     this.rounds = []
-    for (let i = 0; i < 28; i++) {
+    // 96, not 28: eight shooters at ten rounds a second, each round up to half
+    // a second in the air, is forty live at once before anyone is trying.
+    for (let i = 0; i < 96; i++) {
       const m = new THREE.Mesh(head, new THREE.MeshBasicMaterial({
         color: 0xe8fcff, transparent: true, opacity: 1, fog: false,
         blending: THREE.AdditiveBlending, depthWrite: false,
@@ -713,24 +857,25 @@ export class Combat {
       this.scene.add(m)
       this.rounds.push({
         mesh: m, trail, pos: new THREE.Vector3(), dir: new THREE.Vector3(),
-        flown: 0, live: false, damage: 0,
+        flown: 0, live: false, w: null, owner: null, cosmetic: false,
       })
     }
     this.nextRound = 0
   }
 
-  _launchRound(player, w) {
-    sfx.laser()
+  _launchRound(origin, dir, w, owner, cosmetic) {
     const r = this.rounds[this.nextRound = (this.nextRound + 1) % this.rounds.length]
-    r.dir.copy(this.shotDir(player))
-    r.pos.copy(this.shotOrigin(player))
+    r.dir.copy(dir)
+    r.pos.copy(origin)
     // Drawn at the true ray and not offset to the hand, unlike the old beam.
     // A beam was a static line and you could see where it started, so starting
     // it at the navel read as a bug; a round is 6 m downrange on its first drawn
     // frame and the only thing that ever shows the origin is the tail of its
     // trail, one frame, at contact range.
     r.flown = 0
-    r.damage = w.damage
+    r.w = w
+    r.owner = owner
+    r.cosmetic = cosmetic
     r.live = true
     r.mesh.position.copy(r.pos)
     r.mesh.visible = true
@@ -751,17 +896,25 @@ export class Combat {
     for (const r of this.rounds) {
       if (!r.live) continue
 
-      let best = null, bestT = Infinity
+      let best = null, bestT = Infinity, body = null
       for (const t of this.targets) {
         if (t.dead > 0) continue
         const d = raySphere(r.pos, r.dir, t.mesh.position, CFG.targetRadius)
         if (d !== null && d <= step && d < bestT) { bestT = d; best = t }
       }
+      for (const b of this.bodies) {
+        if (!b.alive || b.id === r.owner) continue
+        const d = raySphere(r.pos, r.dir, b.player.pos, CFG.playerHitRadius)
+        if (d !== null && d <= step && d < bestT) { bestT = d; best = null; body = b }
+      }
       const wall = this.world.sweep(r.pos, r.dir, step)
       const wallT = wall ? r.pos.distanceTo(wall.point) : Infinity
 
-      if (best && bestT <= wallT) {
-        this._damage(best, r.damage, _hitAt.copy(r.pos).addScaledVector(r.dir, bestT))
+      if ((best || body) && bestT <= wallT) {
+        _hitAt.copy(r.pos).addScaledVector(r.dir, bestT)
+        if (r.cosmetic) this._pop(_hitAt, 0.45)
+        else if (body) { this._pop(_hitAt, 0.5); this.onBodyHit?.(r.owner, body, r.w.playerDamage, r.w, _hitAt) }
+        else this._damage(best, r.w.damage, _hitAt, r.owner)
         this._kill(r)
         continue
       }
@@ -818,14 +971,13 @@ export class Combat {
     this.nextBeam = 0
   }
 
-  _streak(player, to) {
+  _streak(from, to) {
     const b = this.beams[this.nextBeam = (this.nextBeam + 1) % this.beams.length]
     // Leaves the hand, not the navel — the shot is computed from the body
     // centre, so the two are a few degrees apart at close range. That reads as
     // a gun being held rather than as an error. It matters more here than it
     // ever did for a travelling round: a streak is a static line and you can
     // see exactly where it starts.
-    const from = player.muzzle()
     b.mesh.position.copy(from)
     b.mesh.quaternion.setFromUnitVectors(_up, _mid.copy(to).sub(from).normalize())
     b.mesh.scale.set(1.3, from.distanceTo(to), 1.3)

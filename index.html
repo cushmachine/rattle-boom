@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rattle Boom — movement test</title>
+<title>Rattle Boom</title>
 
 <!-- Pin the base URL before the parser reaches anything relative.
      A static host will serve this page at BOTH /battleroom/ and /battleroom,
@@ -79,6 +79,41 @@
      because it only ever rides on top of it. */
   #reticle.killed::before, #reticle.killed::after {
     box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e;
+  }
+
+  /* --- hit marker ---
+     The X that snaps out round the crosshair when a round CONNECTS. The cross
+     glow above says the same thing, but a colour change on a 1 px line is a
+     thing you notice only if you were already looking for it; four ticks that
+     jump outward and fade are read in peripheral vision, which is where your
+     attention is while tracking something. White for a chip, red and bigger
+     for a kill, and each hit restarts the animation (main.js reflows it) so a
+     burst of AR rounds reads as a burst rather than one long flash. */
+  #hitmark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+  #hitmark i {
+    position: absolute; left: -1px; top: -9px; width: 2px; height: 7px;
+    background: #fff; border-radius: 1px;
+    box-shadow: 0 0 3px rgba(0, 0, 0, .8), 0 0 6px rgba(255, 255, 255, .5);
+    transform-origin: 1px 9px;
+  }
+  #hitmark i:nth-child(1) { transform: rotate(45deg) translateY(-6px); }
+  #hitmark i:nth-child(2) { transform: rotate(135deg) translateY(-6px); }
+  #hitmark i:nth-child(3) { transform: rotate(225deg) translateY(-6px); }
+  #hitmark i:nth-child(4) { transform: rotate(315deg) translateY(-6px); }
+  #hitmark.go { animation: hitmark .22s ease-out forwards; }
+  #hitmark.kill { animation: hitkill .5s ease-out forwards; }
+  #hitmark.kill i { background: #ff3d5a; height: 10px; top: -12px; transform-origin: 1px 12px;
+    box-shadow: 0 0 4px rgba(0, 0, 0, .8), 0 0 10px #ff3d6e; }
+  @keyframes hitmark {
+    0%   { opacity: 1; transform: scale(.7); }
+    30%  { opacity: 1; transform: scale(1.15); }
+    100% { opacity: 0; transform: scale(1.3); }
+  }
+  @keyframes hitkill {
+    0%   { opacity: 1; transform: scale(.6) rotate(0deg); }
+    20%  { opacity: 1; transform: scale(1.5) rotate(0deg); }
+    60%  { opacity: 1; transform: scale(1.35); }
+    100% { opacity: 0; transform: scale(1.6); }
   }
 
   /* --- readouts --- */
@@ -275,10 +310,75 @@
   #gate p { margin: 0; color: var(--dim); max-width: 34ch; }
   #gate .go { margin-top: 12px; color: var(--accent); letter-spacing: .2em; }
   #gate #gateseed { color: var(--dim); font-size: 11px; letter-spacing: .12em; }
+
+  /* --- lobby --- */
+  #gate .panel {
+    justify-self: center; width: min(420px, calc(100vw - 32px)); margin-top: 8px;
+    padding: 14px; border: 1px solid #24364c; border-radius: 4px; background: var(--panel);
+    display: grid; gap: 10px; cursor: default; text-align: left;
+  }
+  #gate .panel[hidden] { display: none; }
+  #gate input, #gate button {
+    font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #2a4060;
+    border-radius: 3px; padding: 7px 10px; min-width: 0;
+  }
+  #gate button { cursor: pointer; letter-spacing: .12em; }
+  #gate button:hover { background: #16263e; }
+  #gate button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  #gate button.primary:hover { background: #ffc66e; }
+  #gate .btns, #gate .join, #gate .invite { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #gate .join, #gate .invite { grid-template-columns: 1fr auto; }
+  #gate .lab { color: var(--dim); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+  #menuerr { color: #ff7a8a; font-size: 12px; }
+  #menuerr:empty { display: none; }
+  #lobby .head { letter-spacing: .16em; display: flex; justify-content: space-between; align-items: baseline; }
+  #lobby .head b { color: var(--accent); font-size: 18px; margin-left: 6px; margin-right: auto; }
+  #lobby .head span { color: var(--dim); font-size: 11px; }
+  #lobby .link { color: var(--dim); font-size: 11px; }
+  #lobby .who { display: flex; flex-wrap: wrap; gap: 6px; }
+  #lobby .who span { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
+  #lobby .who span.me { border-color: var(--accent); color: var(--accent); }
+  #lobby .who span.bot { color: var(--dim); border-style: dashed; }
+  #lobby .bots { display: flex; align-items: center; gap: 8px; color: var(--dim); }
+  #lobby .bots[hidden] { display: none; }
+  #lobby .bots button { padding: 2px 10px; }
+  #lobby .bots b { color: var(--ink); min-width: 1.5ch; text-align: center; }
+  #lobby .leave { justify-self: start; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; }
+  #gatestatus { color: var(--accent); letter-spacing: .12em; }
+  #gatestatus:empty { display: none; }
+
+  /* --- match --- */
+  #feed { position: fixed; right: 16px; top: 16px; pointer-events: none; text-align: right;
+    text-shadow: 0 1px 3px #000; display: grid; gap: 3px; }
+  #feed div { color: var(--dim); }
+  #feed div b { color: var(--ink); font-weight: 600; }
+  #feed div span { color: #ff8aa6; }
+  #feed div.mine { color: var(--accent); }
+  #board {
+    position: fixed; left: 50%; top: 18%; transform: translateX(-50%); min-width: min(440px, calc(100vw - 32px));
+    padding: 14px 18px; background: var(--panel); border: 1px solid #24364c; border-radius: 4px;
+    pointer-events: none; display: none;
+  }
+  #board.on { display: block; }
+  #board h3 { margin: 0 0 10px; font-weight: 400; letter-spacing: .2em; display: flex; justify-content: space-between; }
+  #board h3 span { color: var(--dim); font-size: 11px; }
+  #board table { width: 100%; border-collapse: collapse; }
+  #board th { color: var(--dim); font-weight: 400; font-size: 11px; text-align: right; letter-spacing: .12em; }
+  #board td { padding: 3px 0; text-align: right; }
+  #board td:first-child { text-align: left; }
+  #board td i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .1em; margin-left: 4px; }
+  #board tr.me td { color: var(--accent); }
+  #board p { margin: 10px 0 0; color: var(--dim); font-size: 11px; }
+  #banner { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); pointer-events: none;
+    font-size: 20px; letter-spacing: .25em; color: var(--accent); text-shadow: 0 0 12px rgba(255,179,71,.5), 0 1px 3px #000;
+    opacity: 0; transition: opacity .3s; white-space: nowrap; }
+  #banner.on { opacity: 1; }
+  #roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
+    pointer-events: none; text-shadow: 0 1px 3px #000; }
 </style>
 </head>
 <body>
-  <div id="reticle"></div>
+  <div id="reticle"><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
 
   <div id="hurt"></div>
 
@@ -319,13 +419,11 @@
   <div id="down"><div><b>DOWN</b><span>respawning…</span></div></div>
 
   <div id="keys">WASD crawl, or nudge in flight · SHIFT run · mouse aim · LMB fire
-1 AR — a round that FLIES, so lead a crosser past ~75 m
-2 SNIPER — instant, one drone one round, slow · wheel swaps
-hold the trigger and it overheats; swap or wait it out
-drones shoot back — a white flare means incoming
-SPACE jump — crawls to the edge first if it must
-Q/E roll (in flight)
-R respawn · T tuning (frees the cursor)</div>
+1 AR — rounds FLY, so lead a crosser past ~75 m · 2 SNIPER — instant
+hold the trigger and it overheats: let go, or swap · wheel swaps
+SPACE jump — crawls to the edge first if it must · Q/E roll
+TAB scores (in a room) · R respawn (a self-destruct in a room)
+T tuning (frees the cursor) · ESC back to the lobby</div>
 
   <div id="warn">OFF THE FIELD — PRESS R</div>
 
@@ -344,11 +442,45 @@ R respawn · T tuning (frees the cursor)</div>
 
   <div id="gate">
     <h1>RATTLE BOOM</h1>
-    <p>Null-g movement test. Crawl a rock, point at another, jump the gap. Shoot the pink ones —
-       1 is an assault rifle whose rounds take time to arrive, 2 is a sniper that does not.</p>
+    <p>Null-g shooter. Crawl a rock, point at another, jump the gap. 1 is an assault rifle whose
+       rounds take time to arrive, 2 is a sniper that does not.</p>
+
+    <div id="menu" class="panel">
+      <input id="namein" maxlength="16" spellcheck="false" autocomplete="off">
+      <div class="btns">
+        <button id="mkroom" class="primary">CREATE ROOM</button>
+        <button id="solo">PLAY SOLO</button>
+      </div>
+      <div class="join">
+        <input id="joinin" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
+        <button id="joingo">JOIN</button>
+      </div>
+      <div id="menuerr"></div>
+    </div>
+
+    <div id="namebox" class="panel" hidden>
+      <div class="lab">your callsign</div>
+      <input id="namefirst" maxlength="16" spellcheck="false" autocomplete="off">
+      <button id="namego" class="primary">JOIN ROOM</button>
+    </div>
+
+    <div id="lobby" class="panel" hidden>
+      <div class="head">ROOM <b class="code"></b><span class="count"></span></div>
+      <div class="invite"><input class="link" readonly><button class="copy">COPY INVITE</button></div>
+      <div class="who"></div>
+      <div class="bots">AI pilots <button class="minus">−</button><b class="botn">0</b><button class="plus">+</button></div>
+      <button class="leave">leave room</button>
+    </div>
+
+    <div id="gatestatus"></div>
     <div class="go">CLICK TO ENTER</div>
     <div id="gateseed"></div>
   </div>
+
+  <div id="feed"></div>
+  <div id="board"></div>
+  <div id="banner"></div>
+  <div id="roomstat"></div>
 
 <!-- Still an import map, because that is the only thing that makes the bare
      `three` specifier resolve in a browser — it just points at vendor/ now

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { randomDir } from './rng.js'
 import { sfx } from './audio.js'
+import { buildGun } from './guns.js'
 
 const UP = new THREE.Vector3(0, 1, 0)
 const FWD = new THREE.Vector3(0, 0, -1)
@@ -111,6 +112,17 @@ export class Player {
       ? Math.min(1, Math.max(0, this.thrustFuel / CFG.thrustBudget)) : 0
   }
 
+  /**
+   * Show the named gun ('AR' | 'SNIPER') and move the muzzle to its tip. The
+   * models are swapped, not the hand: gunRoot stays where model.js put it.
+   */
+  setWeapon(name) {
+    const { guns } = this.mesh.userData
+    if (!guns?.[name]) return
+    for (const [k, g] of Object.entries(guns)) g.root.visible = k === name
+    this.mesh.userData.gun = guns[name].tip
+  }
+
   /** World position of the gun's tip — where a bolt should appear to come from. */
   muzzle(out = new THREE.Vector3()) {
     return this.mesh.userData.gun.getWorldPosition(out)
@@ -148,7 +160,9 @@ export class Player {
       this._orientBody()
     }
     this._pose(dt, input)
-    sfx.thrust(this.thrusting) // rides to 0 on its own, so silence is free
+    // Only YOUR thruster is a sound in your head. A bot or a remote body is
+    // local === false and must not hiss in your ears from across the room.
+    if (this.local !== false) sfx.thrust(this.thrusting) // rides to 0 on its own, so silence is free
 
     this.mesh.position.copy(this.pos)
     this.mesh.quaternion.copy(this.orient)
@@ -935,21 +949,13 @@ function buildBody() {
   }
 
   // Held on the body rather than in the paddling hand, so the bolt leaves the
-  // same place whether you're crawling or falling.
+  // same place whether you're crawling or falling. Both guns live in here and
+  // setWeapon() shows one; gunRoot is what model.js moves into the right hand.
   const gun = new THREE.Group()
   gun.position.set(0.3, 0.12, -0.3)
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.46), dark)
-  barrel.position.z = -0.1
-  gun.add(barrel)
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.18, 0.1), dark)
-  grip.position.set(0, -0.11, 0.08)
-  gun.add(grip)
-  const tip = new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 8, 6),
-    new THREE.MeshBasicMaterial({ color: 0xa8f6ff, fog: false })
-  )
-  tip.position.z = -0.34
-  gun.add(tip)
+  const guns = { AR: buildGun('AR'), SNIPER: buildGun('SNIPER') }
+  for (const g of Object.values(guns)) gun.add(g.root)
+  guns.SNIPER.root.visible = false
   pose.add(gun)
 
   const legs = new THREE.Group()
@@ -964,6 +970,6 @@ function buildBody() {
   }
   pose.add(legs)
 
-  root.userData = { pose, legs, gun: tip, gunRoot: gun, ...arms }
+  root.userData = { pose, legs, gun: guns.AR.tip, gunRoot: gun, guns, ...arms }
   return root
 }

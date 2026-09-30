@@ -209,13 +209,6 @@ The bar: it should look and feel epic. Not "the test passes".
    long ones. Not obviously worth the machinery; worth knowing before anyone
    turns the slider up.
 
-20. **README.md is stale on weapons and controls.** "Deliberately absent:
-   ... a second weapon" is no longer true, the Controls table has no `1`/`2` or
-   wheel row, and the "Shooting and being shot" section describes one hitscan
-   laser at `fireInterval`. It also still says drones die to one shot, which is
-   only true of the sniper now. Not touched this pass — README was outside the
-   file ownership for it.
-
 21. **The jump trace line and the AR's rounds share a lane.** While attached,
    main.js draws an orange line from the body to the aim point, and an AR round
    flies straight down it. At short range the round is a bright bead sliding
@@ -240,7 +233,22 @@ The bar: it should look and feel epic. Not "the test passes".
    deliberately not — is an open design question rather than a defect.
 
 
+25. **The sniper's stock sticks out behind the shoulder when carried.** The
+   hand bone sits near the shoulder and the bullpup body runs 0.2 m back past
+   it. Reads fine from the chase camera; an offset on the sniper's grip point
+   would fix it. Not checked at all on the block figure.
+
+26. **Remote bodies have no hit flash.** A drone flashes white when chipped;
+   a remote player shows nothing on the body, only your crosshair X. Worth
+   the same 0.13 s flash on the avatar's materials.
+
+27. **The findBones log prints once per body.** Every avatar and bot logs
+   "tuck matched 18/18 joints" as its rig clones. Harmless noise.
+
 ## Done
+
+- **README stale on weapons and controls** (was 20). Rewritten with the
+  multiplayer pass, 2026-09-30.
 
 - **The world is seeded.** `src/rng.js` (mulberry32), `new World(scene, seed)`,
   `?seed=deadbeef`, a box at the top of the tuner panel and the seed on both the

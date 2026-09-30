@@ -1,0 +1,198 @@
+import * as THREE from 'three'
+import { Player } from './player.js'
+import { attachModel } from './model.js'
+
+// Someone else's body, drawn from what their client says about it.
+//
+// It is a real Player underneath — same mesh, same rig, same pose code — so a
+// remote pilot tucks, shoulders the rifle and runs exactly like you do. What it
+// does NOT run is physics: position and attitude come off the wire, and the
+// only thing computed here is the animation that goes with them.
+
+const MODES = ['attached', 'approach', 'crouch', 'flying']
+const WEAPONS = ['AR', 'SNIPER']
+
+// Drawn this far behind the newest snapshot. Two send intervals at 20 Hz plus
+// jitter headroom: late enough that there is nearly always a snapshot either
+// side to blend between, early enough that a crossing body is where you see it.
+const DELAY = 110
+const r2 = v => Math.round(v * 100) / 100
+const r3 = v => Math.round(v * 1000) / 1000
+
+/** One body's state, small enough to send twenty times a second. */
+export function pack(id, p, extra = {}) {
+  return {
+    id,
+    p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)],
+    q: [r3(p.orient.x), r3(p.orient.y), r3(p.orient.z), r3(p.orient.w)],
+    a: [r3(p.aimDir.x), r3(p.aimDir.y), r3(p.aimDir.z)],
+    v: p.mode === 'flying' ? [r2(p.vel.x), r2(p.vel.y), r2(p.vel.z)] : 0,
+    m: Math.max(0, MODES.indexOf(p.mode)),
+    c: p.crawling ? (p.running ? 2 : 1) : 0,
+    ...extra, // w: weapon index, f: firing, d: down
+  }
+}
+
+const _a = new THREE.Vector3()
+const _b = new THREE.Quaternion()
+
+export class Avatar {
+  constructor(id, name, world, scene) {
+    this.id = id
+    this.name = name
+    this.scene = scene
+    this.player = new Player(world)
+    this.player.local = false
+    this.player.mesh.visible = false // until the first snapshot places it
+    scene.add(this.player.mesh)
+    attachModel(this.player)
+    this.buf = []
+    this.down = false
+    this.firing = false
+    this.weapon = 'AR'
+    this.seen = 0
+    this.tag = nameTag(name)
+    scene.add(this.tag)
+    this.player.mesh.add(enemyHalo())
+  }
+
+  push(s, now) {
+    const snap = {
+      t: now,
+      pos: new THREE.Vector3(...s.p),
+      q: new THREE.Quaternion(...s.q),
+      aim: new THREE.Vector3(...s.a),
+      vel: s.v ? new THREE.Vector3(...s.v) : null,
+      mode: MODES[s.m] ?? 'attached',
+      crawl: s.c | 0,
+      w: WEAPONS[s.w | 0] ?? 'AR',
+      f: !!s.f,
+      d: !!s.d,
+    }
+    // A jump in time this big is a respawn or a stall: don't blend across it.
+    const last = this.buf[this.buf.length - 1]
+    if (last && last.pos.distanceTo(snap.pos) > 30 && snap.mode !== 'flying') this.buf.length = 0
+    this.buf.push(snap)
+    if (this.buf.length > 30) this.buf.shift()
+    this.seen = now
+  }
+
+  update(dt, now) {
+    const p = this.player
+    const b = this.buf
+    if (!b.length) return
+    const at = now - DELAY
+
+    // The two snapshots either side of the render time, or the newest one if
+    // we have run out — in which case a flying body carries on along its
+    // velocity for a moment, which is exactly what a ballistic body does.
+    let i = b.length - 1
+    while (i > 0 && b[i - 1].t > at) i--
+    const hi = b[i], lo = b[Math.max(0, i - 1)]
+    const prev = _a.copy(p.pos)
+    if (lo !== hi && hi.t > lo.t && at <= hi.t) {
+      const k = Math.max(0, Math.min(1, (at - lo.t) / (hi.t - lo.t)))
+      p.pos.lerpVectors(lo.pos, hi.pos, k)
+      p.orient.slerpQuaternions(lo.q, hi.q, k)
+      p.aimDir.lerpVectors(lo.aim, hi.aim, k).normalize()
+    } else {
+      p.pos.copy(hi.pos)
+      if (hi.vel && hi.mode === 'flying') p.pos.addScaledVector(hi.vel, Math.min(0.25, (at - hi.t) / 1000))
+      p.orient.copy(hi.q)
+      p.aimDir.copy(hi.aim)
+    }
+    if (!this._placed) { prev.copy(p.pos); this._placed = true }
+
+    const cur = at <= hi.t ? hi : b[b.length - 1]
+    p.mode = cur.mode
+    p.crawling = cur.crawl > 0 && p.mode !== 'flying'
+    p.running = cur.crawl === 2
+    p.stepped = p.crawling ? prev.distanceTo(p.pos) : 0
+    if (this.weapon !== cur.w) { this.weapon = cur.w; p.setWeapon(cur.w) }
+    this.firing = cur.f
+    this.down = b[b.length - 1].d
+
+    p._pose(dt, { firing: this.firing })
+    p.mesh.position.copy(p.pos)
+    p.mesh.quaternion.copy(p.orient)
+    p.mesh.visible = !this.down
+    this.tag.visible = !this.down
+    // Over the head along the body's own up — there is no world up to use.
+    this.tag.position.copy(p.pos).addScaledVector(_a.set(0, 1, 0).applyQuaternion(_b.copy(p.orient)), 1.0)
+  }
+
+  rename(name) {
+    if (name === this.name) return
+    this.name = name
+    this.scene.remove(this.tag)
+    this.tag.material.map.dispose()
+    this.tag = nameTag(name)
+    this.scene.add(this.tag)
+  }
+
+  dispose() {
+    this.player.disposed = true
+    this.scene.remove(this.player.mesh)
+    this.scene.remove(this.tag)
+  }
+}
+
+/**
+ * A name over a head. Fixed on-screen size (sizeAttenuation off) so it reads
+ * across the room, but depth-tested, so a rock between you still hides it —
+ * a tag you can see through cover is a wallhack.
+ */
+export function nameTag(name, color = '#ff8aa6') {
+  const c = document.createElement('canvas')
+  c.width = 256; c.height = 48
+  const g = c.getContext('2d')
+  g.font = '600 26px ui-monospace, Menlo, monospace'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineWidth = 5
+  g.strokeStyle = 'rgba(0,0,0,.85)'
+  g.strokeText(name, 128, 24)
+  g.fillStyle = color
+  g.fillText(name, 128, 24)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthWrite: false, fog: false, sizeAttenuation: false,
+  }))
+  s.scale.set(0.16, 0.03, 1)
+  // Anchored BELOW the sprite, so the tag sits above the body on screen at any
+  // range. Offset in world space instead and at 70 m the tag is drawn right on
+  // top of the 15 px figure it is naming.
+  s.center.set(0.5, -0.9)
+  s.renderOrder = 3
+  return s
+}
+
+let haloTex = null
+/**
+ * A faint warm glow round an enemy body — the same trick the drones use, for
+ * the same reason: a 1.7 m figure is fifteen pixels at 70 m in a 264 m room,
+ * and a fight you cannot find is not a fight. Depth-tested, so it does not
+ * give away anybody behind a rock.
+ */
+export function enemyHalo() {
+  if (!haloTex) {
+    const N = 64
+    const c = document.createElement('canvas')
+    c.width = c.height = N
+    const g = c.getContext('2d')
+    const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
+    r.addColorStop(0, 'rgba(255,170,190,0.9)')
+    r.addColorStop(0.3, 'rgba(255,80,120,0.35)')
+    r.addColorStop(1, 'rgba(255,60,110,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, N, N)
+    haloTex = new THREE.CanvasTexture(c)
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: haloTex, transparent: true, opacity: 0.55, depthWrite: false, fog: false,
+    blending: THREE.AdditiveBlending,
+  }))
+  s.scale.setScalar(3.2)
+  return s
+}

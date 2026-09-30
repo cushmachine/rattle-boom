@@ -30,7 +30,9 @@ export class Sfx {
     this.dropped = 0   // one-shots refused by the voice cap
     this._charges = new Map()  // target object -> the sustained wind-up voice
     this._cam = null
-    this._lastLaser = 0
+    this._lastLaser = -1
+    this._lastRemote = -1
+    this._offline = false // true only for a test rendering into an OfflineAudioContext
 
     if (!AC) { console.log('[audio] no Web Audio in this browser — running silent') ; return }
     try { this._build() } catch (e) {
@@ -44,12 +46,34 @@ export class Sfx {
 
   // ------------------------------------------------------------------- graph
 
-  _build() {
-    const ctx = this.ctx = new AC({ latencyHint: 'interactive' })
+  /** `ctx` is for the tests: an OfflineAudioContext renders the same graph. */
+  _build(ctx = new AC({ latencyHint: 'interactive' })) {
+    this.ctx = ctx
 
     this.master = ctx.createGain()
     this.master.gain.value = CFG.sfxVolume
-    this.master.connect(ctx.destination)
+    // A soft clipper on the bus, not a mixing tool. A sniper round landing on an
+    // AR burst on a kill confirm stacks four transients into one sample, and the
+    // difference between a rounded peak and a clipped one is the difference
+    // between "heavy" and "broken speaker". Dead linear below 0.8, so ordinary
+    // play never touches it. NOT a DynamicsCompressorNode: Chrome's measured
+    // 16 dB of reduction on a lone AR round peaking at 0.33 with the threshold
+    // at -4 dB — it flattened exactly the transients this pass is about.
+    try {
+      const clip = ctx.createWaveShaper()
+      const N = 2048, K = 0.8, curve = new Float32Array(N)
+      for (let i = 0; i < N; i++) {
+        const x = (i / (N - 1)) * 2 - 1, a = Math.abs(x)
+        curve[i] = a <= K ? x : Math.sign(x) * (K + (1 - K) * Math.tanh((a - K) / (1 - K)))
+      }
+      clip.curve = curve
+      clip.oversample = '2x'
+      this.master.connect(clip)
+      clip.connect(ctx.destination)
+      this.limiter = clip
+    } catch {
+      this.master.connect(ctx.destination)
+    }
 
     // One shared reverb, not one per sound. The room is a 264 m metal cube and
     // a dry click in it sounds like a menu, not a place — but the tail is kept
@@ -388,115 +412,160 @@ export class Sfx {
     } catch { v.free() }   // already stopped: just let the nodes go
   }
 
+  /**
+   * Build helpers. Every sound below is a stack of these two, and each one
+   * STARTS its source where it builds it and schedules its own stop — see _ends
+   * for why nothing else is allowed to start a source. They return the source,
+   * so the caller can hand whichever one stops LAST to _ends as the funeral.
+   *
+   * `lp` on a tone inserts a lowpass: a raw saw at 1.7 kHz eight times a second
+   * is what fatigue sounds like, and filtering it is cheaper than turning it down.
+   */
+  _tone(v, dest, t0, { type = 'sine', f0, f1 = f0, glide = 0.1, gain, attack = 0.002, dur, lp = 0 }) {
+    const ctx = this.ctx
+    const o = ctx.createOscillator()
+    o.type = type
+    o.frequency.setValueAtTime(f0, t0)
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t0 + glide)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.linearRampToValueAtTime(gain, t0 + attack)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+    if (lp) {
+      const f = ctx.createBiquadFilter()
+      f.type = 'lowpass'
+      f.frequency.value = lp
+      o.connect(f); f.connect(g)
+      v.nodes.push(f)
+    } else o.connect(g)
+    g.connect(dest)
+    v.nodes.push(o, g)
+    o.start(t0); o.stop(t0 + dur + 0.02)
+    return o
+  }
+
+  /**
+   * Filtered noise. Looped and stopped by time rather than given a duration:
+   * start()'s duration is in BUFFER seconds, so at any playbackRate other than 1
+   * it silently disagrees with the envelope, and a 1.3 s tail off a 2 s buffer
+   * would run off the end of it from a random offset.
+   */
+  _hiss(v, dest, t0, { type = 'bandpass', f0, f1 = f0, glide, Q = 1, gain, attack = 0.001, dur, rate = 1 }) {
+    const ctx = this.ctx
+    const nz = ctx.createBufferSource()
+    nz.buffer = this.noise
+    nz.loop = true
+    nz.playbackRate.value = rate
+    const f = ctx.createBiquadFilter()
+    f.type = type
+    f.Q.value = Q
+    f.frequency.setValueAtTime(f0, t0)
+    if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t0 + (glide ?? dur))
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t0)
+    g.gain.linearRampToValueAtTime(gain, t0 + attack)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+    nz.connect(f); f.connect(g); g.connect(dest)
+    v.nodes.push(nz, f, g)
+    nz.start(t0, Math.random() * 1.8); nz.stop(t0 + dur + 0.02)
+    return nz
+  }
+
+  /** Everything that gates a one-shot: a context that can make sound at all. */
+  _live() { return this.ok && (this.ctx.state === 'running' || this._offline) }
+
   // ------------------------------------------------------------- your weapon
 
   /**
-   * Short, dry and steep. It goes off up to 8 times a second, so anything with
-   * a tail turns into a drone of its own: 110 ms total, and the pitch is
-   * jittered +-5% so a held burst cannot phase-lock into one continuous note.
-   * Not panned — it is your own gun, it is at the listener by definition.
+   * The AR, up to 8 a second, so it is built like a drum hit and not like a
+   * sound effect: a 15 ms click for the attack, a kick-drum pitch drop for the
+   * punch you feel in the mouse hand, and a lowpassed zap on top for the energy
+   * weapon. The whole thing is gone in 120 ms, because anything with a tail at
+   * 8 Hz fuses into a drone of its own. Pitch is jittered +-6% per round so a
+   * held burst reads as a string of shots, not one buzzing note.
+   *
+   * Not panned: it is your own gun, it is at the listener by definition.
+   * `_lastLaser` refuses a second shot inside 25 ms — two fire() calls landing on
+   * one frame are one sound, and doubling it is a 6 dB spike.
    */
   laser() {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
-    const j = 0.95 + Math.random() * 0.1
+    if (!this._live() || this._busy()) return
+    const t0 = this.ctx.currentTime
+    if (t0 - this._lastLaser < 0.025) return
+    this._lastLaser = t0
     const v = this._voice('laser')
-    const out = this._out(v, 0.3)
-
-    const o = ctx.createOscillator()
-    o.type = 'sawtooth'
-    o.frequency.setValueAtTime(1500 * j, t0)
-    o.frequency.exponentialRampToValueAtTime(230 * j, t0 + 0.07)
-    const hp = ctx.createBiquadFilter()
-    hp.type = 'highpass'
-    hp.frequency.value = 180
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.17, t0)
-    g.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.1)
-    o.connect(hp); hp.connect(g); g.connect(out)
-    v.nodes.push(o, hp, g)
-
-    // A 2 ms noise chip on the front. Without it the saw reads as a beep; with
-    // it, as something leaving a barrel.
-    const nz = ctx.createBufferSource()
-    nz.buffer = this.noise
-    nz.playbackRate.value = 1.6
-    const nf = ctx.createBiquadFilter()
-    nf.type = 'highpass'
-    nf.frequency.value = 2400
-    const ng = ctx.createGain()
-    ng.gain.setValueAtTime(0.14, t0)
-    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.035)
-    nz.connect(nf); nf.connect(ng); ng.connect(out)
-    v.nodes.push(nz, nf, ng)
-    nz.start(t0, Math.random() * 1.5, 0.05)
-
-    o.start(t0); o.stop(t0 + 0.11)
-    return this._ends(v, o)
+    return this._ends(v, this._arShot(v, this._out(v, 0.28), t0, 1))
   }
 
+  /** The AR's round, into any destination — your ears, or a panner (shotAt). */
+  _arShot(v, dest, t0, k) {
+    const j = 0.94 + Math.random() * 0.12
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 3200, gain: 0.2 * k, attack: 0.0006, dur: 0.018, rate: 1.4 })
+    this._tone(v, dest, t0, { f0: 210 * j, f1: 62, glide: 0.05, gain: 0.34 * k, attack: 0.0015, dur: 0.075 })
+    this._tone(v, dest, t0, { type: 'sawtooth', f0: 1750 * j, f1: 250 * j, glide: 0.06,
+      gain: 0.11 * k, attack: 0.001, dur: 0.085, lp: 4200 })
+    // The breath of the action cycling — a hint of mechanism under the energy.
+    return this._hiss(v, dest, t0 + 0.004, { f0: 950 * j, f1: 320, Q: 0.8, gain: 0.07 * k, attack: 0.004, dur: 0.12 })
+  }
 
   /**
-   * The sniper. Everything laser() is not: an octave lower, twice as long, with
-   * a body under it and a real tail into the room. It fires at most once a
-   * second, so it can afford what the AR cannot — the two guns have to be
-   * distinguishable with your eyes shut, and rate alone will not do that when
-   * one of them is a single round.
+   * The sniper. It fires once a second at most, so it gets everything the AR is
+   * not allowed: a supersonic crack on the front (two layers, a broad highpass
+   * snap and a narrow 5 kHz whip), a blast of lowpassed noise, a sub thump you
+   * feel more than hear dropping 95 -> 42 Hz, a filtered saw for the metal of
+   * the receiver, and then 1.3 s of room — three inharmonic partials ringing
+   * like the plating, a low rumble rolling off, and two slapback echoes off the
+   * far walls of a 264 m box. The shared reverb adds the rest.
    */
   rifle() {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
-    const j = 0.97 + Math.random() * 0.06
+    if (!this._live() || this._busy()) return
+    const t0 = this.ctx.currentTime
     const v = this._voice('rifle')
-    const out = this._out(v, 0.45)   // wetter than the AR: a big gun in a metal box
+    return this._ends(v, this._sniperShot(v, this._out(v, 0.6), t0, 1))
+  }
 
-    const o = ctx.createOscillator()
-    o.type = 'sawtooth'
-    o.frequency.setValueAtTime(820 * j, t0)
-    o.frequency.exponentialRampToValueAtTime(88 * j, t0 + 0.14)
-    // Lowpass, where laser() uses a highpass: the AR has to cut through its own
-    // repeats, this one has to sound like mass.
-    const lp = ctx.createBiquadFilter()
-    lp.type = 'lowpass'
-    lp.frequency.setValueAtTime(3600, t0)
-    lp.frequency.exponentialRampToValueAtTime(700, t0 + 0.2)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.24, t0)
-    g.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.26)
-    o.connect(lp); lp.connect(g); g.connect(out)
-    v.nodes.push(o, lp, g)
+  _sniperShot(v, dest, t0, k) {
+    const j = 0.97 + Math.random() * 0.06
+    // Crack.
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.42 * k, attack: 0.0005, dur: 0.03, rate: 1.3 })
+    this._hiss(v, dest, t0, { f0: 5200, Q: 2.2, gain: 0.2 * k, attack: 0.0005, dur: 0.06 })
+    // Blast and body.
+    this._hiss(v, dest, t0, { type: 'lowpass', f0: 2600, f1: 280, glide: 0.25, Q: 0.7, gain: 0.34 * k, attack: 0.002, dur: 0.36, rate: 0.8 })
+    this._tone(v, dest, t0, { f0: 95 * j, f1: 42, glide: 0.3, gain: 0.55 * k, attack: 0.003, dur: 0.46 })
+    this._tone(v, dest, t0, { type: 'sawtooth', f0: 430 * j, f1: 72 * j, glide: 0.2, gain: 0.13 * k, attack: 0.002, dur: 0.3, lp: 1500 })
+    // Ring. Inharmonic on purpose: harmonic partials read as a note, these read
+    // as struck metal.
+    for (const [f, g] of [[1320, 0.02], [1987, 0.016], [2893, 0.012]]) {
+      this._tone(v, dest, t0 + 0.004, { f0: f * j, gain: g * k, attack: 0.008, dur: 1.1 })
+    }
+    // Slapback off the far walls.
+    this._hiss(v, dest, t0 + 0.19, { type: 'highpass', f0: 1600, gain: 0.07 * k, attack: 0.003, dur: 0.07 })
+    this._hiss(v, dest, t0 + 0.38, { type: 'highpass', f0: 1300, gain: 0.035 * k, attack: 0.004, dur: 0.09 })
+    // The room rolling it off. Longest thing here, so it owns the funeral.
+    return this._hiss(v, dest, t0 + 0.02, { f0: 620, f1: 170, glide: 1.2, Q: 0.6, gain: 0.09 * k, attack: 0.05, dur: 1.3, rate: 0.7 })
+  }
 
-    // The crack. Brighter and 6x louder than the AR's 2 ms chip, and it is what
-    // actually reads as a heavy round leaving.
-    const nz = ctx.createBufferSource()
-    nz.buffer = this.noise
-    nz.playbackRate.value = 1.1
-    const nf = ctx.createBiquadFilter()
-    nf.type = 'highpass'
-    nf.frequency.value = 1400
-    const ng = ctx.createGain()
-    ng.gain.setValueAtTime(0.22, t0)
-    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.07)
-    nz.connect(nf); nf.connect(ng); ng.connect(out)
-    v.nodes.push(nz, nf, ng)
-    nz.start(t0, Math.random() * 1.5, 0.1)
-
-    // And a thump you feel rather than hear. Sine, so it adds no grit.
-    const lo = ctx.createOscillator()
-    lo.type = 'sine'
-    lo.frequency.setValueAtTime(130, t0)
-    lo.frequency.exponentialRampToValueAtTime(46, t0 + 0.18)
-    const lg = ctx.createGain()
-    lg.gain.setValueAtTime(0.13, t0)
-    lg.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.22)
-    lo.connect(lg); lg.connect(out)
-    v.nodes.push(lo, lg)
-    lo.start(t0); lo.stop(t0 + 0.23)
-
-    o.start(t0); o.stop(t0 + 0.28)
-    return this._ends(v, o)
+  /**
+   * Someone ELSE'S gun, at their position. The same synthesis as your own —
+   * recognising the sniper by ear across the room is information — only panned,
+   * and a touch quieter at source so your own trigger stays on top of the mix.
+   *
+   * Capped as a whole rather than per shooter: seven ARs at 8 Hz is 56 voices a
+   * second, and past about 30 a second they are one texture anyway. A dropped
+   * remote AR round costs nothing you can hear; the sniper is never refused by
+   * this gate (only by the voice cap).
+   */
+  shotAt(kind, at) {
+    if (!this._live() || !at || this._busy()) return
+    const t0 = this.ctx.currentTime
+    const sniper = kind === 'SNIPER'
+    if (!sniper) {
+      if (t0 - (this._lastRemote ?? -1) < 0.033) return
+      this._lastRemote = t0
+    }
+    const v = this._voice(sniper ? 'shotAt:sniper' : 'shotAt:ar')
+    const pan = this._pan(v, at)
+    return this._ends(v, sniper ? this._sniperShot(v, pan, t0, 1.1) : this._arShot(v, pan, t0, 0.85))
   }
 
   /**
@@ -590,105 +659,130 @@ export class Sfx {
 
   // --------------------------------------------------------- hits and deaths
 
-  /** A target coming apart, at the target. `size` 1 = a drone, 0.5 = a splash. */
+  /**
+   * A target coming apart, at the target. `size` 1 = a drone, 0.5 = a splash.
+   * Three layers: a sharp crackle on the front, a noise burst sweeping down, and
+   * a sine drop for a body — noise alone is a hiss, not a thing breaking.
+   */
   pop(at, size = 1) {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
+    if (!this._live() || this._busy()) return
+    const t0 = this.ctx.currentTime
     const v = this._voice('pop')
     const pan = this._pan(v, at)
     const dur = 0.3 * size + 0.1
-
-    const nz = ctx.createBufferSource()
-    nz.buffer = this.noise
-    const bp = ctx.createBiquadFilter()
-    bp.type = 'bandpass'
-    bp.Q.value = 0.9
-    bp.frequency.setValueAtTime(2600, t0)
-    bp.frequency.exponentialRampToValueAtTime(180, t0 + dur)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.4 * size, t0)
-    g.gain.exponentialRampToValueAtTime(0.0006, t0 + dur)
-    nz.connect(bp); bp.connect(g); g.connect(pan)
-    v.nodes.push(nz, bp, g)
-
-    // A short sine drop underneath gives it a body; noise alone is a hiss.
-    const o = ctx.createOscillator()
-    o.type = 'sine'
-    o.frequency.setValueAtTime(320 * size, t0)
-    o.frequency.exponentialRampToValueAtTime(70, t0 + dur * 0.8)
-    const og = ctx.createGain()
-    og.gain.setValueAtTime(0.3 * size, t0)
-    og.gain.exponentialRampToValueAtTime(0.0006, t0 + dur)
-    o.connect(og); og.connect(pan)
-    v.nodes.push(o, og)
-    o.start(t0); o.stop(t0 + dur + 0.02)
-
-    nz.start(t0, Math.random() * 1.5, dur + 0.05)
-    return this._ends(v, nz)
+    this._hiss(v, pan, t0, { type: 'highpass', f0: 3800, gain: 0.22 * size, attack: 0.0006, dur: 0.03, rate: 1.3 })
+    this._tone(v, pan, t0, { f0: 320 * size + 60, f1: 60, glide: dur * 0.8, gain: 0.32 * size, attack: 0.002, dur })
+    return this._ends(v, this._hiss(v, pan, t0, { f0: 2600, f1: 180, Q: 0.9, gain: 0.38 * size, attack: 0.001, dur: dur + 0.03 }))
   }
 
-  /** Dry two-tone tick: "that one counted". Deliberately tiny — it stacks. */
+  /**
+   * The hitmarker: "that one connected", on the same frame the crosshair ticks.
+   * 2D, because it is a message to you and not a sound in the room. Tiny and
+   * bright — a 3.4 kHz ping on a 6 kHz click, 35 ms — so it sits above every
+   * gun in the mix and still stays pleasant at 8 a second. Jittered 3% so a
+   * burst of hits is a patter, not a buzz.
+   *
+   * killed: heavier. A second, higher tick 45 ms on and a low "tunk" under it,
+   * the difference between chipping armour and punching through it.
+   */
+  hitMarker(killed = false) {
+    if (!this._live() || this._busy()) return
+    const t0 = this.ctx.currentTime
+    const j = 0.97 + Math.random() * 0.06
+    const v = this._voice(killed ? 'hitMarker:kill' : 'hitMarker')
+    const out = this._out(v, 0.08)
+    this._hiss(v, out, t0, { f0: 6200, Q: 3, gain: 0.12, attack: 0.0005, dur: 0.02 })
+    let last = this._tone(v, out, t0, { type: 'triangle', f0: 3400 * j, f1: 3100 * j, glide: 0.03, gain: 0.18, attack: 0.0008, dur: 0.04 })
+    if (killed) {
+      this._tone(v, out, t0, { type: 'triangle', f0: 1150, f1: 700, glide: 0.08, gain: 0.16, attack: 0.001, dur: 0.1 })
+      last = this._tone(v, out, t0 + 0.045, { type: 'triangle', f0: 4300 * j, gain: 0.11, attack: 0.0008, dur: 0.07 })
+    }
+    return this._ends(v, last)
+  }
+
+  /**
+   * The kill confirm. A crunch and a low pop for the weight, then a bright
+   * rising fifth (A5 -> E6) for the reward — the part your hindbrain learns to
+   * want. Not panned: the drone's own pop() is already in the room; this is the
+   * scoreboard talking.
+   */
   hit() {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
+    if (!this._live() || this._busy()) return
+    const t0 = this.ctx.currentTime
     const v = this._voice('hit')
-    const out = this._out(v, 0.15)
-    const o = ctx.createOscillator()
-    o.type = 'triangle'
-    o.frequency.setValueAtTime(1180, t0)
-    o.frequency.setValueAtTime(1760, t0 + 0.045)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.11, t0)
-    g.gain.setValueAtTime(0.11, t0 + 0.045)
-    g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.12)
-    o.connect(g); g.connect(out)
-    v.nodes.push(o, g)
-    o.start(t0); o.stop(t0 + 0.13)
-    return this._ends(v, o)
+    const out = this._out(v, 0.25)
+    this._hiss(v, out, t0, { type: 'lowpass', f0: 3200, f1: 380, glide: 0.15, Q: 1.2, gain: 0.26, attack: 0.001, dur: 0.18, rate: 0.7 })
+    this._tone(v, out, t0, { f0: 190, f1: 52, glide: 0.12, gain: 0.4, attack: 0.002, dur: 0.22 })
+    this._tone(v, out, t0 + 0.03, { type: 'triangle', f0: 880, gain: 0.085, attack: 0.004, dur: 0.22 })
+    return this._ends(v, this._tone(v, out, t0 + 0.1, { type: 'triangle', f0: 1318.5, gain: 0.095, attack: 0.004, dur: 0.38 }))
   }
 
   /**
    * Taking a hit. A low thud, an octave and a half below anything your own gun
    * makes, so there is never a frame where you have to work out whose shot that
    * was — and panned at the bolt's origin, which is the same information the
-   * screen-edge threat marker carries.
+   * screen-edge threat marker carries. A short muffled clank on top says it hit
+   * armour, which is what the suit is.
    */
   damage(at, size = 1) {
-    if (!this.ok || this.ctx.state !== 'running') return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
+    if (!this._live()) return
+    const t0 = this.ctx.currentTime
     const v = this._voice('damage')
-    const pan = at ? this._pan(v, at) : this._out(v, 0.5)
+    const dest = at ? this._pan(v, at) : this._out(v, 0.5)
+    this._hiss(v, dest, t0, { type: 'lowpass', f0: 900, f1: 120, glide: 0.2, gain: 0.3 * size, attack: 0.001, dur: 0.22 })
+    this._tone(v, dest, t0, { type: 'square', f0: 640, f1: 380, glide: 0.06, gain: 0.05 * size, attack: 0.001, dur: 0.09, lp: 1400 })
+    return this._ends(v, this._tone(v, dest, t0, { f0: 110, f1: 42, glide: 0.28, gain: 0.55 * size, attack: 0.008, dur: 0.34 }))
+  }
 
-    const o = ctx.createOscillator()
-    o.type = 'sine'
-    o.frequency.setValueAtTime(110, t0)
-    o.frequency.exponentialRampToValueAtTime(42, t0 + 0.28)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.0001, t0)
-    g.gain.linearRampToValueAtTime(0.55 * size, t0 + 0.008)
-    g.gain.exponentialRampToValueAtTime(0.0006, t0 + 0.34)
-    o.connect(g); g.connect(pan)
-    v.nodes.push(o, g)
+  /**
+   * Something materialising at `at` — a drone respawning, a player dropping in.
+   * A bandpassed whoosh opening upward over 0.45 s under a rising sine, and a
+   * sparkle of bright noise at the top: the arrival, panned, so you hear WHERE
+   * the new threat is before you have turned to see it.
+   */
+  warpIn(at) {
+    if (!this._live() || !at || this._busy()) return
+    const t0 = this.ctx.currentTime
+    const v = this._voice('warpIn')
+    const pan = this._pan(v, at)
+    this._hiss(v, pan, t0, { f0: 300, f1: 3600, glide: 0.45, Q: 2, gain: 0.26, attack: 0.38, dur: 0.55 })
+    this._tone(v, pan, t0, { f0: 420, f1: 1680, glide: 0.45, gain: 0.07, attack: 0.33, dur: 0.6 })
+    this._tone(v, pan, t0, { f0: 633, f1: 2530, glide: 0.45, gain: 0.04, attack: 0.33, dur: 0.6 })
+    return this._ends(v, this._hiss(v, pan, t0 + 0.42, { type: 'highpass', f0: 5000, gain: 0.13, attack: 0.004, dur: 0.2 }))
+  }
 
-    const nz = ctx.createBufferSource()
-    nz.buffer = this.noise
-    const lp = ctx.createBiquadFilter()
-    lp.type = 'lowpass'
-    lp.frequency.setValueAtTime(900, t0)
-    lp.frequency.exponentialRampToValueAtTime(120, t0 + 0.2)
-    const ng = ctx.createGain()
-    ng.gain.setValueAtTime(0.3 * size, t0)
-    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.22)
-    nz.connect(lp); lp.connect(ng); ng.connect(pan)
-    v.nodes.push(nz, lp, ng)
-    nz.start(t0, Math.random() * 1.5, 0.3)
+  /**
+   * You died. 2D, and deliberately muffled: a sub thud dropping to 30 Hz under
+   * a lowpassed crunch, and then a thin beating ring (1760 vs 1767 Hz, a 7 Hz
+   * wobble) — the tinnitus of taking one too many. Never busy-gated: it is the
+   * one sound you must not lose.
+   */
+  playerDown() {
+    if (!this._live()) return
+    const t0 = this.ctx.currentTime
+    const v = this._voice('playerDown')
+    const out = this._out(v, 0.4)
+    this._tone(v, out, t0, { f0: 72, f1: 30, glide: 0.6, gain: 0.6, attack: 0.006, dur: 0.9 })
+    this._hiss(v, out, t0, { type: 'lowpass', f0: 500, f1: 80, glide: 0.5, gain: 0.32, attack: 0.002, dur: 0.7 })
+    this._tone(v, out, t0 + 0.05, { f0: 1760, gain: 0.035, attack: 0.08, dur: 1.4 })
+    return this._ends(v, this._tone(v, out, t0 + 0.05, { f0: 1767, gain: 0.035, attack: 0.08, dur: 1.4 }))
+  }
 
-    o.start(t0); o.stop(t0 + 0.36)
-    o.onended = v.free
-    return v
+  /**
+   * Another PLAYER dying, at their position. A drone pop scaled up with more of
+   * everything: a crackle, a deep sub, a long bandpass sweep down, and a tail of
+   * debris noise — a person coming apart has to be unmistakably bigger than a
+   * drone doing the same.
+   */
+  frag(at) {
+    if (!this._live() || !at || this._busy()) return
+    const t0 = this.ctx.currentTime
+    const v = this._voice('frag')
+    const pan = this._pan(v, at)
+    this._hiss(v, pan, t0, { type: 'highpass', f0: 3000, gain: 0.3, attack: 0.0006, dur: 0.07, rate: 1.2 })
+    this._hiss(v, pan, t0, { f0: 3000, f1: 150, glide: 0.5, Q: 0.9, gain: 0.5, attack: 0.001, dur: 0.55 })
+    this._tone(v, pan, t0, { f0: 150, f1: 36, glide: 0.4, gain: 0.6, attack: 0.003, dur: 0.5 })
+    return this._ends(v, this._hiss(v, pan, t0 + 0.05, { f0: 1200, Q: 1, gain: 0.07, attack: 0.05, dur: 0.9, rate: 0.9 }))
   }
 
   // ----------------------------------------------------------- jump and land
@@ -910,8 +1004,9 @@ export class Sfx {
 // once beats a try/catch at every call site in combat.js, and the log is fired
 // once so a fault is findable without flooding the console.
 for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
-  'rifle', 'overheat', 'swap',
-  'pop', 'hit', 'damage', 'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
+  'rifle', 'shotAt', 'overheat', 'swap',
+  'pop', 'hit', 'hitMarker', 'damage', 'warpIn', 'playerDown', 'frag',
+  'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]
   Sfx.prototype[k] = function (...a) {
     try { return fn.apply(this, a) } catch (e) {

@@ -10,15 +10,23 @@ every decision here:
 > Does free orientation — no world "up", your body as the only reference —
 > feel like flying, or does it feel like drowning?
 
-What exists now: the movement, a rigged character, a hitscan weapon, ten drones
-that drift and shoot back, regenerating health, and fully procedural spatial
-audio. No netcode, no game modes, no win condition. The gates are scenery.
+What exists now: the movement, a rigged character, two weapons (a projectile AR
+and a hitscan sniper), ten drones that drift and shoot back, regenerating
+health, fully procedural spatial audio, and **online deathmatch**: rooms of up
+to eight, humans and AI pilots, first to 25. The gates are still scenery.
 
 ## Run it
 
 ```sh
-npm start          # → http://localhost:8123
+npm start          # solo only, plain static server → http://localhost:8123
+npm run dev        # solo AND rooms: the real Worker locally → http://localhost:8787
 ```
+
+`npm run dev` needs `npm install` once (it is wrangler). Its state goes to your
+temp dir on purpose: wrangler watches the assets directory, which here is the
+repo root, and a room writing its SQLite file inside that directory reloads the
+server on every write — two thousand reloads a minute, and every client landing
+in a fresh, empty room.
 
 Serve it, don't open `index.html` directly — ES modules (and, later, audio)
 don't work over `file://`. The server walks forward a port if 8123 is busy.
@@ -61,9 +69,11 @@ the rock table rather than the seed.
 | `SHIFT` | run — `runSpeed` times the crawl, legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |
+| `1` / `2` / wheel | AR / sniper |
+| `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
-| `R` | respawn on a random rock |
+| `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
 | `T` | tuning panel — frees the cursor so you can reach it |
 
 ## Reading the marker
@@ -88,10 +98,25 @@ with a shoulder offset the centre isn't where you go.
 
 ## Shooting and being shot
 
-Hitscan laser, held left mouse, `fireInterval` seconds apart. Ten drones drift
-the room at 12 m/s, bouncing off the walls and the rocks; shoot one and it pops
-and comes back somewhere else 1.2 seconds later. Hits, shots and accuracy are
-on the HUD.
+Two guns, and they differ in kind (see the weapons block in `config.js`):
+
+- **AR** — a round that flies at 375 m/s, 10 a second. 4 rounds kill a drone,
+  15 kill a player. Past about 75 m you lead a crossing target.
+- **Sniper** — hitscan, one round every 0.85 s. One drone, or 60 of a
+  player's 100.
+
+Both overheat. Nothing cools while the trigger is live; let go for a third of a
+second and it vents, and a locked-out gun vents faster. The AR locks after 22
+rounds held and is out for about a second. Heat is per gun, so swapping is the
+other way out.
+
+Every round that connects snaps an X out round the crosshair, white for a
+chip and red for a kill, with a tick you can hear over the gunfire.
+
+Ten drones drift the room at 12 m/s, bouncing off the walls and the rocks;
+shoot one and it pops and STAYS popped. Clear all ten and the range says so;
+**R** then warps a fresh wave in 45–120 m round you. (`droneRespawn` in
+config.js brings back the old trickle of replacements, if anyone wants it.) Hits, shots and accuracy are on the HUD.
 
 The shot is cast from your body along `player.aimDir`, the same vector the
 crosshair is drawn from — so what you see is what you hit. The bolt is *drawn*
@@ -113,6 +138,45 @@ In null-g "behind you" is most of a sphere, which makes a purely visual tell
 close to useless. Two things cover it: an incoming arc on the compass ring, and
 the charge sound, which is positioned in 3D at the drone. You should never eat
 a bolt you had no way to see or hear coming.
+
+## Multiplayer
+
+**Rooms, not servers.** On the start screen, **CREATE ROOM** makes up a
+five-letter code and puts you in it; **COPY INVITE** gives you the link. Anyone
+who opens it is in the same arena — the room's seed builds the rocks. Up to
+eight bodies, humans and AI pilots together; the room's host (whoever has been
+there longest) adds bots with the **AI pilots − / +** control, and a human
+arriving at a full room bumps a bot. Deathmatch, first to 25, eight seconds on
+the scoreboard, go again.
+
+**Who decides what.** `server/worker.js` is one Durable Object per room and it
+is a relay with a scoreboard, nothing more — no physics runs on it. Each client
+owns its own body and says where it is twenty times a second. A shooter owns
+its own hits ("favour the shooter", which answers the old lag-compensation
+question in BACKLOG.md: what you saw is what you hit), and the body that was
+hit applies the damage and reports its own death. The host also runs the bots
+and reports theirs. If the host leaves, the next-oldest human inherits the bots
+mid-fight.
+
+That is host-authoritative trust, chosen on purpose: eight friends are not
+cheating at your game. It is the first thing to revisit if rooms ever go public.
+
+**Bots** are ordinary `Player`s driven by a fake `Input` (`src/bots.js`): the
+same crawl, jump, flight and guns with the same heat, so a bot cannot do
+anything you cannot. They react late, aim with a wobble, fire in bursts, swap
+to the sniper past 95 m, lead AR rounds, relocate every few seconds, and run
+when they are losing.
+
+**Remote bodies** (`src/avatar.js`) are Players too, minus the physics: drawn
+110 ms behind the newest snapshot, blended between the two either side, and
+carried along their velocity if a flying body's packets are late. They tuck,
+shoulder and run with the same rig code as you. Each wears a faint warm halo
+and a name tag, both depth-tested, so you can find a fight across the room but
+not see through a rock.
+
+The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
+`src/lobby.js` (the start screen), `src/avatar.js`, `src/bots.js`,
+`server/worker.js`, `wrangler.jsonc`.
 
 ## Sound
 
@@ -270,12 +334,28 @@ the aim only as far as the aim is worth trusting. See `_settleHeading` in
 
 ## Deliberately absent
 
-Netcode, game modes, a win condition, a second weapon, first-person/ADS. The
+Team modes and the gate mode, first-person/ADS, anti-cheat. The
 gates are scenery — nothing is wired to them. `BACKLOG.md` has what's decided
 and why; `POLISH.md` is the working queue, including which wrong diagnoses have
 already been ruled out with measurements so nobody re-chases them.
 
 ## Deploying
+
+**Rooms need the Worker.** Pages cannot host a Durable Object, so the game is
+now one Worker (`wrangler.jsonc`) that serves the static files from the repo
+root — minus everything `.assetsignore` keeps private: docs, tools, the
+server's own source, `node_modules` — and runs the rooms. `wrangler`'s
+"Read N files" line counts the ignored files too; it is not uploading them.
+
+```sh
+npx wrangler login     # once, by hand
+npm run deploy         # → https://rattle-boom.<your-subdomain>.workers.dev
+```
+
+Room links are made from whatever URL the page is on, so invites work from any
+domain the Worker is served at.
+
+### The old Pages deploy (solo only)
 
 Cloudflare Pages. No build step — the deployable output is `index.html`, `src`,
 `assets` and `vendor`. **`wrangler login` first**; it opens a browser and it is

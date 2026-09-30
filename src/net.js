@@ -1,0 +1,116 @@
+// The client end of a room. One WebSocket to the room's Durable Object
+// (server/worker.js), which relays everything and keeps the roster and score.
+//
+// Deliberately thin: this knows how to connect, how to send, and how to hand
+// what arrives to whoever subscribed. What any message MEANS lives in match.js.
+
+const NAME_KEY = 'rattleboom.name'
+
+/** A room code: five letters nobody will misread over voice chat. */
+export function newRoomCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ' // no I or O
+  let s = ''
+  for (let i = 0; i < 5; i++) s += A[(Math.random() * A.length) | 0]
+  return s
+}
+
+export function roomFromLocation() {
+  const q = new URLSearchParams(location.search).get('room')
+  return q && /^[A-Za-z0-9]{3,12}$/.test(q) ? q.toUpperCase() : null
+}
+
+export function savedName() {
+  try { return localStorage.getItem(NAME_KEY) || '' } catch { return '' }
+}
+
+export function saveName(n) {
+  try { localStorage.setItem(NAME_KEY, n) } catch {}
+}
+
+/** The link you hand a friend. */
+export function inviteLink(code) {
+  const u = new URL(location.href)
+  u.search = ''
+  u.hash = ''
+  u.searchParams.set('room', code)
+  return u.href
+}
+
+export class Net {
+  constructor(code) {
+    this.code = code
+    this.ws = null
+    this.you = null
+    this.seed = 0
+    this.host = null
+    this.roster = []
+    this.scores = {}
+    this.round = null
+    this.limit = 25
+    this.cap = 8
+    this.handlers = new Map()
+    this.open = false
+    this.rtt = 0
+  }
+
+  get isHost() { return this.host === this.you }
+
+  /** Resolves with the welcome, or rejects with a reason a person can read. */
+  connect(name) {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+    // Resolved against the page's base like everything else, so a game served
+    // from a subdirectory still finds /room/ at the Worker's root.
+    const url = `${proto}//${location.host}/room/${this.code}`
+    return new Promise((resolve, reject) => {
+      let ws
+      try { ws = this.ws = new WebSocket(url) } catch (e) { reject(e.message); return }
+      const fail = setTimeout(() => { reject('the room did not answer'); try { ws.close() } catch {} }, 8000)
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name }))
+      ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
+      ws.onclose = e => {
+        clearTimeout(fail)
+        this.open = false
+        if (!this.you) reject(e.code === 1006 ? 'room full, or no room server here' : `closed (${e.code})`)
+        this._emit('close', e)
+      }
+      ws.onmessage = e => {
+        let msg
+        try { msg = JSON.parse(e.data) } catch { return }
+        if (msg.t === 'welcome') {
+          clearTimeout(fail)
+          Object.assign(this, {
+            you: msg.you, seed: msg.seed >>> 0, host: msg.host, roster: msg.roster,
+            scores: msg.scores, round: msg.round, limit: msg.limit, cap: msg.cap,
+          })
+          this.open = true
+          resolve(msg)
+          return
+        }
+        if (msg.t === 'roster') { this.host = msg.host; this.roster = msg.roster; this.scores = msg.scores }
+        if (msg.t === 'died' || msg.t === 'round') this.scores = msg.scores ?? this.scores
+        if (msg.t === 'round') this.round = msg.round
+        this._emit(msg.t, msg)
+      }
+    })
+  }
+
+  on(type, fn) {
+    if (!this.handlers.has(type)) this.handlers.set(type, [])
+    this.handlers.get(type).push(fn)
+  }
+
+  _emit(type, msg) {
+    for (const fn of this.handlers.get(type) ?? []) {
+      try { fn(msg) } catch (err) { console.error(`[net] ${type} handler`, err) }
+    }
+  }
+
+  send(msg) {
+    if (!this.open || this.ws.readyState !== 1) return
+    this.ws.send(JSON.stringify(msg))
+  }
+
+  nameOf(id) {
+    return this.roster.find(r => r.id === id)?.name ?? this.scores[id]?.name ?? '?'
+  }
+}

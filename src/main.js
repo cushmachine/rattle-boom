@@ -7,7 +7,9 @@ import { Combat } from './combat.js'
 import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
-import { seedFromLocation, formatSeed, randomSeed } from './rng.js'
+import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
+import { wireMenu, joinFromLocation } from './lobby.js'
+import { Match } from './match.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -22,9 +24,22 @@ scene.fog = new THREE.Fog(0x070c15, 90, 420) // depth cue — hard to judge rang
 
 const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.1, 5000)
 
+// ?room=CODE joins a match BEFORE anything is built, because the room decides
+// the seed and the seed decides the arena. With no room, or a room that could
+// not be reached, this is the solo drone range and nothing below changes.
+wireMenu()
+const net = await joinFromLocation()
+// A deathmatch is people shooting people. Drones stay home unless asked for.
+if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount = 0
+
 // ?seed=1a2b3c4d rebuilds a room you have already seen; no seed means a new
 // one. The tuner panel shows it and can reroll it (buildSeedRow below).
-const world = new World(scene, seedFromLocation())
+const world = new World(scene, net ? net.seed : seedFromLocation())
+// The seed is shared so the ROCKS match; the play stream must not be, or every
+// client draws the same "random" spawn and the whole room materialises on one
+// spot, inside each other. Build and play are separate streams for exactly
+// this kind of reason (see World's constructor).
+if (net) world.play = mulberry32(randomSeed())
 const player = new Player(world)
 scene.add(player.mesh)
 const combat = new Combat(scene, world)
@@ -119,6 +134,7 @@ try {
 // --- wiring -----------------------------------------------------------------
 const hud = document.getElementById('hud')
 const reticle = document.getElementById('reticle')
+const hitMark = document.getElementById('hitmark')
 const tunePanel = document.getElementById('tune')
 const thrustWrap = document.getElementById('thrustwrap')
 const thrustBar = document.getElementById('thrustbar')
@@ -153,7 +169,15 @@ input.onJump = () => {
   if (player.mode === 'attached') jumpHost = aim?.object ?? null
   player.requestJump(aim)
 }
-input.onRespawn = () => { player.spawn(world.randomStar()); combat.revive() }
+// In a match R is a self-destruct rather than a free teleport: it costs you a
+// death, the same as it would in any deathmatch that lets you do it.
+input.onRespawn = () => {
+  if (net) combat.hurt(1e4, null, null)
+  // Range cleared: R is "go again", and you keep your rock — the new wave
+  // warps in round where you are standing.
+  else if (combat.cleared) combat.newWave()
+  else { player.spawn(world.randomStar()); combat.revive() }
+}
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
 input.onWeapon = i => combat.selectWeapon(i)
 input.onCycleWeapon = d => combat.cycleWeapon(d)
@@ -175,11 +199,30 @@ combat.onHit = flashHit
 // The HUD already reads the weapon every frame, so this exists only to flash the
 // readout on the swap itself: the name changing by one word in the corner is not
 // something you notice while someone is shooting at you.
-combat.onWeapon = () => { weapFlash = 0.35 }
+combat.onWeapon = w => { weapFlash = 0.35; player.setWeapon(w.name) }
 
 buildTuner()
 buildSeedRow()
 player.spawn(world.randomStar())
+
+const match = net ? new Match({
+  net, world, scene, combat, player,
+  ui: {
+    feed: document.getElementById('feed'),
+    board: document.getElementById('board'),
+    banner: document.getElementById('banner'),
+    lobby: document.getElementById('lobby'),
+    status: document.getElementById('roomstat'),
+    onHit: killed => flashHit(killed),
+    respawn: () => { player.spawn(match.spawnStar(net.you)); combat.revive() },
+  },
+}) : null
+if (match) combat.onRespawn = () => player.spawn(match.spawnStar(net.you))
+if (match) {
+  const lobby = document.getElementById('lobby')
+  lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
+  lobby.querySelector('.minus').addEventListener('click', () => match.setBots(match.botCount - 1))
+}
 camera.position.copy(player.pos).addScaledVector(player.aimDir, -CFG.camDist)
 
 addEventListener('resize', () => {
@@ -193,7 +236,7 @@ addEventListener('resize', () => {
 // Declared above the loop because the loop calls BR.onFrame.
 const BR = globalThis.BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
-  combat,
+  combat, net, match,
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
@@ -216,6 +259,7 @@ renderer.setAnimationLoop(now => {
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // from the impact through combat.onHit.
   if (input.firing) combat.fire(player)
+  match?.update(dt)
   updateCamera(camera, player, world, dt)
   fadeBody()
 
@@ -520,6 +564,8 @@ function updateMarker() {
 
 let hitFlash = 0
 let weapFlash = 0
+let rangeClear = false
+const banner = document.getElementById('banner')
 
 /**
  * Wired to combat.onHit rather than to fire()'s return value, because with a
@@ -532,6 +578,13 @@ function flashHit(killed) {
   hitFlash = killed ? 0.18 : 0.1
   reticle.classList.add('hit')
   reticle.classList.toggle('killed', !!killed)
+  // Restart the X rather than let it run on: removing the class, forcing a
+  // reflow and adding it back is the only way to replay a CSS animation, and
+  // without it an AR burst is one long flash instead of one tick per round.
+  hitMark.classList.remove('go', 'kill')
+  void hitMark.offsetWidth
+  hitMark.classList.add(killed ? 'kill' : 'go')
+  sfx.hitMarker?.(!!killed)
 }
 
 // --- taking fire ------------------------------------------------------------
@@ -675,6 +728,15 @@ function updateIncoming(dt) {
 function updateHud() {
   if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
 
+  // The last drone going down is the end of something, so say so — once, and
+  // keep saying it until R starts the next wave.
+  const clear = !net && combat.cleared
+  if (clear !== rangeClear) {
+    rangeClear = clear
+    banner.textContent = clear ? 'RANGE CLEAR — R FOR A NEW WAVE' : ''
+    banner.classList.toggle('on', clear)
+  }
+
   let line2
   switch (player.mode) {
     case 'flying':
@@ -698,7 +760,9 @@ function updateHud() {
   hud.innerHTML =
     `<span class="mode">${combat.down ? 'DOWN' : player.mode.toUpperCase()}</span>\n` +
     `<span class="dim">${line2}</span>\n` +
-    `<span class="dim">${combat.kills} killed   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n` +
+    (net
+      ? `<span class="dim">${net.scores[net.you]?.k ?? 0} kills   ${net.scores[net.you]?.d ?? 0} deaths   ${combat.accuracy}% hits</span>\n`
+      : `<span class="dim">${combat.kills} killed   ${combat.dronesLeft}/${combat.targets.length} left   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n`) +
     `<span class="dim">seed ${world.seedText}</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.

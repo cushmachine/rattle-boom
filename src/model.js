@@ -55,6 +55,9 @@ const TUCK_BONES = {
  */
 const PLAYER_GLB = new URL('../assets/player.glb', import.meta.url).href
 
+const LOADS = {}
+const CLAIMED = new WeakSet()
+
 export async function attachModel(player, url = PLAYER_GLB) {
   let GLTFLoader
   try {
@@ -64,16 +67,27 @@ export async function attachModel(player, url = PLAYER_GLB) {
     return false
   }
 
+  // One download and one parse per URL however many bodies wear it, then a
+  // SKELETON-aware clone each: a plain clone() shares the bones between copies
+  // and every other player dances to the first one's mixer.
   let gltf
   try {
-    gltf = await new GLTFLoader().loadAsync(url)
+    gltf = await (LOADS[url] ??= new GLTFLoader().loadAsync(url))
   } catch {
     // The 404 this leaves in the console is the probe, not a fault.
     console.info(`[model] no ${url} — using the primitive body`)
     return false
   }
+  const first = !CLAIMED.has(gltf)
+  CLAIMED.add(gltf)
+  let root = gltf.scene
+  if (!first) {
+    const { clone } = await import('three/addons/utils/SkeletonUtils.js')
+    root = clone(gltf.scene)
+  }
+  // The body may have been thrown away while the model was loading.
+  if (player.disposed) return false
 
-  const root = gltf.scene
   root.scale.setScalar(CFG.modelScale)
   root.rotation.y = CFG.modelYaw   // 0 or Math.PI, depending which way the rig faces
   root.position.y = CFG.modelLift
@@ -119,7 +133,7 @@ export async function attachModel(player, url = PLAYER_GLB) {
     if (finger) gun.quaternion.setFromUnitVectors(BARREL, finger.position.clone().normalize())
   }
 
-  console.info(`[model] ${url} loaded.`,
+  if (first) console.info(`[model] ${url} loaded.`,
     `${gltf.animations.length} clips, mapped:`, report)
   return true
 }
