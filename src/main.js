@@ -7,6 +7,7 @@ import { Combat } from './combat.js'
 import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
+import { seedFromLocation, formatSeed, randomSeed } from './rng.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -21,7 +22,9 @@ scene.fog = new THREE.Fog(0x070c15, 90, 420) // depth cue — hard to judge rang
 
 const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.1, 5000)
 
-const world = new World(scene)
+// ?seed=1a2b3c4d rebuilds a room you have already seen; no seed means a new
+// one. The tuner panel shows it and can reroll it (buildSeedRow below).
+const world = new World(scene, seedFromLocation())
 const player = new Player(world)
 scene.add(player.mesh)
 const combat = new Combat(scene, world)
@@ -175,6 +178,7 @@ combat.onHit = flashHit
 combat.onWeapon = () => { weapFlash = 0.35 }
 
 buildTuner()
+buildSeedRow()
 player.spawn(world.randomStar())
 camera.position.copy(player.pos).addScaledVector(player.aimDir, -CFG.camDist)
 
@@ -694,11 +698,37 @@ function updateHud() {
   hud.innerHTML =
     `<span class="mode">${combat.down ? 'DOWN' : player.mode.toUpperCase()}</span>\n` +
     `<span class="dim">${line2}</span>\n` +
-    `<span class="dim">${combat.kills} killed   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>`
+    `<span class="dim">${combat.kills} killed   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n` +
+    `<span class="dim">seed ${world.seedText}</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.
   const out = Math.max(Math.abs(player.pos.x), Math.abs(player.pos.y), Math.abs(player.pos.z))
   if (out > CFG.roomHalf + 6) player.spawn(world.randomStar())
+}
+
+/**
+ * Rebuilding the world in place would mean re-seating the player, the drones and
+ * the camera on rocks that no longer exist, so the seed box reloads the page with
+ * ?seed= instead. It costs a second and it cannot leave a stale reference behind.
+ */
+function buildSeedRow() {
+  const box = document.getElementById('seedin')
+  const go = seed => {
+    const u = new URL(location.href)
+    u.searchParams.set('seed', formatSeed(seed))
+    location.href = u
+  }
+  const typed = () => parseInt(box.value.trim(), 16) || 0
+  box.value = world.seedText
+  // The game's keys are on window. Without this, typing a seed with an "e" in
+  // it closes the panel you are typing into.
+  box.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Enter') go(typed())
+  })
+  document.getElementById('seedgo').addEventListener('click', () => go(typed()))
+  document.getElementById('seedroll').addEventListener('click', () => go(randomSeed()))
+  document.getElementById('gateseed').textContent = `SEED ${world.seedText}`
 }
 
 function buildTuner() {

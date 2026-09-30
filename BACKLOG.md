@@ -120,10 +120,11 @@ below.
 
 ### What it will actually cost
 
-- **The world is unseeded.** Twelve `Math.random()` calls in `world.js`, no PRNG
-  anywhere, so every client builds a different arena. Half a day to seed, and
-  worth doing on its own merits — you currently cannot reproduce a bug report
-  either. **Do this first; it is useful whether or not multiplayer happens.**
+- ~~**The world is unseeded.**~~ **Done.** `src/rng.js` (mulberry32), a seed on
+  `World`, `?seed=` in the URL, a box in the tuner panel. Build and play draw on
+  separate streams so a respawn cannot change what a seed builds. Verified: the
+  same seed gives identical rock positions, geometry and texture; a different one
+  does not. The host now sends four bytes instead of a mesh.
 - **The thruster undid the best property, and it was avoidable.** Before it, a
   trajectory was fully determined at launch. That advantage was written in this
   file from the start, and the thruster was still recommended and built without

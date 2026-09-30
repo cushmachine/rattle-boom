@@ -242,6 +242,18 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **The world is seeded.** `src/rng.js` (mulberry32), `new World(scene, seed)`,
+  `?seed=deadbeef`, a box at the top of the tuner panel and the seed on both the
+  HUD and the start screen. Two streams: `world.rng` builds the room and is
+  `null`ed the instant the build ends, `world.play` does respawns and drones — so
+  a respawn can never change what a seed builds. Every `Math.random()` in
+  `world.js`, `combat.js` and `player.js` is gone, including the ones hiding
+  inside `Vector3.randomDirection()`, which the seed could not reach.
+  Verified 11/11: same seed → identical rock positions, geometry AND texture;
+  different seed → different; smoke, combat and aim all still green, aim drift
+  still 0°. **Heads up:** `smoke.mjs` now reports `panel: sliders 77`, not 76 —
+  that is the seed text box, which lives inside `#tune`. Nothing leaked.
+
 - **Two weapons that differ in KIND, and the travel time that fixed the
   tracers.** `1` is an **AR**: a real projectile at `arBoltSpeed` 375 m/s, 34
   damage, `fireInterval` 0.12. `2` is a **SNIPER**: hitscan, 100 damage,

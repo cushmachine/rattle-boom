@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
+import { randomDir } from './rng.js'
 import { sfx } from './audio.js'
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -526,7 +527,7 @@ export class Player {
   }
 
   spawn(star) {
-    const n = new THREE.Vector3().randomDirection()
+    const n = randomDir(this.world.play, new THREE.Vector3())
     const from = star.position.clone().addScaledVector(n, star.userData.radius * 1.8)
     const hit = this.world.sweep(from, n.clone().negate(), star.userData.radius * 2.5)
 

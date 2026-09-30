@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { sfx } from './audio.js'
+import { randomDir } from './rng.js'
 
 // Warm pink is the one hue nothing else in the room uses, so a target never
 // gets lost against the cyan plating or the grey rock.
@@ -215,16 +216,19 @@ export class Combat {
   }
 
   _respawn(t) {
+    // The world's PLAY stream, not its build stream — a drone respawning must
+    // never touch numbers the room was made from (see World's constructor).
+    const rng = this.world.play
     const H = CFG.roomHalf - 12
     // Keep them out of the rocks at spawn; they'll bounce off after that.
     for (let tries = 0; tries < 40; tries++) {
-      const p = new THREE.Vector3(rand(H), rand(H), rand(H))
+      const p = new THREE.Vector3(rand(rng, H), rand(rng, H), rand(rng, H))
       if (this.world.stars.some(s => p.distanceTo(s.position) < s.userData.radius + 8)) continue
       t.mesh.position.copy(p)
       break
     }
-    t.vel.randomDirection().multiplyScalar(CFG.targetSpeed * (0.6 + Math.random() * 0.8))
-    t.spin.set(rand(1.4), rand(1.4), rand(1.4))
+    randomDir(rng, t.vel).multiplyScalar(CFG.targetSpeed * (0.6 + rng() * 0.8))
+    t.spin.set(rand(rng, 1.4), rand(rng, 1.4), rand(rng, 1.4))
     t.mesh.visible = true
     t.dead = 0
     t.charge = 0
@@ -233,7 +237,7 @@ export class Combat {
     sfx.cancel(t)   // it may have died mid-wind-up; the tone must not outlive it
     // A drone that pops back in your face and fires the same frame is a hit you
     // could not have read. Give every fresh one most of a reload of grace.
-    t.reload = CFG.droneReload * (0.6 + Math.random() * 0.7)
+    t.reload = CFG.droneReload * (0.6 + rng() * 0.7)
   }
 
   update(dt, player = null) {
@@ -383,7 +387,7 @@ export class Combat {
         }
         t.charge = 0
         sfx.release(t, t.mesh.position)
-        t.reload = CFG.droneReload * (0.7 + Math.random() * 0.6)
+        t.reload = CFG.droneReload * (0.7 + this.world.play() * 0.6)
         // Tested AGAIN at release: breaking the line while the drone is winding
         // up is the dodge the charge-up exists to allow, and it has to actually
         // work or the tell is decoration.
@@ -897,7 +901,7 @@ export class Combat {
   }
 }
 
-const rand = h => (Math.random() * 2 - 1) * h
+const rand = (rng, h) => (rng() * 2 - 1) * h
 
 /** Distance along the ray to the near surface of a sphere, or null. */
 function raySphere(origin, dir, centre, radius) {

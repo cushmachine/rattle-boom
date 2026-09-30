@@ -28,6 +28,30 @@ Three.js is vendored into `vendor/three/`, so there's still nothing to install
 `index.html` is what makes the bare `three` specifier resolve; it points at
 those local files now. See **Deploying**.
 
+## The seed
+
+Every rock in the room — where it sits, how big it is, which way its facets
+were cut, even the grain of its texture — comes out of one 32-bit number. The
+HUD shows it, the start screen shows it, and `?seed=deadbeef` in the URL builds
+that exact room again. The tuner panel (**T**) has a box to type one in and a
+**roll** button for a room nobody has seen.
+
+That matters for two reasons. You can now hand someone a URL and they will be
+standing in the arena you are describing, so a bug report is reproducible. And
+it is the thing multiplayer needs first: the host sends four bytes, not a
+mesh.
+
+Under the hood there are two streams off the one seed. `world.rng` builds the
+room and is set to `null` the moment the build ends, so anything reaching for
+it later throws instead of silently shifting the next arena. `world.play` runs
+the rest — which rock you respawn on, where a drone pops in. The split is why
+your tenth respawn cannot change what the same seed builds.
+
+Seeded geometry is reproducible on one engine, not guaranteed across them:
+`Math.cbrt` and the trig functions are allowed to differ in the last bit
+between browsers. Harmless for play. If lockstep ever needs bit-exactness, send
+the rock table rather than the seed.
+
 ## Controls
 
 | | |
@@ -344,4 +368,5 @@ debugged from the console. Left readable on purpose.
 ## Dev handle
 
 `window.BR` exposes `{ player, world, camera, scene, renderer, input, CFG }`
-and `BR.dt()` from the browser console.
+and `BR.dt()` from the browser console. `BR.world.seedText` is the room you are
+standing in.

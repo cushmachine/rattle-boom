@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
+import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -9,8 +10,22 @@ export const CYAN = 0x2fd8ff
 export const AMBER = 0xffa42e
 
 export class World {
-  constructor(scene) {
+  constructor(scene, seed = randomSeed()) {
     this.scene = scene
+    this.seed = seed >>> 0
+    this.seedText = formatSeed(this.seed)
+
+    // Two streams off the one seed, and the split is the whole point.
+    //
+    //   rng   spent building the room, then thrown away
+    //   play  spawn picks, drone rolls — anything that happens while playing
+    //
+    // Sharing one stream would mean your tenth respawn changed which numbers
+    // the next build drew, so "same seed, same room" would only hold in a fresh
+    // tab. Split, a seed names one arena whatever happened in the last round.
+    this.rng = mulberry32(this.seed)
+    this.play = mulberry32(this.seed ^ 0x9e3779b9)
+
     this.stars = []        // the floating rocks — what you can spawn on
     this.surfaces = []     // everything the body and the camera collide with
     this.ray = new THREE.Raycaster()
@@ -18,6 +33,10 @@ export class World {
     this._room()
     this._stars()
     this._bodyRig()
+    // The build is over. Anything reaching for this now would be pulling room
+    // numbers during play — the exact desync the split above exists to stop —
+    // so let it throw instead of quietly shifting the next arena.
+    this.rng = null
   }
 
   /**
@@ -256,7 +275,8 @@ export class World {
   // --------------------------------------------------------------- the rocks
 
   _stars() {
-    const tex = rockTextures()
+    const rng = this.rng
+    const tex = rockTextures(rng)
 
     // One material for all 26 rocks. The colour that used to live per-mesh is
     // in the vertex colours now, so they share a single shader program and a
@@ -286,14 +306,14 @@ export class World {
     let guard = 0
 
     while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
-      const r = 5 + Math.random() * 13
-      const p = randomInBall(CFG.fieldRadius)
+      const r = 5 + rng() * 13
+      const p = randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
       if (placed.some(o => p.distanceTo(o.p) < r + o.r + 11)) continue
       placed.push({ p, r })
 
-      const geo = rockGeometry(r, TINTS[(Math.random() * TINTS.length) | 0])
+      const geo = rockGeometry(r, TINTS[(rng() * TINTS.length) | 0], rng)
 
       const mesh = new THREE.Mesh(geo, rockMat)
       mesh.position.copy(p)
@@ -382,8 +402,9 @@ export class World {
     }
   }
 
+  /** Where you come back. Draws on the PLAY stream — see the constructor. */
   randomStar() {
-    return this.stars[(Math.random() * this.stars.length) | 0]
+    return this.stars[(this.play() * this.stars.length) | 0]
   }
 }
 
@@ -477,8 +498,8 @@ function worldNormal(hit) {
     : n.applyMatrix3(_nm.getNormalMatrix(hit.object.matrixWorld)).normalize()
 }
 
-function randomInBall(radius) {
-  return new THREE.Vector3().randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()))
+function randomInBall(radius, rng) {
+  return randomDir(rng, new THREE.Vector3()).multiplyScalar(radius * Math.cbrt(rng()))
 }
 
 // --------------------------------------------------------------- rock shapes
@@ -496,19 +517,19 @@ function randomInBall(radius) {
  * the furthest vertex sits at exactly `r` — spawn probes and the drone
  * clearance test both read `userData.radius` as an outer bound.
  */
-function rockGeometry(r, tint) {
+function rockGeometry(r, tint, rng) {
   let faces = boxFaces(r * 2.6) // the clip planes all sit inside this, so the
                                 // box is scaffolding and leaves no face behind
-  const n = 12 + ((Math.random() * 5) | 0)
+  const n = 12 + ((rng() * 5) | 0)
   for (let i = 0; i < n; i++) {
     // Jittered Fibonacci sphere: spread enough that the solid stays bounded,
     // uneven enough that the facets come out different sizes.
     const y = 1 - (2 * i + 1) / n
     const rad = Math.sqrt(Math.max(0, 1 - y * y))
-    const th = i * 2.399963 + Math.random() * 0.9
+    const th = i * 2.399963 + rng() * 0.9
     const dir = new THREE.Vector3(Math.cos(th) * rad, y, Math.sin(th) * rad)
-      .add(new THREE.Vector3().randomDirection().multiplyScalar(0.22)).normalize()
-    faces = clipSolid(faces, dir, r * (0.58 + Math.random() * 0.40))
+      .add(randomDir(rng, _rd).multiplyScalar(0.22)).normalize()
+    faces = clipSolid(faces, dir, r * (0.58 + rng() * 0.40))
   }
 
   // Normalise the outer extent to exactly r. A cut vertex is the SAME object
@@ -528,7 +549,7 @@ function rockGeometry(r, tint) {
     }
   }
 
-  const phase = [0, 1, 2, 3].map(() => Math.random() * 6.283)
+  const phase = [0, 1, 2, 3].map(() => rng() * 6.283)
   const base = new THREE.Color(tint)
   const pos = [], uv = [], col = []
   const c = new THREE.Color()
@@ -546,7 +567,7 @@ function rockGeometry(r, tint) {
     // keeps texel density constant and hides its seams under the hard edges.
     faceNormal(poly, _fn) // its own temp: basisFor is about to overwrite t
     basisFor(_fn, t, b)
-    const uo = Math.random() * 10, vo = Math.random() * 10
+    const uo = rng() * 10, vo = rng() * 10
 
     const push = (v, shade) => {
       pos.push(v.x, v.y, v.z)
@@ -579,6 +600,7 @@ function rockGeometry(r, tint) {
 // turns into grey static — the tile aliases against the pixel grid faster than
 // the mip chain can help.
 const UV_METRES = 5.4
+const _rd = new THREE.Vector3()
 
 /** Smooth blotching, so the tint drifts across a rock instead of being flat. */
 function blotch(p, ph) {
@@ -752,7 +774,7 @@ function seamTexture() {
  * together, which is what makes it read as a material rather than three
  * unrelated patterns stacked.
  */
-function fbm(N, octaves) {
+function fbm(N, octaves, rng) {
   const h = new Float32Array(N * N)
   let amp = 1, norm = 0
 
@@ -760,7 +782,7 @@ function fbm(N, octaves) {
     const L = 4 << o
     if (L > N) break
     const g = new Float32Array(L * L)
-    for (let i = 0; i < L * L; i++) g[i] = Math.random()
+    for (let i = 0; i < L * L; i++) g[i] = rng()
 
     const cell = N / L
     for (let y = 0; y < N; y++) {
@@ -788,9 +810,9 @@ function fbm(N, octaves) {
 
 const ease = t => t * t * (3 - 2 * t)
 
-function rockTextures() {
+function rockTextures(rng) {
   const N = 256
-  const h = fbm(N, 6)
+  const h = fbm(N, 6, rng)
   const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)]
 
   // --- albedo: mottled stone, with a few bright flecks to catch the eye
@@ -800,8 +822,8 @@ function rockTextures() {
     for (let x = 0; x < N; x++) {
       const v = h[y * N + x]
       let g = 178 + v * 58
-      if (Math.random() < 0.0035) g = 226 + Math.random() * 29  // mica fleck
-      else if (Math.random() < 0.006) g *= 0.74                 // grit
+      if (rng() < 0.0035) g = 226 + rng() * 29  // mica fleck
+      else if (rng() < 0.006) g *= 0.74         // grit
       // Cool, and cooler in the pits: cold rock is the whole reason the orange
       // suit reads at all. Warm grain here turned the field to mud.
       img.data.set([g * 0.93, g * 0.97, g * (1.02 - v * 0.05), 255], (y * N + x) * 4)
