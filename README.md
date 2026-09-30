@@ -1,0 +1,347 @@
+# Rattle Boom
+
+A null-g third-person shooter. A 264 m cube with a gate at either end, faceted
+rocks floating in it. Crawl a surface, point at another, jump the gap — and
+shoot things on the way across.
+
+It started as a movement test for one question, and that question still governs
+every decision here:
+
+> Does free orientation — no world "up", your body as the only reference —
+> feel like flying, or does it feel like drowning?
+
+What exists now: the movement, a rigged character, a hitscan weapon, ten drones
+that drift and shoot back, regenerating health, and fully procedural spatial
+audio. No netcode, no game modes, no win condition. The gates are scenery.
+
+## Run it
+
+```sh
+npm start          # → http://localhost:8123
+```
+
+Serve it, don't open `index.html` directly — ES modules (and, later, audio)
+don't work over `file://`. The server walks forward a port if 8123 is busy.
+
+Three.js is vendored into `vendor/three/`, so there's still nothing to install
+— and nothing to lose when jsdelivr has a bad day. The import map in
+`index.html` is what makes the bare `three` specifier resolve; it points at
+those local files now. See **Deploying**.
+
+## Controls
+
+| | |
+|---|---|
+| `WASD` | crawl across the surface you're gripping; in flight, a weak nudge |
+| `SHIFT` | run |
+| `SHIFT` | run — `runSpeed` times the crawl, legs and stride rate follow |
+| mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
+| `LMB` | fire (hold for auto) |
+| `SPACE` | jump — crawls you to the edge first if it has to |
+| `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
+| `R` | respawn on a random rock |
+| `T` | tuning panel — frees the cursor so you can reach it |
+
+## Reading the marker
+
+Two things, two questions. The **crosshair** is where a *shot* goes, in every
+state, airborne included — it is drawn from the same ray `Combat.fire` casts, so
+it moves with your body all the way across a jump. The **ring** is where a
+*jump* ends, which only exists while you're gripping something or already
+committed. On the ground they sit on top of each other, because the aim line is
+the jump line. They part company the moment you commit or leave the surface, and
+that gap is the point: in flight there is no ring at all, because velocity was
+set at launch and no amount of aiming changes where you land.
+
+Neither is pinned to screen centre — the camera rides a boom that swings, and
+with a shoulder offset the centre isn't where you go.
+
+- **orange** — a surface you can reach, with range and flight time on the HUD
+- **warm orange, "over the horizon"** — the line passes through the rock you're
+  on. Press `SPACE` anyway: it crawls you to the edge, crouches and launches.
+- **green** — committed, on its way. `SPACE` or `WASD` cancels.
+- **grey, no ring** — open space. Allowed; you'll drift until you hit a wall.
+
+## Shooting and being shot
+
+Hitscan laser, held left mouse, `fireInterval` seconds apart. Ten drones drift
+the room at 12 m/s, bouncing off the walls and the rocks; shoot one and it pops
+and comes back somewhere else 1.2 seconds later. Hits, shots and accuracy are
+on the HUD.
+
+The shot is cast from your body along `player.aimDir`, the same vector the
+crosshair is drawn from — so what you see is what you hit. The bolt is *drawn*
+from the gun in your hand, which is a few degrees off at close range. That's
+deliberate: it reads as a weapon being held rather than as a beam from your
+navel.
+
+Drones are small against a 264 m room, so each carries an additive halo that
+holds up at 100 m and pulses slowly — movement in the corner of your eye is how
+you notice one drifting up behind you.
+
+They shoot back. 100 hp, 14 a bolt, 2.2 s of not being hit before it recharges
+at 22/s. Every shot is telegraphed for 0.85 s — the halo swells white-hot and
+draws a line to you — and line of sight is re-tested *at release*, so ducking
+behind a rock mid-charge cancels it outright. The bolt is slow and unled, so
+moving sideways beats it.
+
+In null-g "behind you" is most of a sphere, which makes a purely visual tell
+close to useless. Two things cover it: an incoming arc on the compass ring, and
+the charge sound, which is positioned in 3D at the drone. You should never eat
+a bolt you had no way to see or hear coming.
+
+## Sound
+
+All of it synthesised at runtime in `src/audio.js` — oscillators, noise buffers,
+filters. No audio files, nothing to license, nothing to download.
+
+The one that earns its place is the drone charge: it plays through a
+`PannerNode` at the drone's own position with the camera as listener, so it
+tells you *where*. Its swell follows the same curve as the visual halo, so ear
+and eye agree.
+
+The gotcha, and it is a nasty one: a source refuses `stop()` before `start()`,
+and both throw *after* the voice is booked. Over 300 shots that pinned 26 voices
+and silently refused 275 sounds — no error, just less and less audio until none.
+There is a voice cap and a watchdog now. If sound ever fades out over a long
+session, look there first.
+
+## Character model
+
+A rigged `.glb` at `assets/player.glb` drives the character; `src/model.js`
+loads it, and with no file there it falls back to a figure built from primitives
+and logs one line saying so. To swap the character, replace that one file.
+Expect to adjust `modelScale`, `modelYaw` and
+`modelLift` in `config.js`, and watch the console — it prints which animation
+clips it matched to which state.
+
+It wants clips whose names contain *crouch idle*, *crawl* (or *crouch walk*),
+*run* and *fall*; matching is loose and case-insensitive, best guess first. A rig
+with only one locomotion clip gets it for both walking and running and nothing
+breaks — the stride rate still tracks your ground speed either way, which is the
+part that stops the feet skating. If you swap the `.glb`, re-measure
+`walkClipSpeed` and `runClipSpeed` (`scratchpad/clipspeed.mjs`): they are the
+ground speeds those clips were authored at, and everything about the footfall
+hangs off them.
+
+Where to get one:
+
+- **[Mixamo](https://www.mixamo.com)** — free, Adobe. Rigged characters plus
+  2,000+ mocap animations, which is the part that's actually hard to make.
+  Start here. Caveat: Adobe stopped developing it years ago and the backend
+  [briefly broke for everyone in June 2025](https://sorceress.games/blog/mixamo-alternative-auto-rig-3d-characters-in-the-browser),
+  so don't build a pipeline that depends on it staying up.
+- **[ORICUT Low-Poly Astronaut 001–004](https://oricutstudios.itch.io/low-poly-astronaut-001-004-rigged-animated-unrigged)**
+  — $14.99 on itch.io, four rigged characters, ships `.gltf`. Best paid match
+  at your budget.
+- **[Studio Ochi Low Poly Astronauts](https://studioochi.com/producto/3d-low-poly-astronauts-animated-rigged/)**
+  — rigged and animated, exports GLB directly.
+- **[Sketchfab](https://sketchfab.com/3d-models/astronauts-low-low-poly-style-rigged-characters-dea5d2d391ff43f29fcfc2197dba68ac)**
+  — ~2k-triangle rigged astronauts, Unity-humanoid skeleton.
+
+The practical combination is a bought mesh with Mixamo animations retargeted
+onto it. A loose `.glb` needs no build step here — three.js loads it directly.
+
+With no file there, the probe leaves one 404 in the console on every load.
+That's the probe, not a fault.
+
+### The rig that's in there now — licence unchecked
+
+`assets/player.glb` is three.js's own **Soldier.glb**: Mixamo's *Vanguard by
+T. Choonyung*, clips `Idle` / `Run` / `TPose` / `Walk`, 2.1 MB. It matches
+18/18 tuck joints and holds the gun, so the model path above is no longer
+theoretical.
+
+**Its licence has not been checked for public distribution.** three.js is MIT;
+the models under `examples/models` carry their own terms, and Mixamo's cover
+using a character in a project rather than redistributing the raw asset.
+Nobody has read either. That is fine on localhost and an open question the
+moment this is served from a domain — it is also 78% of the download. Left in
+place deliberately: deciding it isn't a code change.
+
+## How the movement works
+
+```
+   attached ──┐                      point + SPACE
+   (crawl)    │                            │
+              ├── over the horizon? ───────┤
+              │        yes                 │ no
+              ▼                            ▼
+          approach ──── edge cleared ──► crouch ──► flying
+       (auto-crawls)                                  │
+              ▲                                       │
+              └──────── sweep hits a surface ─────────┘
+                        (you keep your heading)
+```
+
+**Attached.** Your up *is* the surface normal. Crawling moves you in the
+tangent plane, then you get re-seated on the surface. On a rock that is a
+projection, not a ray: nearest point on the hull, stand off by `playerRadius`.
+Rays are discontinuous across an edge — down-the-old-normal and a fallback
+aimed at the rock's centre find different faces, metres apart — and that was
+the crawl's worst defect. Projection onto a convex body is continuous, and
+because it is 1-Lipschitz a crawl frame can never move you further than the
+step you asked for. Walls are flat planes and keep the straight-down probe, so
+crawling off the end of one stops you.
+
+**Flying.** Velocity is set once at launch and never changes. Body rotation is
+applied in *body space*, which is what makes it true 6DOF with no gimbal lock
+and no world up sneaking back in. Your legs tuck forward so they face wherever
+you're pointed. That tuck is posed procedurally across 16 joints after the
+animation mixer runs — apply it before the mixer and it silently does nothing.
+
+**Landing.** However you were tumbling is the heading you land with. That's
+deliberate: how you arrive is a skill, not a reset.
+
+## The two things that make it survivable
+
+**Aim does not ride on the body.** `player.aimDir` is a world-space vector the
+mouse steers directly. Crossing an edge rolls your *up* onto the new face, so
+the horizon banks — but the aim vector is untouched, so a shot you had lined up
+is still lined up on the far side of the edge. Measured: zero drift across 24
+edges, hands off the mouse. Everything about the camera follows from this, and
+breaking it would break the game.
+
+**The body rolls onto a new face gradually.** A face normal changes in one step
+at an edge — up to 71 degrees in a single frame. `surfaceSmooth` spreads that
+over a fraction of a second. Physics keeps using the exact normal throughout;
+only what you look through is lagged.
+
+Seating the body against the hull rather than raycasting it took a bite out of
+that on its own: within `playerRadius` of an edge the nearest feature is the
+edge itself, so the seat normal swings round the corner on an arc instead of
+flipping. The worst single frame over the route below fell from 63 to 18
+degrees. The dial still matters — the table was measured with the old probe.
+
+Worst 50 ms burst of camera rotation over one fixed 46 m route across the
+sharpest rock in the field, 19 edges, sampled inside the render loop:
+
+| `surfaceSmooth` | camera rate |
+|---|---|
+| off | 387 °/s |
+| 9 | 157 °/s |
+| 6 | 127 °/s |
+| 4 | 100 °/s |
+| **2.5** (default) | **72 °/s** |
+| 1.5 | 49 °/s |
+
+Involuntary rotation past roughly 90–120 °/s is where people start to complain.
+The cost of going lower is a body that visibly lags the surface it's on. The
+slider is first in the tuning panel.
+
+One more thing had to be right for that to hold: the camera's roll is **carried**,
+not recomputed. Deriving "up" from the body each frame looks equivalent and
+isn't — it has a singularity wherever your aim lines up with the surface
+normal, which is exactly what crossing an edge walks into, and the view snaps
+over. See `src/camera.js`.
+
+The crawl heading is carried too, and for the same reason. Which way W goes
+used to be the aim projected onto the surface, recomputed every frame; look up
+your own normal and that projection is shorter than the normal's own wobble, so
+its direction is noise. It reversed between frames and the body walked one step
+out and one step back until a hand on the mouse brought the crosshair down. It
+is now a vector turned by whatever rotation the surface just made, steered by
+the aim only as far as the aim is worth trusting. See `_settleHeading` in
+`src/player.js`.
+
+## Deliberately absent
+
+Netcode, game modes, a win condition, a second weapon, first-person/ADS. The
+gates are scenery — nothing is wired to them. `BACKLOG.md` has what's decided
+and why; `POLISH.md` is the working queue, including which wrong diagnoses have
+already been ruled out with measurements so nobody re-chases them.
+
+## Deploying
+
+Cloudflare Pages. No build step — the deployable output is `index.html`, `src`,
+`assets` and `vendor`. **`wrangler login` first**; it opens a browser and it is
+yours to do, nothing here can do it for you.
+
+Currently live at **https://battleroom.pages.dev** (the project predates the
+rename to Rattle Boom; Pages projects cannot be renamed, so matching the name
+means a new project and letting that link die).
+
+```sh
+npx wrangler login                                  # once, by hand
+mkdir -p dist && cp -R index.html src assets vendor dist/
+npx wrangler pages deploy dist --project-name=battleroom
+```
+
+Stage into `dist/` rather than deploying `.` — otherwise `POLISH.md`,
+`BACKLOG.md` and `tools/` go public with it.
+
+**On `afterschoolgames.club/battleroom`:** that domain is a separate Pages
+project already serving a landing page and `/on-track-math/`. A Pages deploy
+**replaces the entire project**, and there is no local source for that site on
+this machine — so deploying the game into it would destroy it with nothing to
+restore from. Either find that source and add this as a `battleroom/`
+subdirectory, or put a Worker on the domain proxying `/battleroom/*` to the
+Pages URL. Do not point wrangler at that project without one of those.
+
+**Wrangler gotcha:** 4.142 delegates `pages` commands to Workers, and the
+delegated path fails on a plain folder of assets. Creating a Pages project needs
+`--force` to reach the real Pages backend. Deploys to an existing project are
+fine without it.
+
+### The trailing slash
+
+A static host serves this page at both `/battleroom/` **and** `/battleroom`. At
+the second one the browser has no idea `battleroom` is a directory, so it
+resolves every relative URL against the *parent*: `src/main.js` becomes
+`/src/main.js`, `assets/player.glb` becomes `/assets/player.glb`. Most of those
+404s are loud. The one that isn't is the model — `attachModel` catches a failed
+load by design and falls back to the block figure — so the game comes up
+looking fine and you've simply lost the character. That's the one worth knowing.
+
+Two fixes, both needed:
+
+- **`index.html` pins a `<base>`** from a head script, when `location.pathname`
+  ends in neither `/` nor `.html` — which is exactly the no-slash case and
+  nothing else. Everything parsed after it resolves right, the import map
+  included. Sniffed rather than hardcoded to `/battleroom/`, so the localhost
+  root still works.
+- **`src/model.js` resolves the `.glb` from `import.meta.url`.** The `<base>`
+  covers it too, but a module that knows where it was loaded from doesn't need
+  the page to be right.
+
+One trap inside the first: the entry module is *injected* at the end of
+`<body>` instead of being written as `<script type="module" src=…>`, because
+the preload scanner resolves a markup `src` against the base as it stood when
+it scanned — before ours existed. The real load used the fixed base and the
+game booted, but every no-slash hit also left a dead `404 /src/main.js` behind.
+
+Verified headless at `/`, `/battleroom/` and `/battleroom`: rigged soldier in
+all three, `[model] … loaded` in the console, no failed requests.
+
+### What's in `vendor/`
+
+three r169 verbatim, from `npm pack three@0.169.0` — the same version the
+jsdelivr import map used to name, so nothing about the game changed. The build,
+its MIT `LICENSE`, and `addons/`: the 12 files that are the relative-import
+closure of the five addons this game imports, not the whole ~5 MB
+`examples/jsm` tree of loaders nobody calls. `REVISION` at the top of
+`three.module.js` is the version of record; to bump, re-pack and recopy.
+
+### Size
+
+3.7 MB on disk, ~1.7 MB over the wire once Cloudflare compresses it.
+
+| | raw | gzipped |
+|---|---|---|
+| `assets/player.glb` | 2.1 MB | 1.34 MB |
+| `vendor/three/three.module.js` | 1.2 MB | 258 KB |
+| `vendor/three/addons/` | 216 KB | 35 KB |
+| `src/` | 184 KB | 53 KB |
+
+Nothing silly, but two things to know. The character is **78% of the download**
+and barely compresses — a GLB is already binary. Draco or meshopt would take a
+real bite out of it if that ever matters, though it's also the file with the
+licence question on it. And three ships unminified here: `three.module.min.js`
+out of the same tarball is 687 KB / ~170 KB gzipped. That's 88 KB saved against
+a 1.34 MB model, paid for in unreadable stack traces in a project that is
+debugged from the console. Left readable on purpose.
+
+## Dev handle
+
+`window.BR` exposes `{ player, world, camera, scene, renderer, input, CFG }`
+and `BR.dt()` from the browser console.

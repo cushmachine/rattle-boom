@@ -1,0 +1,861 @@
+import * as THREE from 'three'
+import { CFG } from './config.js'
+
+// Cold rock, so the orange player reads against it. Five is enough variety
+// between rocks; the variety WITHIN one comes from the vertex colours below.
+const TINTS = [0x74879f, 0x7e8ea2, 0x66788e, 0x8a99ae, 0x6f7f93, 0x87899a]
+
+export const CYAN = 0x2fd8ff
+export const AMBER = 0xffa42e
+
+export class World {
+  constructor(scene) {
+    this.scene = scene
+    this.stars = []        // the floating rocks — what you can spawn on
+    this.surfaces = []     // everything the body and the camera collide with
+    this.ray = new THREE.Raycaster()
+    this._environment()
+    this._room()
+    this._stars()
+    this._bodyRig()
+  }
+
+  /**
+   * Image-based fill, built out of the room itself: each cube face is that
+   * wall as you see it from the middle — dark plating, neon down its border,
+   * the gate where there is one. It is what puts a cold edge on the rock and
+   * a warm wash off the amber end without adding a single light. Three PMREMs
+   * it lazily on first render, so World never needs the renderer.
+   *
+   * Hung on the MATERIALS, not on scene.environment, and that is the whole
+   * performance story of this pass. `scene.environment` compiles USE_ENVMAP
+   * into every MeshStandardMaterial in the scene — including the six walls,
+   * which fill most of the frame and want none of it. Measured on the software
+   * renderer the harness uses: 157 ms a frame with it on the scene, 98 with it
+   * off. Per material it costs a few ms, because the rock is a fraction of the
+   * pixels. envMapIntensity: 0 does NOT buy this back; the sample still happens.
+   *
+   * It lives in world.js and not next to the lights in main.js only because
+   * main.js is another agent's file this pass. `this.scene` is all it needs.
+   */
+  _environment() {
+    const F = 96
+    const faces = []
+    // CubeTexture order is +X -X +Y -Y +Z -Z. The amber gate is on +Z.
+    for (const side of ['px', 'nx', 'py', 'ny', 'pz', 'nz']) {
+      const [c, ctx] = canvas2d(F)
+      ctx.fillStyle = '#080e18'
+      ctx.fillRect(0, 0, F, F)
+
+      ctx.strokeStyle = '#17324c'
+      ctx.lineWidth = 1
+      for (let i = 1; i < 5; i++) {
+        const k = (i * F) / 5
+        ctx.beginPath()
+        ctx.moveTo(k, 0); ctx.lineTo(k, F)
+        ctx.moveTo(0, k); ctx.lineTo(F, k)
+        ctx.stroke()
+      }
+
+      // The neon runs every edge of the cube, so every wall is framed by it.
+      ctx.strokeStyle = '#8fecff'
+      ctx.lineWidth = 5
+      ctx.strokeRect(2.5, 2.5, F - 5, F - 5)
+
+      if (side === 'pz' || side === 'nz') {
+        ctx.fillStyle = side === 'pz' ? '#ffbe63' : '#4bd6ff'
+        ctx.fillRect(F * 0.28, F * 0.36, F * 0.44, F * 0.28)
+      }
+      faces.push(c)
+    }
+
+    const env = new THREE.CubeTexture(faces)
+    env.colorSpace = THREE.SRGBColorSpace
+    env.needsUpdate = true
+    this.envMap = env
+  }
+
+  /**
+   * The two things that stop the figure reading as a sticker: a cold lamp
+   * parked just past it on the view axis, which separates the suit from the
+   * rock behind it, and a soft dark patch under the feet, which is the only
+   * contact cue in a scene with no shadow maps.
+   *
+   * Both have to follow the body, and the render loop is in main.js, which is
+   * not ours to edit this pass — hence its own rAF. It does NOT take
+   * BR.onFrame: that is the dev hook the harness scripts claim, and stealing
+   * it would silently break every measurement script in the repo.
+   */
+  _bodyRig() {
+    const rim = new THREE.PointLight(0x5fd5ff, 32, 13, 2)
+    rim.visible = false
+    this.scene.add(rim)
+
+    const contact = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        opacity: 0.62,
+        alphaMap: contactTexture(),
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        // It lies flat ON a facet, so without this it z-fights the rock.
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
+    )
+    contact.visible = false
+    this.scene.add(contact)
+
+    const Z = new THREE.Vector3(0, 0, 1)
+    const beyond = new THREE.Vector3()
+    const env = this.envMap
+    let dressed = false
+
+    const tick = () => {
+      requestAnimationFrame(tick)
+      const BR = globalThis.BR
+      const p = BR && BR.player
+      if (!p) return
+
+      // The suit wants the same room reflection the rock has — it is most of
+      // what stops the figure reading as a cut-out. It has to be hung on the
+      // model's own materials from out here because the .glb is loaded in
+      // player.js, and scene.environment would hand it to the walls too.
+      if (!dressed && p.model) {
+        dressed = true
+        p.mesh.traverse(o => {
+          const m = o.material
+          if (m && m.isMeshStandardMaterial) {
+            m.envMap = env
+            m.envMapIntensity = 0.9
+            m.needsUpdate = true
+          }
+        })
+      }
+
+      beyond.copy(p.pos).sub(BR.camera.position)
+      rim.visible = beyond.lengthSq() > 1e-6
+      if (rim.visible) {
+        beyond.normalize()
+        rim.position.copy(p.pos).addScaledVector(beyond, 2.2).addScaledVector(p.normal, 1.3)
+      }
+
+      contact.visible = p.grounded
+      if (p.grounded) {
+        // pos floats playerRadius off the face; drop to the face and lift 4 cm.
+        contact.position.copy(p.pos).addScaledVector(p.normal, -(CFG.playerRadius - 0.04))
+        contact.quaternion.setFromUnitVectors(Z, p.normal)
+      }
+    }
+    requestAnimationFrame(tick)
+  }
+
+  // ---------------------------------------------------------------- the room
+
+  /**
+   * A closed cube. Two jobs beyond looking good: it gives absolute
+   * orientation, which is the thing free rotation otherwise lacks, and it
+   * means every jump lands eventually — there is no void left to drift into.
+   */
+  _room() {
+    const H = CFG.roomHalf
+    const side = H * 2
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: panelTexture(),
+      emissiveMap: seamTexture(),
+      emissive: new THREE.Color(CYAN),
+      emissiveIntensity: 0.7,
+      roughness: 0.75,
+      metalness: 0.25,
+      // No envMap: the walls ARE the light source. Reflecting the room back
+      // into them turned the deep navy to flat steel blue, and cost 60 ms.
+    })
+
+    // Six planes, each turned to face inward. Kept separate rather than one
+    // inverted box so that a wall is a flat surface the crawl probe can
+    // handle — the centre-probe fallback only works on convex bodies.
+    const faces = [
+      [[0, 0, -H], [0, 0, 0]],
+      [[0, 0, H], [0, Math.PI, 0]],
+      [[-H, 0, 0], [0, Math.PI / 2, 0]],
+      [[H, 0, 0], [0, -Math.PI / 2, 0]],
+      [[0, -H, 0], [-Math.PI / 2, 0, 0]],
+      [[0, H, 0], [Math.PI / 2, 0, 0]],
+    ]
+    for (const [pos, rot] of faces) {
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(side, side), mat)
+      wall.position.fromArray(pos)
+      wall.rotation.fromArray(rot)
+      wall.userData.convex = false // flat: straight-down probe only
+      this.scene.add(wall)
+      this.surfaces.push(wall)
+    }
+
+    this._neon(H)
+    this._gates(H)
+  }
+
+  /** Light strips down all twelve edges of the cube. Pure glow, unlit. */
+  _neon(H) {
+    const T = 1.4
+    const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
+
+    for (const axis of ['x', 'y', 'z']) {
+      const others = ['x', 'y', 'z'].filter(k => k !== axis)
+      for (const a of [-1, 1]) {
+        for (const b of [-1, 1]) {
+          const size = { x: T, y: T, z: T }
+          size[axis] = H * 2
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat)
+          bar.position[others[0]] = a * H
+          bar.position[others[1]] = b * H
+          this.scene.add(bar)
+        }
+      }
+    }
+  }
+
+  /**
+   * The gates, on opposite walls. Not wired to anything yet — they are here
+   * because "the enemy's gate is down" is the one orientation cue the book
+   * actually gives you, and two unmistakable poles beat a compass.
+   */
+  _gates(H) {
+    const W = 58, T = 36
+    for (const [face, color] of [[-1, CYAN], [1, AMBER]]) {
+      const g = new THREE.Group()
+      g.position.set(0, 0, face * (H - 0.8))
+      g.rotation.y = face < 0 ? 0 : Math.PI
+
+      g.add(new THREE.Mesh(
+        new THREE.PlaneGeometry(W, T),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false })
+      ))
+
+      // Four bars, so it reads as a doorway rather than a poster.
+      const bar = new THREE.MeshBasicMaterial({ color, fog: false })
+      for (const [w, h, x, y] of [[W, 2.4, 0, T / 2], [W, 2.4, 0, -T / 2],
+                                  [2.4, T, W / 2, 0], [2.4, T, -W / 2, 0]]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bar)
+        m.position.set(x, y, 0.4)
+        g.add(m)
+      }
+
+      const lamp = new THREE.PointLight(color, 1400, 300, 2)
+      lamp.position.set(0, 0, 30)
+      g.add(lamp)
+
+      this.scene.add(g)
+    }
+  }
+
+  // --------------------------------------------------------------- the rocks
+
+  _stars() {
+    const tex = rockTextures()
+
+    // One material for all 26 rocks. The colour that used to live per-mesh is
+    // in the vertex colours now, so they share a single shader program and a
+    // single set of texture binds — which on a software renderer is free money.
+    const rockMat = new THREE.MeshStandardMaterial({
+      map: tex.albedo,
+      normalMap: tex.normal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: tex.rough,
+      vertexColors: true,
+      flatShading: true,  // the big facets ARE the read; keep them hard
+      roughness: 1.0,     // multiplies the map, which lands it around 0.6-0.95
+      metalness: 0.14,    // just enough for the neon to glance off wet-looking stone
+      envMap: this.envMap,
+      envMapIntensity: 0.6,
+    })
+
+    // Edge lines matter more than they look — in null-g they are most of how
+    // you read a surface's angle before you land on it. Dimmer and colder than
+    // they were: the vertex colours now brighten the facet rims on their own,
+    // and at full white the rocks read as wireframe rather than as stone.
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
+    })
+
+    const placed = []
+    let guard = 0
+
+    while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
+      const r = 5 + Math.random() * 13
+      const p = randomInBall(CFG.fieldRadius)
+
+      // Leave a real gap between stars — the gaps are the game.
+      if (placed.some(o => p.distanceTo(o.p) < r + o.r + 11)) continue
+      placed.push({ p, r })
+
+      const geo = rockGeometry(r, TINTS[(Math.random() * TINTS.length) | 0])
+
+      const mesh = new THREE.Mesh(geo, rockMat)
+      mesh.position.copy(p)
+      mesh.userData.radius = r
+      mesh.userData.convex = true
+
+      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
+      // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
+      // grazing angle the depth test wins and loses along the same line, which
+      // is why they used to render as dashes. Six centimetres on a 15 m rock.
+      wire.scale.setScalar(1.004)
+      mesh.add(wire)
+
+      this.scene.add(mesh)
+      this.stars.push(mesh)
+      this.surfaces.push(mesh)
+    }
+  }
+
+  // ------------------------------------------------------------------ queries
+
+  /** First surface hit along a ray. Returns { object, point, normal } or null. */
+  sweep(origin, dir, dist, ignore = null) {
+    this.ray.set(origin, dir)
+    this.ray.near = 0
+    this.ray.far = dist
+    for (const h of this.ray.intersectObjects(this.surfaces, false)) {
+      if (h.object === ignore) continue
+      return { object: h.object, point: h.point.clone(), normal: worldNormal(h) }
+    }
+    return null
+  }
+
+  /**
+   * First hit on ONE specific surface. The plain sweep returns whatever is
+   * nearest, which near a wall or a close neighbour can be something other
+   * than the rock you're gripping — and then the crawl probe wrongly decides
+   * you've run out of surface.
+   */
+  sweepFor(origin, dir, dist, target) {
+    this.ray.set(origin, dir)
+    this.ray.near = 0
+    this.ray.far = dist
+    for (const h of this.ray.intersectObjects(this.surfaces, false)) {
+      if (h.object === target) {
+        return { object: h.object, point: h.point.clone(), normal: worldNormal(h) }
+      }
+    }
+    return null
+  }
+
+  /** What the crosshair is pointing at. */
+  aim(camera) {
+    this.ray.setFromCamera(CENTER, camera)
+    this.ray.near = 0
+    this.ray.far = 4000
+    const h = this.ray.intersectObjects(this.surfaces, false)[0]
+    return h ? { object: h.object, point: h.point.clone(), normal: worldNormal(h) } : null
+  }
+
+  /**
+   * Pull a crawling player back down onto the surface they are gripping.
+   *
+   * A rock is projected, not probed. Ray-probing is discontinuous across an
+   * edge — the ray down the old normal and the fallback aimed at the rock's
+   * centre find different faces, metres apart, so a crawl frame moved up to
+   * seven times the step it asked for, then ping-ponged back. Closest
+   * point on a convex body is continuous in position, and since projection
+   * onto a convex set is 1-Lipschitz the resolved move can never be LONGER
+   * than the step requested. That bound is the fix.
+   *
+   * Walls stay on the ray: they are flat, so it cannot miss in the middle, and
+   * crawling off the end returns null, which is what stops you there.
+   */
+  snapToSurface(host, pos, normal) {
+    if (host.userData.convex) return projectOnHull(host, pos)
+
+    const LIFT = 2.5
+    const origin = pos.clone().addScaledVector(normal, LIFT)
+    const h = this.sweepFor(origin, normal.clone().negate(), LIFT * 2.2, host)
+    if (!h) return null
+
+    return {
+      pos: h.point.clone().addScaledVector(h.normal, CFG.playerRadius),
+      normal: h.normal,
+    }
+  }
+
+  randomStar() {
+    return this.stars[(Math.random() * this.stars.length) | 0]
+  }
+}
+
+const CENTER = new THREE.Vector2(0, 0)
+const _nm = new THREE.Matrix3()
+const _q = new THREE.Vector3()
+const _cp = new THREE.Vector3()
+const _best = new THREE.Vector3()
+const _bestN = new THREE.Vector3()
+const _out = new THREE.Vector3()
+const _rel = new THREE.Vector3()
+
+/**
+ * Seat a body of playerRadius against a convex mesh: nearest point on the
+ * hull, then stand off along the direction back to `p`.
+ *
+ * Over a face that direction IS the face normal, so nothing changes there.
+ * Within playerRadius of an edge the nearest feature is the edge itself and
+ * the direction swings round it — the body rolls over the corner on an arc
+ * instead of snapping between two face planes. Both the point and the
+ * direction are continuous in `p`, which a ray probe never was.
+ */
+function projectOnHull(mesh, p) {
+  const q = _q.copy(p).sub(mesh.position) // rotation is baked in, so this is the whole transform
+  let bestD = Infinity
+  let outermost = -Infinity
+
+  for (const t of hullTris(mesh)) {
+    t.closestPointToPoint(q, _cp)
+    const d = _cp.distanceToSquared(q)
+    if (d < bestD) { bestD = d; _best.copy(_cp) }
+
+    // Furthest-crossed face plane, tracked separately. Behind every one of
+    // them at once is the only real meaning of "inside a convex body".
+    const s = _rel.copy(q).sub(t.a).dot(t.outward)
+    if (s > outermost) { outermost = s; _bestN.copy(t.outward) }
+  }
+
+  // Outside, the way back to the body IS the seat normal. Inside — or standing
+  // exactly on the hull — there is no direction to measure, so push out along
+  // the face it is least behind.
+  //
+  // Do not take that decision from the nearest triangle's own normal. When the
+  // nearest point lies on an edge, both its triangles tie for it, and the one
+  // that happens to win can be a face the body is BEHIND — which sent the seat
+  // 1.6 m to the wrong side of the rock on the frame the tie flipped.
+  _out.copy(q).sub(_best)
+  if (outermost <= 0 || _out.lengthSq() < 1e-12) _out.copy(_bestN)
+  else _out.normalize()
+
+  return {
+    pos: _best.clone().add(mesh.position).addScaledVector(_out, CFG.playerRadius),
+    normal: _out.clone(),
+  }
+}
+
+/**
+ * The mesh's triangles in local space, built once and cached on it. Thirty-odd
+ * of them at detail 0, so the exhaustive nearest-point search is cheaper than
+ * the raycast it replaced.
+ */
+function hullTris(mesh) {
+  if (mesh.userData.tris) return mesh.userData.tris
+
+  const pos = mesh.geometry.getAttribute('position')
+  const idx = mesh.geometry.getIndex()
+  const count = idx ? idx.count : pos.count
+  const tris = []
+
+  for (let i = 0; i < count; i += 3) {
+    const t = new THREE.Triangle()
+    for (const [k, v] of [[0, 'a'], [1, 'b'], [2, 'c']]) {
+      t[v].fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k)
+    }
+    t.outward = t.getNormal(new THREE.Vector3()) // CCW winding, so this points out
+    tris.push(t)
+  }
+
+  mesh.userData.tris = tris
+  return tris
+}
+
+/**
+ * Rock normals are already world-space — their rotation is baked into the
+ * vertices. The walls are rotated meshes, so theirs need the normal matrix.
+ */
+function worldNormal(hit) {
+  const n = hit.face.normal.clone()
+  return hit.object.userData.convex
+    ? n
+    : n.applyMatrix3(_nm.getNormalMatrix(hit.object.matrixWorld)).normalize()
+}
+
+function randomInBall(radius) {
+  return new THREE.Vector3().randomDirection().multiplyScalar(radius * Math.cbrt(Math.random()))
+}
+
+// --------------------------------------------------------------- rock shapes
+
+/**
+ * A rock is the intersection of a dozen random half-spaces. That is convex by
+ * construction, which is not cosmetic: `snapToSurface` projects the crawling
+ * body onto this hull, and one concave dimple anywhere breaks the seating.
+ * A Platonic solid is convex too, but it reads as a die — same facet size all
+ * round, same symmetry every rock. Clipped planes give big cleavage faces next
+ * to small chipped ones, which is what stone actually looks like.
+ *
+ * Returned in LOCAL space with no rotation to bake: the clip directions are
+ * already random, so there is nothing left to randomise. Scaled at the end so
+ * the furthest vertex sits at exactly `r` — spawn probes and the drone
+ * clearance test both read `userData.radius` as an outer bound.
+ */
+function rockGeometry(r, tint) {
+  let faces = boxFaces(r * 2.6) // the clip planes all sit inside this, so the
+                                // box is scaffolding and leaves no face behind
+  const n = 12 + ((Math.random() * 5) | 0)
+  for (let i = 0; i < n; i++) {
+    // Jittered Fibonacci sphere: spread enough that the solid stays bounded,
+    // uneven enough that the facets come out different sizes.
+    const y = 1 - (2 * i + 1) / n
+    const rad = Math.sqrt(Math.max(0, 1 - y * y))
+    const th = i * 2.399963 + Math.random() * 0.9
+    const dir = new THREE.Vector3(Math.cos(th) * rad, y, Math.sin(th) * rad)
+      .add(new THREE.Vector3().randomDirection().multiplyScalar(0.22)).normalize()
+    faces = clipSolid(faces, dir, r * (0.58 + Math.random() * 0.40))
+  }
+
+  // Normalise the outer extent to exactly r. A cut vertex is the SAME object
+  // in both the clipped face and the cap, so this has to scale each one once:
+  // scaling per face instead applied k twice to every shared vertex and pulled
+  // the solid concave — which silently breaks the crawl, since snapToSurface
+  // projects onto this hull and only a convex body projects continuously.
+  let far = 0
+  for (const poly of faces) for (const v of poly) far = Math.max(far, v.length())
+  const k = r / far
+  const scaled = new Set()
+  for (const poly of faces) {
+    for (const v of poly) {
+      if (scaled.has(v)) continue
+      scaled.add(v)
+      v.multiplyScalar(k)
+    }
+  }
+
+  const phase = [0, 1, 2, 3].map(() => Math.random() * 6.283)
+  const base = new THREE.Color(tint)
+  const pos = [], uv = [], col = []
+  const c = new THREE.Color()
+  const t = new THREE.Vector3(), b = new THREE.Vector3(), mid = new THREE.Vector3()
+
+  for (const poly of faces) {
+    if (poly.length < 3) continue
+
+    mid.set(0, 0, 0)
+    for (const v of poly) mid.add(v)
+    mid.multiplyScalar(1 / poly.length)
+
+    // Planar UVs in the facet's own frame. The spherical UVs a polyhedron
+    // geometry ships with smear the grain to mush across a 15 m face; this
+    // keeps texel density constant and hides its seams under the hard edges.
+    faceNormal(poly, _fn) // its own temp: basisFor is about to overwrite t
+    basisFor(_fn, t, b)
+    const uo = Math.random() * 10, vo = Math.random() * 10
+
+    const push = (v, shade) => {
+      pos.push(v.x, v.y, v.z)
+      uv.push(v.dot(t) / UV_METRES + uo, v.dot(b) / UV_METRES + vo)
+      c.copy(base).multiplyScalar(shade * (0.58 + 0.54 * blotch(v, phase)))
+      col.push(c.r, c.g, c.b)
+    }
+
+    // Fanned from the centroid rather than from a corner, so there is a vertex
+    // in the MIDDLE of every facet to darken: rims catch light, the flat sits
+    // in shade, and a 15 m face stops being one dead grey plane.
+    for (let i = 0; i < poly.length; i++) {
+      // Keep the spread small. It is interpolated across a triangle fan, so
+      // any real contrast draws the fan itself on the facet as a dark star.
+      push(mid, 0.91)
+      push(poly[i], 1.04)
+      push(poly[(i + 1) % poly.length], 1.04)
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  geo.computeVertexNormals()
+  return geo
+}
+
+// One texture tile per this many metres of face. Too small and a rock at 40 m
+// turns into grey static — the tile aliases against the pixel grid faster than
+// the mip chain can help.
+const UV_METRES = 5.4
+
+/** Smooth blotching, so the tint drifts across a rock instead of being flat. */
+function blotch(p, ph) {
+  const v = Math.sin(p.x * 0.23 + ph[0]) * 0.45
+          + Math.sin(p.y * 0.31 + ph[1]) * 0.35
+          + Math.sin(p.z * 0.19 + ph[2]) * 0.40
+          + Math.sin((p.x + p.z) * 0.11 + ph[3]) * 0.30
+  return 0.5 + v / 3
+}
+
+/** Cut a solid (list of CCW-outward polygons) by the half-space n·v <= d. */
+function clipSolid(faces, n, d) {
+  const EPS = 1e-4
+  const out = []
+  const ring = [] // everything that ended up ON the cut plane
+
+  for (const poly of faces) {
+    const kept = []
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], z = poly[(i + 1) % poly.length]
+      const da = a.dot(n) - d, dz = z.dot(n) - d
+      if (da <= EPS) kept.push(a)
+      if (Math.abs(da) <= EPS) ring.push(a)
+      if ((da > EPS && dz < -EPS) || (da < -EPS && dz > EPS)) {
+        const cut = a.clone().lerp(z, da / (da - dz))
+        kept.push(cut)
+        ring.push(cut)
+      }
+    }
+    if (kept.length >= 3) out.push(kept)
+  }
+
+  const cap = orderRing(ring, n)
+  if (cap.length >= 3) out.push(cap)
+  return out
+}
+
+/**
+ * The cut points, deduplicated and wound CCW as seen from outside. Sorting by
+ * angle about the centroid is only valid because the ring is convex — which it
+ * is, being the section of a convex solid.
+ */
+function orderRing(pts, n) {
+  const uniq = []
+  for (const p of pts) {
+    if (!uniq.some(q => q.distanceToSquared(p) < 1e-6)) uniq.push(p)
+  }
+  if (uniq.length < 3) return []
+
+  const mid = new THREE.Vector3()
+  for (const p of uniq) mid.add(p)
+  mid.multiplyScalar(1 / uniq.length)
+
+  const t = new THREE.Vector3(), b = new THREE.Vector3()
+  basisFor(n, t, b)
+  const rel = new THREE.Vector3()
+  return uniq
+    .map(p => ({ p, a: Math.atan2(rel.copy(p).sub(mid).dot(b), rel.dot(t)) }))
+    .sort((x, y) => x.a - y.a)
+    .map(x => x.p)
+}
+
+/**
+ * A right-handed pair across n, so that t x b === n — which is what makes
+ * atan2(.b, .t) wind CCW as seen from OUTSIDE the face, and the cap polygons
+ * come out facing the right way.
+ */
+function basisFor(n, t, b) {
+  t.set(0, 0, 1)
+  if (Math.abs(n.z) > 0.9) t.set(1, 0, 0)
+  t.crossVectors(n, t).normalize()
+  b.crossVectors(n, t).normalize()
+}
+
+function faceNormal(poly, out) {
+  return out.crossVectors(
+    _t1.copy(poly[1]).sub(poly[0]),
+    _t2.copy(poly[2]).sub(poly[0])
+  ).normalize()
+}
+
+const _t1 = new THREE.Vector3()
+const _t2 = new THREE.Vector3()
+const _fn = new THREE.Vector3()
+
+function boxFaces(size) {
+  const h = size / 2
+  const out = []
+  const t = new THREE.Vector3(), b = new THREE.Vector3()
+  for (const axis of [0, 1, 2]) {
+    for (const s of [1, -1]) {
+      const n = new THREE.Vector3()
+      n.setComponent(axis, s)
+      basisFor(n, t, b)
+      const c = n.clone().multiplyScalar(h)
+      out.push([
+        c.clone().addScaledVector(t, h).addScaledVector(b, -h),
+        c.clone().addScaledVector(t, h).addScaledVector(b, h),
+        c.clone().addScaledVector(t, -h).addScaledVector(b, h),
+        c.clone().addScaledVector(t, -h).addScaledVector(b, -h),
+      ])
+    }
+  }
+  return out
+}
+
+// ------------------------------------------------------------------ textures
+
+function canvas2d(n) {
+  const c = document.createElement('canvas')
+  c.width = c.height = n
+  return [c, c.getContext('2d')]
+}
+
+/** Tiling texture whose repeat is baked into the UVs instead of the sampler. */
+function wrapped(canvas) {
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  return tex
+}
+
+function repeated(canvas, times) {
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(times, times)
+  return tex
+}
+
+/** Wall plating: dark panels, riveted, with a recessed border. */
+function panelTexture() {
+  const N = 256
+  const [c, ctx] = canvas2d(N)
+  ctx.fillStyle = '#0d1420'
+  ctx.fillRect(0, 0, N, N)
+  ctx.fillStyle = '#131e2e'
+  ctx.fillRect(9, 9, N - 18, N - 18)
+
+  ctx.strokeStyle = '#1e2f45'
+  ctx.lineWidth = 2
+  ctx.strokeRect(30, 30, N - 60, N - 60)
+
+  ctx.fillStyle = '#273954'
+  for (const [x, y] of [[18, 18], [N - 18, 18], [18, N - 18], [N - 18, N - 18]]) {
+    ctx.beginPath()
+    ctx.arc(x, y, 3.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  return repeated(c, 5)
+}
+
+/** The glowing part of the plating — only the channel between panels lights. */
+function seamTexture() {
+  const N = 256
+  const [c, ctx] = canvas2d(N)
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, N, N)
+
+  // Just the channel between panels. A second inner line turned the walls
+  // into graph paper, which fought the rocks for attention.
+  ctx.strokeStyle = '#9fc4e0'
+  ctx.lineWidth = 5
+  ctx.strokeRect(0, 0, N, N)
+
+  return repeated(c, 5)
+}
+
+/**
+ * One tileable fBm height field, which everything the rock wears is derived
+ * from: the albedo mottling, the normal relief and the roughness. Deriving
+ * them from the same field is the point — pits come out dark, rough AND dented
+ * together, which is what makes it read as a material rather than three
+ * unrelated patterns stacked.
+ */
+function fbm(N, octaves) {
+  const h = new Float32Array(N * N)
+  let amp = 1, norm = 0
+
+  for (let o = 0; o < octaves; o++) {
+    const L = 4 << o
+    if (L > N) break
+    const g = new Float32Array(L * L)
+    for (let i = 0; i < L * L; i++) g[i] = Math.random()
+
+    const cell = N / L
+    for (let y = 0; y < N; y++) {
+      const fy = y / cell
+      const y0 = Math.floor(fy) % L, y1 = (y0 + 1) % L
+      const ty = ease(fy - Math.floor(fy))
+      for (let x = 0; x < N; x++) {
+        const fx = x / cell
+        const x0 = Math.floor(fx) % L, x1 = (x0 + 1) % L
+        const tx = ease(fx - Math.floor(fx))
+        const a = g[y0 * L + x0] * (1 - tx) + g[y0 * L + x1] * tx
+        const b = g[y1 * L + x0] * (1 - tx) + g[y1 * L + x1] * tx
+        h[y * N + x] += amp * (a * (1 - ty) + b * ty)
+      }
+    }
+    norm += amp
+    // 0.62, not the usual half: at half the top octaves carry so little
+    // amplitude that the Sobel below reads them as flat, and the rock comes
+    // out looking like poured concrete.
+    amp *= 0.55
+  }
+  for (let i = 0; i < h.length; i++) h[i] /= norm
+  return h
+}
+
+const ease = t => t * t * (3 - 2 * t)
+
+function rockTextures() {
+  const N = 256
+  const h = fbm(N, 6)
+  const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)]
+
+  // --- albedo: mottled stone, with a few bright flecks to catch the eye
+  const [ac, actx] = canvas2d(N)
+  const img = actx.createImageData(N, N)
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const v = h[y * N + x]
+      let g = 178 + v * 58
+      if (Math.random() < 0.0035) g = 226 + Math.random() * 29  // mica fleck
+      else if (Math.random() < 0.006) g *= 0.74                 // grit
+      // Cool, and cooler in the pits: cold rock is the whole reason the orange
+      // suit reads at all. Warm grain here turned the field to mud.
+      img.data.set([g * 0.93, g * 0.97, g * (1.02 - v * 0.05), 255], (y * N + x) * 4)
+    }
+  }
+  actx.putImageData(img, 0, 0)
+  const albedo = wrapped(ac)
+  albedo.colorSpace = THREE.SRGBColorSpace
+
+  // --- normal: Sobel on the same field. This is the one that does the work —
+  // without it a facet is a single flat lambert wash whatever you paint on it.
+  const [nc, nctx] = canvas2d(N)
+  const nimg = nctx.createImageData(N, N)
+  // Height is normalised 0-1 over the tile, so the slope has to be scaled back
+  // up by hand. Undersized here is the classic silent failure: the map applies,
+  // the lighting changes by a degree, and you conclude normal maps don't help.
+  const S = 8
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * S
+      const dy = (at(x, y + 1) - at(x, y - 1)) * S
+      const len = Math.hypot(dx, dy, 1)
+      nimg.data.set([
+        (-dx / len * 0.5 + 0.5) * 255,
+        (-dy / len * 0.5 + 0.5) * 255,
+        (1 / len * 0.5 + 0.5) * 255, 255,
+      ], (y * N + x) * 4)
+    }
+  }
+  nctx.putImageData(nimg, 0, 0)
+
+  // --- roughness lives in the green channel; high ground is polished smoother
+  const [rc, rctx] = canvas2d(N)
+  const rimg = rctx.createImageData(N, N)
+  for (let i = 0; i < N * N; i++) {
+    const g = 245 - h[i] * 90
+    rimg.data.set([g, g, g, 255], i * 4)
+  }
+  rctx.putImageData(rimg, 0, 0)
+
+  return { albedo, normal: wrapped(nc), rough: wrapped(rc) }
+}
+
+/** The soft dark pool under the feet. Alpha only — the colour is on the material. */
+function contactTexture() {
+  const N = 64
+  const [c, ctx] = canvas2d(N)
+  const g = ctx.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
+  g.addColorStop(0, '#ffffff')
+  g.addColorStop(0.20, '#e2e2e2')
+  g.addColorStop(0.50, '#6b6b6b')
+  g.addColorStop(0.80, '#161616')
+  g.addColorStop(1, '#000000')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, N, N)
+  return new THREE.CanvasTexture(c)
+}

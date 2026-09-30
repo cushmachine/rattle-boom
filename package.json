@@ -1,0 +1,10 @@
+{
+  "name": "rattle-boom",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Null-g third-person movement test. Crawl a star, point, jump the gap.",
+  "scripts": {
+    "start": "node tools/serve.mjs"
+  }
+}

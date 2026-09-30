@@ -1,0 +1,335 @@
+// Every number here is meant to be argued with. Press T in game to slide them live.
+export const CFG = {
+  // --- movement ---
+  jumpSpeed: 34,          // m/s along the aim line. Flight time = gap / this.
+  crawlSpeed: 6,          // m/s across a surface
+  playerRadius: 0.9,      // how far the body's centre floats off a surface
+
+  // --- looking ---
+  mouseSens: 0.0022,
+  rollSpeed: 2.4,         // rad/s for Q/E while flying
+  flightTurnGain: 1.0,    // multiplier on mouse rotation while flying
+
+  // --- settling ---
+  surfaceSmooth: 2.5,       // THE edge-jolt dial. A face normal changes in one
+                          // step at an edge; this is how fast the body rolls
+                          // onto the new one, and what stops the camera snapping.
+  poseSmooth: 11,         // stance blending
+  stance: 0.35,           // how low you ride while attached. 0 upright, 1 flat
+                          // on your belly. Full prone puts your own boot soles
+                          // in the middle of the screen.
+  turnRate: 4.5,          // rad/s the body turns itself while auto-crawling
+
+  // --- the flight tuck ---
+  // Degrees, at full tuck. This is the shield posture: knees up, soles toward
+  // wherever you are pointed, because leg armor is the only health pool. The
+  // rig has no fall clip to play, so these are laid on the bones by hand —
+  // see _tuck in player.js.
+  tuckHip: 128,           // thigh up in front of you. The whole read.
+  tuckKnee: 35,           // shin folded back under the thigh
+  tuckCurl: 42,           // spine rolled forward over the knees, split up the chain
+  tuckSplay: 20,          // knees opened out sideways, applied before the lift so
+                          // they clear the torso — from directly behind, a leg
+                          // tucked straight up is a leg you cannot see. Was 34,
+                          // which read as a frog: soles 1.24 m apart on a 1.7 m
+                          // figure. The splay also STEALS from the tuck, because
+                          // it turns the thigh sideways before the hip flexes, so
+                          // narrowing it bought 54% more knee-ahead (0.115 m to
+                          // 0.177) and more lift with it. Below about 14 the legs
+                          // vanish behind the back from the chase camera, which is
+                          // the whole reason there is a splay at all
+  tuckAnkle: 45,          // toes pulled up, so the SOLES face the threat and not
+                          // the shins. This is the part that is literally armor
+  tuckArms: 55,           // elbows in, weapon held inside the ball
+
+  // --- shouldering the rifle ---
+  // Degrees, at full weight. The Idle clip is a LOW-READY rifle stance: the
+  // barrel sits 85 degrees off the aim, pointing nearly at the ground. These
+  // lift the arms into a shouldered shape; what finally puts the barrel on the
+  // aim is measured off the bones, not dialled here. See _shoulder in player.js.
+  aimElbow: 88,           // firing forearm brought up level. The barrel runs down
+                          // the forearm on this rig, so this is most of the shot
+  aimFlare: 40,           // firing elbow opened out to the side — from directly
+                          // behind, it is the only part of this you can see
+  aimShoulder: 14,        // firing arm carried forward, grip up onto the chest
+  aimBrace: 85,           // support elbow folded onto the foregrip
+  aimSupport: 26,         // support arm reaching forward. Small on purpose: the
+                          // elbow belongs UNDER the rifle, and every degree here
+                          // lifts it, so too much and he is shielding his face
+  aimCross: 28,           // support arm drawn across to the centre line — the gun
+                          // is in the right hand, so the left has to come to it
+  aimReach: 70,           // and yawed across after that, which is what actually
+                          // lands the support hand under the barrel
+  aimHead: 8,             // chin down behind the sights. Small: the chest turn
+                          // below carries the head most of the way on its own,
+                          // and stacked on top of it he buries his own face
+  aimTurn: 55,            // cap on the measured turn that lands the barrel on the
+                          // aim. The aim is free and can sit behind you; no
+                          // shoulder goes that far, so past this the gun lags
+  aimRise: 16,            // 1/s while the trigger is down. Fast — this is a snap
+  aimFall: 3.2,           // 1/s settling back. Slow, and the asymmetry is the feel
+  aimHold: 0.45,          // s the rifle stays up after the last shot, so a burst
+                          // can't pump the shoulder between rounds
+
+  // --- launching ---
+  crouchTime: 0.16,       // gather before every jump. Weight, at the cost of latency.
+  approachSpeed: 1.7,     // crawl multiplier while walking itself to an edge
+  approachTimeout: 5,     // give up rather than crawl at an unreachable target
+
+  // --- camera ---
+  camDist: 6.0,
+  camHeight: 1.5,
+  camShoulder: 0,         // push the body off-centre. Your own suit blocks a
+                          // lot of sky when threats can come from any angle —
+                          // this is the cheapest lever on that. 0 = centred.
+  camLookGive: 0.14,      // radians, 8 deg. Aim up out of a surface and the boom
+                          // has to swing up out of it too; this is how much of
+                          // that swing the view direction keeps. It is the whole
+                          // body-versus-crosshair trade: raise it and the
+                          // crosshair comes back toward the middle, lower it and
+                          // the figure sits higher in frame. See src/camera.js.
+  camPosSmooth: 12,       // higher = tighter follow
+  camRotSmooth: 7,        // how fast the horizon rolls once the body has
+  fov: 72,
+  fovFlightBoost: 16,     // extra degrees at full speed, sells the speed
+
+  // --- shooting ---
+  fireInterval: 0.12,     // seconds between shots, held down
+  beamLife: 0.09,         // how long a bolt hangs in the air
+  range: 2000,
+  targetCount: 10,
+  targetRadius: 2.4,
+  targetSpeed: 12,        // m/s, scaled 0.6-1.4x per target
+  targetRespawn: 1.2,     // seconds before a popped one comes back
+  popLife: 0.35,          // the flash when one dies
+
+  // --- optional rigged model (assets/player.glb) ---
+  modelScale: 0.93,       // the staged rig measures 1.83 units; this puts it at 1.7
+  modelYaw: 0,            // this rig already faces -Z. One that faces +Z wants Math.PI —
+                          // check the toes, not the silhouette: from behind, a back
+                          // and a chest read the same at chase-cam distance
+  modelLift: -0.9,        // the rig's origin sits between its feet and the body centre
+                          // floats playerRadius off the face, so this cancels it
+  modelFade: 0.18,        // crossfade between clips, seconds
+
+  // --- world ---
+  starCount: 26,
+  fieldRadius: 95,
+  roomHalf: 132,          // the Battle Room is a cube; this is half its side
+
+  // --- your health ---
+  // Normal regenerating health, reversed onto this 2026-09-28 (BACKLOG.md):
+  // hit anywhere and you take damage; stop taking damage for a beat and it
+  // winds back up. Nothing here knows which body part was hit, on purpose.
+  hpMax: 100,
+  hpRegenDelay: 2.2,      // s after the LAST hit before it starts coming back.
+                          // Long enough that you have to break contact, short
+                          // enough that one stray bolt in a crossing isn't a
+                          // whole trip back to cover.
+  hpRegen: 22,            // hp/s once it starts. Near-dead to full in ~4.5 s.
+  hpRespawn: 2,           // s down before you come back on another rock
+
+  // --- drones shooting back ---
+  // A health bar nothing shoots at is a number that never moves, so the drones
+  // fight. Every dial here exists to keep their fire READABLE: in range, line
+  // of sight, a charge-up you can see, and a bolt slow enough to cross.
+  droneDamage: 14,        // 7 bolts puts you down
+  droneRange: 95,         // m. Past this they ignore you — in a 264 m room
+                          // every drone in it would otherwise be shooting.
+  droneTell: 0.85,        // s of charge-up before the bolt leaves. THE dial:
+                          // this is the entire reaction window.
+  droneReload: 3.4,       // s between one drone's shots, scaled 0.7-1.3x each
+                          // time so ten of them never sync into a volley
+  droneBoltSpeed: 52,     // m/s. Slow on purpose — crawling at 6 m/s clears the
+                          // line over a 60 m flight, so cover isn't the only out.
+  droneHitRadius: 1.3,    // m around your centre that a bolt counts as a hit
+
+  // --- rolling the view while you are gripping ---
+  // Q/E twist the camera's carried up about the aim axis when attached (see
+  // camera.js). rollSpeed above is the rate, shared with the flight roll.
+  rollLevel: 1.6,         // rad/s, 92 deg/s: how fast the horizon settles back
+                          // level with the surface once nobody is holding Q/E.
+                          // The same dial undoes a cant a landing left you with,
+                          // because in the camera those are one quantity. Beyond
+                          // roughly 100 deg/s involuntary camera is where people
+                          // start to complain, so it sits under that. 0 turns the
+                          // settle off, and a roll then rides through landings.
+  // --- the landing marker ---
+  // It is a decal on the facet you are about to land on, sized in METRES so it
+  // takes perspective (see main.js). These two dials are the fight between
+  // "painted on the rock" and "findable at 120 m".
+  markSize: 1.05,         // m, outer radius of the ring. About a body and a half
+                          // across, so it reads as somewhere you could stand
+  markHold: 26,           // m. Inside this it is true size and nothing else;
+                          // past it, it grows to hold its on-screen size
+  markGrow: 2.6,          // cap on that growth. THE one that matters: uncapped,
+                          // a 120 m marker comes out wider than the rock it is
+                          // on and hangs off the silhouette, which is the float
+                          // the decal was drawn to fix
+
+
+  // --- sound (src/audio.js) ---
+  // All of it synthesised at runtime; there are no audio assets. The mix is
+  // deliberately restrained: a 264 m metal room, not an arcade cabinet.
+  sfxVolume: 0.7,         // master. 0 is silence and costs nothing else
+  sfxRoom: 0.5,           // the low bed under everything, so silence never
+                          // reads as a bug. Meant to be felt, not heard
+  sfxReverb: 0.45,        // wet level on the shared procedural impulse. Past
+                          // about 0.7 the tail smears the drone tell's
+                          // DIRECTION, which is the one thing sound is here for
+  sfxVoices: 26,          // hard cap on simultaneous one-shots. The wind-up
+                          // tell and taking damage ignore it on purpose: the
+                          // drone behind you is the one you must not lose
+
+  // --- running (hold shift) ---
+  runSpeed: 1.5,          // multiplier on crawlSpeed, not a second speed: however
+                          // the pace gets retuned, a sprint stays the same
+                          // fraction faster than a crawl. Kept modest because the
+                          // legs have to carry it — see strideMax
+
+  // --- the shouldered carry ---
+  // The rifle comes up because you are MOVING, not only because you are
+  // shooting. Same pose as the firing one (see _shoulder), worn at part weight;
+  // the two are combined by taking the louder, so firing on the move has no seam.
+  carryAim: 0.5,          // how much of the firing pose a moving soldier wears
+                          // with the trigger up. Full sights down the barrel;
+                          // half of it is a high ready. 0 restores the old
+                          // behaviour, rifle down until you pull the trigger
+  carrySmooth: 6,         // 1/s, both ways. Its own rate rather than poseSmooth:
+                          // the stance weights have to keep up with a launch, and
+                          // a rifle that comes up that fast is a twitch
+
+  // --- footfall ---
+  // The ground speed each locomotion clip was AUTHORED for, MEASURED off this rig
+  // (scratchpad/clipspeed.mjs: how fast the clip drags a planted foot backwards
+  // in body space). The clip plays at groundSpeed / this, which is what keeps a
+  // planted foot planted; at a flat 1x against a 6 m/s crawl the feet skated
+  // 3.3 m every step. Re-measure if the .glb or modelScale changes.
+  walkClipSpeed: 1.6,     // m/s. Mixamo Walk
+  runClipSpeed: 3.9,      // m/s. Mixamo Run. Also decides WHICH clip plays: the
+                          // handover is the geometric mean of these two, because
+                          // twice too fast and half too slow are equally wrong
+  strideMin: 0.45,        // floor on the timescale, so a step short of the one you
+                          // asked for isn't a slideshow
+  strideMax: 2.2,         // ceiling, and THE one that matters: 6 m/s is already a
+                          // sprint and shift is half again as fast, so somewhere
+                          // the legs stop keeping up. Set where run mode still
+                          // just reaches; lower it and the skate comes back, but
+                          // past about 2.5 the legs are a windmill whatever the
+                          // speedometer says
+
+  // --- your own body in the way ---
+  // A rock in the boom cuts it to about a metre and the figure then fills a
+  // third of the screen, all of it on one side — in a room where the threat can
+  // be at any angle that is a whole quadrant you cannot see. So the body thins
+  // out as the boom shortens, which is what every third-person game does.
+  //
+  // It fades TO bodyFadeMin, never to nothing, and that floor is the point:
+  // which way your own body points is information the game means you to have —
+  // you present your legs on purpose and the soles are the armour — so a
+  // character that disappears trades one blind spot for a worse one. A ghost
+  // still reads as a pose. See fadeBody in main.js.
+  bodyFadeAt: 3.6,        // m of boom. Above this the figure is solid; below it
+                          // it thins, reaching the floor where the sweep bottoms
+                          // out at 1.1 m. Set from the geometry, not taste: the
+                          // body subtends the whole frame height from about 2.4 m
+                          // in, so by then it has to be see-through already
+  bodyFadeMin: 0.3,       // opacity at the bottom. 0.3 leaves the silhouette,
+                          // the tuck and which way the boots point all legible
+                          // while you can read the rock straight through him.
+                          // 0 is allowed and is the thing this is arguing
+                          // against; 1 turns the whole fade off
+
+  // --- the wrist thruster (WASD in flight) ---
+  // WEAK IS THE SPECIFICATION. A jump commits you to a straight line, and that
+  // commit is the only thing that makes aiming one a skill; this is a nudge
+  // against a jump you misjudged, not a way to fly.
+  //
+  // The number that governs is thrust x thrustBudget — the total delta-v — and
+  // NOT the acceleration, because past a second of flight the drift is delta-v
+  // times time. That is also the trap: the reach GROWS with the crossing, so the
+  // dial has to be set by the longest jump in the room and not by a comfortable
+  // one. 0.315 m/s against a 34 m/s launch is 0.53 deg of bend: 0.5 m across an
+  // 80 m gap, 1.0 m across 130 m, 1.3 m across 165 m — a body is 1.8 m wide and
+  // the rocks are 5-18 m in radius, so it picks a different FACET and never a
+  // different rock. Measured (scratchpad/thrust2.mjs): aimed one body width wide
+  // of a rock at 70/100/130/165 m and a full burn straight at it still missed
+  // every time, by 1.6/1.5/1.3/0.7 m. At twice this it HIT at 130 and 165. That
+  // is the line, and this sits deliberately under it. See POLISH.md, the
+  // wrist thruster entry under Done, and item 19 for why range sets the dial.
+  thrust: 0.21,           // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
+                          // the thruster off and gives the pure commit back
+  thrustBudget: 1.5,      // s of burn per jump, refilled on landing. Its job is
+                          // that the thruster cannot be held the whole way
+                          // across: without it the commit dies by attrition
+                          // rather than by strength, however weak the push is.
+                          // 1.5 s against the 2.35 s an 80 m gap takes
+}
+
+// Which of the above get sliders, and their ranges. Order matters — the dials
+// most likely to decide whether this is playable go first.
+export const TUNABLES = [
+  ['surfaceSmooth',  1,   25,  0.5],
+  ['camRotSmooth',   1,   25,  0.5],
+  ['stance',         0,   1,   0.05],
+  ['tuckHip',        0,   150, 1],
+  ['tuckKnee',       0,   150, 1],
+  ['tuckCurl',       0,   90,  1],
+  ['tuckSplay',      0,   60,  1],
+  ['tuckAnkle',      0,   90,  1],
+  ['tuckArms',       0,   120, 1],
+  ['aimElbow',       0,   140, 1],
+  ['aimFlare',       0,   90,  1],
+  ['aimShoulder',  -30,   60,  1],
+  ['aimBrace',       0,   140, 1],
+  ['aimSupport',     0,   100, 1],
+  ['aimCross',       0,   80,  1],
+  ['aimReach',       0,   110, 1],
+  ['aimHead',        0,   50,  1],
+  ['aimTurn',        0,   90,  1],
+  ['aimRise',        2,   40,  0.5],
+  ['aimFall',        0.5, 20,  0.5],
+  ['aimHold',        0,   2,   0.05],
+  ['camPosSmooth',   2,   30,  0.5],
+  ['jumpSpeed',      8,   90,  1],
+  ['crawlSpeed',     1,   20,  0.5],
+  ['crouchTime',     0,   0.6, 0.02],
+  ['targetSpeed',    0,   40,  1],
+  ['fireInterval',   0.04, 0.5, 0.01],
+  ['mouseSens',      0.0005, 0.006, 0.0001],
+  ['rollSpeed',      0.5, 6,   0.1],
+  ['camDist',        2,   16,  0.25],
+  ['camHeight',     -2,   6,   0.25],
+  ['camShoulder',   -3,   3,   0.1],
+  ['camLookGive',    0,   0.4, 0.01],
+  ['fov',            50,  100, 1],
+  ['fovFlightBoost', 0,   40,  1],
+  ['hpMax',          20,  300, 10],
+  ['hpRegenDelay',   0,   8,   0.1],
+  ['hpRegen',        0,   80,  1],
+  ['hpRespawn',      0,   6,   0.25],
+  ['droneDamage',    0,   50,  1],
+  ['droneRange',     10,  260, 5],
+  ['droneTell',      0.1, 3,   0.05],
+  ['droneReload',    0.4, 12,  0.1],
+  ['droneBoltSpeed', 10,  160, 2],
+  ['droneHitRadius', 0.5, 5,   0.1],
+  ['rollLevel',      0,   6,   0.1],
+  ['markSize',       0.4, 4,   0.05],
+  ['markHold',       6,   120, 1],
+  ['markGrow',       1,   6,   0.1],
+  ['sfxVolume',      0,   1,   0.02],
+  ['sfxRoom',        0,   1,   0.05],
+  ['sfxReverb',      0,   1,   0.05],
+  ['runSpeed',       1,   4,   0.05],
+  ['carryAim',       0,   1,   0.05],
+  ['carrySmooth',    1,   20,  0.5],
+  ['walkClipSpeed',  0.4, 6,   0.02],
+  ['runClipSpeed',   1,   10,  0.05],
+  ['strideMin',      0.1, 1,   0.05],
+  ['strideMax',      1,   4,   0.05],
+  ['bodyFadeAt',     1,   8,   0.1],
+  ['bodyFadeMin',    0,   1,   0.02],
+  ['thrust',         0,   3,   0.02],
+  ['thrustBudget',   0,   4,   0.1],
+]

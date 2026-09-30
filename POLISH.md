@@ -1,0 +1,524 @@
+# Polish queue
+
+Working list for the improve-loop. One defect at a time, worst first. Move
+finished items to **Done** with a one-line note on what the fix actually was.
+Anything found along the way gets appended to **Open**.
+
+The bar: it should look and feel epic. Not "the test passes".
+
+## Open
+
+1. **`_faceAlong` still derives its turn from the aim's own projection**, so
+   auto-crawl kept the singularity the crawl just lost. Begin an approach with
+   the crosshair near the normal and the angle it feeds back into `aimDir` is
+   noise. It cannot stall the approach, which steps along the target bearing
+   rather than the aim, but it moves the crosshair on a frame the player never
+   touched the mouse, which is the one thing README.md says must not happen.
+   Steer it off `player.heading` instead.
+
+
+
+
+
+2. **README's `surfaceSmooth` table is stale.** Those numbers were measured
+   with the old ray probe and the old camera. On a fixed seeded 45 m route the
+   default now reads 9 deg/s, not 72, and the dial barely bites until it is
+   past 6. Re-measure the column or drop the table.
+
+
+
+
+
+3. **The rig stands bladed on the ground.** The clip behind `attached` is a
+    rifle idle: hips 44 degrees off the way you face, shoulders 20. The flight
+    tuck squares them, but crawling and standing still read as a man walking
+    slightly sideways, and `_orientBody` is aiming a body whose pelvis does not
+    agree with it. Either square it the same way the tuck does, or accept it as
+    a stance — it is a feel call, not a bug.
+
+
+
+
+
+4. **Mid-flight the body is 60 px tall.** The boom runs out to 8 m and the fov
+    opens 16 degrees with speed, so at cruise the figure is a thumbnail and no
+    pose can read as more than a silhouette. The tuck was tuned against that —
+    knees wide enough to break the outline rather than anatomically tidy — but
+    if the shield posture is meant to be the thing you read, the camera should
+    probably come in while flying rather than pull out.
+
+
+
+
+
+5. **The gather before a jump has no pose.** `crouch` maps to Idle as well, so
+    `crouchTime` is 0.16 s in which the figure does nothing. It is the one beat
+    that should sell the launch. The blocks bent at the knees for it; the rig
+    could too, on the same bones the tuck uses.
+
+
+
+
+
+6. **The support hand never reaches the foregrip.** The gun is rigidly in the
+    right hand and the barrel runs down the right forearm, so the weapon sits in
+    the right shoulder pocket; the left hand gets to about 0.35 m short of it and
+    stops, because that is the arm's reach across the chest. It reads at
+    chase distance and does not close up. Fixing it properly means two-bone IK on
+    the left arm against a target taken off the gun, or a second grip point.
+
+
+
+
+
+7. **From directly behind, the raise is carried by the right elbow alone.** The
+    left arm is tucked under the barrel — correct — and the body hides it, so
+    what actually reads is the right elbow coming up to shoulder height and the
+    muzzle glow moving from hip to head. That is legible but thin. The camera
+    already sits dead behind; a small `camShoulder` would earn its keep here.
+
+
+
+
+
+8. **Firing in flight shows nothing.** `_shoulder` is faded out by the tuck
+    weight on purpose — both poses drive the same arm chain and stacking them
+    reads as a broken rig — so holding the trigger mid-jump moves no bones. Either
+    the tuck grows its own weapon-up variant, or it stays a ground-only pose.
+
+
+
+
+
+9. **Aiming down into the rock you are standing on leaves the gun behind.** The
+    measured turn is capped at `aimTurn` (55 deg), so an aim steeply into your own
+    surface — which `resolveAim` already calls "over the horizon" — leaves the
+    barrel up to 65 deg off. The shot is cast from the body so it still goes
+    where the crosshair is; only the drawn bolt starts off-axis.
+
+
+
+10. **No first-person / ADS.** Hold right mouse to drop to first person down the
+   barrel; release to return. Third person stays the default in both states —
+   that decision is settled, see BACKLOG.md.
+
+
+
+
+
+11. **Holding W with the crosshair pinned in world space still turns you
+   round**, and now that is the only thing that does. Walk far enough over a
+   convex rock and the fixed aim ends up behind you, so the heading follows it
+   back — correct, since movement follows aim, but on the smallest rocks a
+   quarter turn is only about 4 m, so it reads as a wide lazy oscillation
+   rather than a lap. Worth knowing before anyone measures a crawl with the
+   mouse untouched: net-per-window is the honest metric, not net over the run.
+
+
+
+12. **Nothing shows where a flight will END.** The crosshair now means the shot
+   in flight, correctly — but velocity is fixed at launch, so the landing point
+   is knowable the whole way across and nothing draws it. A second, quieter
+   marker swept along `player.vel` would tell you whether that tumble is going
+   to put you on the rock you wanted. Deliberately not folded into this pass:
+   one reticle, one meaning.
+
+
+
+13. **The crosshair still lies by up to 2.9 m inside about 35 m, and the CAMERA
+   is the only cure left.** The old item 19 put the offset at 1.46 m, which was
+   `camHeight` alone; measured live it is 2.06 m mean and 2.70 m worst, because
+   the clearance rotation swings the whole boom off the aim as well. The miss
+   for a target sitting dead under the crosshair at range x, with the crosshair
+   placed from range R, is h·(R − x)/(R + camDist) — which tends to h as x goes
+   to 0 whatever R is, so no choice of projection range can touch the near
+   field. Measured: 2.91 m at 10 m and 2.61 m at 30 m, both PAST the 2.4 m drone
+   radius, so a drone dead under the crosshair at knife-fight range is missed
+   outright; 2.17 m at 60 m and 0.53 m at 200 m, both inside it. The snap onto a
+   drone that is on the line (see Done) cannot rescue this, because inside 35 m
+   the lie is bigger than the target, so the ray never enters the drone to begin
+   with. Cures, in order of honesty: a boom with no perpendicular component
+   (`camHeight` → 0, or the clearance lift rotated about the aim axis rather
+   than off it), or a reticle that admits it is a LINE — the shot ray projects
+   to a segment on screen, and a short tick drawn along it tells the truth
+   instead of picking a range. Casting the shot from the camera stays forbidden:
+   see the aim-drift invariant. It is a camera call, so it wants Charles.
+
+
+
+14. **Nothing walks any more.** The locomotion clip is now picked by real
+   ground speed, and at the shipped `crawlSpeed` of 6 m/s that correctly lands on
+   the Run clip for the ordinary crawl as well as for shift — 6 m/s IS a sprint,
+   and Walk only comes back below about 2.5 m/s. So shift reads as *faster*
+   rather than as a different gait. Making it a gait change means bringing the
+   base crawl down, which is a pacing decision with a dependency: the comment on
+   `droneBoltSpeed` leans on 6 m/s being enough to clear a bolt's line over a
+   60 m flight, so cover is not the only out. Feel call, wants Charles.
+
+15. **The Run clip's stride is shorter than 6 m/s wants.** With the
+   timescale matched the toe still loses about 45% of the body's travel during
+   ground contact at the crawl, and run mode (8.7 m/s) sits pinned at
+   `strideMax` rather than the 2.24x it asks for. Cadence is the only lever a
+   timescale has — a clip cannot be made to reach further — so what is left needs
+   either a longer-striding run clip or two-bone IK planting the feet. Measured
+   residual: 0.39 m and 0.48 m of net slide per step, against 1.20 before. At a
+   genuine walking pace the same machinery gets it to 0.10 m and the toe does
+   come to a stop, which is what says the method is right and the asset is short.
+
+16. **A shoulder offset makes the boom collide MORE, not less.** `camShoulder` is
+   the obvious lever on your own suit being in the way, and it was measured
+   before the fade went in rather than tuned by eye. At 0.8 the worst frame does
+   improve — 29.3% of the screen down to 24.6% — and the MEAN gets worse, 1.1%
+   to 1.3%, because swinging the camera sideways puts it into rock on ordinary
+   crawls that used to clear: "crawl W, mouse untouched" went from a boom that
+   never dropped under 5.9 m to one that reached 1.7 m. And it does nothing at
+   all for the crosshair's own neighbourhood, 0.6% mean either way. Left at 0.
+   It may still earn its keep for the raise item above — that is a different
+   argument about reading the pose — but it is not a cure for occlusion, and
+   tuning it up expecting one will cost more than it buys.
+
+17. **The ghost stacks itself.** The body fade is blended, and the rig is two
+   FrontSide meshes that overlap each other constantly — arm over chest over
+   thigh — so with depthWrite off a dial of 0.3 comes out nearer 0.48 through
+   the torso and the figure reads brighter and more solid than the number says.
+   depthWrite cannot simply go back on: the body is drawn in the transparent
+   pass, and writing depth there would z-reject every drone halo, bolt and
+   marker BEHIND it, which is exactly what you faded it to be able to see. A
+   body-only depth prepass — draw it once with colour write off, then again with
+   an equal-depth test — gives one clean layer per pixel and would let the floor
+   go lower for the same legibility. Related and also still open: the fade
+   leaves the body's GEOMETRIC coverage untouched at 29.3% of the frame at
+   worst, so the other half of the original suggestion, swinging the boom round
+   the shoulder rather than shortening it, is the only lever left on that.
+
+18. **The thruster is invisible and undocumented.** `player.thrustLeft`
+   (0..1), `player.thrustFuel` (seconds) and `player.thrusting` (0..1 this
+   frame) are on the player for a HUD bar; nothing draws them yet, so the only
+   cue that the budget is spent is the sound stopping. The controls list in
+   README.md and the help overlay in index.html both still say WASD only
+   crawls. All three files belong to other passes.
+
+19. **The thruster's reach GROWS with the crossing, and that is what set the
+   dial.** The push integrates into a permanent delta-v, so the drift is
+   delta-v x flight time: 0.5 m over 80 m, 1.3 m over 165 m. The long jump —
+   the one where you most want to cheat — is the one it corrects best, which is
+   backwards, and it is why `thrust` had to be halved to 0.21 to keep a
+   body-width miss at 165 m a miss. Anything that made the drift saturate
+   instead (a lateral drag term, a displacement budget rather than a fuel one)
+   would buy a stronger nudge on the short crossings for the same safety on the
+   long ones. Not obviously worth the machinery; worth knowing before anyone
+   turns the slider up.
+
+
+## Done
+
+- **A very weak wrist thruster in flight.** WASD now pushes you along the
+  SCREEN's own axes while airborne (`_thrust`/`_screen` in player.js) — the
+  camera's frame, not the body's, because the body tumbles. `thrust` 0.21 m/s^2
+  for a `thrustBudget` of 1.5 s, refilled only on landing: 0.315 m/s of
+  delta-v, 0.53 degrees of bend on a 34 m/s launch. Measured: 0.52 m of lateral
+  displacement across an 80 m gap, under a third of a body width and 4% of an
+  average rock's radius; +-15 ms of arrival time if you turn the body and spend
+  the whole burn along the flight line instead. The dial was set by the test
+  that decides it, not by feel: aim one body width wide of a rock at 70, 100,
+  130 and 165 m and burn everything straight at it — it still misses all four,
+  by 1.6/1.5/1.3/0.7 m. At twice this it HIT at 130 and 165, so it was halved.
+  The budget is doing real work: without it even this feeble a push integrates
+  into a steer, and 1.5 s against the 2.35 s an 80 m gap takes is the part that
+  keeps the commit. Thrust is applied BEFORE the landing sweep reads the
+  velocity, so the sweep still rays exactly the step it is about to take:
+  0 pass-throughs over 22 thrusting jumps, and 0 at 400x the strength (168
+  m/s^2 for 6 s), worst seat error 0 m. Aim drift still 0.00 deg, body still
+  0 frames off screen over 802 thrusting frames. `src/audio.js` gained a
+  `thrust(level)` hiss — one looping source built like the room tone and ridden
+  by gain, never a voice per burn, because a sound tapped a hundred times a
+  crossing is exactly the pattern that once pinned 26 voices.
+
+- **Nothing hid the body when the boom was cut short.** Crawl in among crowded
+  rocks, or aim so the boom collides, and the sweep pulls the camera to about a
+  metre. The figure holds its place in frame — that was the previous pass's whole
+  point — and at that range holding its place means filling a third of the screen
+  down one side. MEASURED, not eyeballed: the body is rendered alone into a
+  render target twice, once over black and once over white, and the difference is
+  exactly (1 − alpha) per pixel whatever its colour or lighting is, so
+  overlapping layers count the way the eye sees them. Over seven scenarios of
+  real play the fraction of the frame the body blocks went from 1.1% mean /
+  29.3% worst to 0.8% / 14.1%. It fades with the boom below `bodyFadeAt` (3.6 m)
+  and stops at `bodyFadeMin` (0.3), NOT at 0, and that floor is the whole
+  design: this game asks you to present your legs and the soles are the armour,
+  so which way your own body points is information you are meant to have, and a
+  character that disappears trades one blind spot for a worse one. Nothing moved:
+  geometric coverage is 29.3% worst before AND after, and frame.mjs still reads
+  0 of 1305 frames off screen. Two things were tried and rejected with a picture
+  rather than an opinion. Hashed alpha (`material.alphaHash`) is the textbook
+  answer and keeps every surviving pixel's real shading, but at 0.3 it dissolves
+  the figure into speckle with no silhouette and no pose — it fails the one thing
+  the fade is not allowed to cost. And `camShoulder`, which is now an Open item
+  because the measurement went the wrong way.
+
+- **Aiming into your own rock was a dead trigger with no cue.** The bolt dies on
+  the stone you are gripping — correct, and previously unannounced: the HUD line
+  in that state is about the JUMP, and the only hint at the gun was the crosshair
+  sitting down at your own feet. The reticle has a `blocked` state now, in the
+  marker's existing language: the arms go grey, which is already what the marker
+  means by "nothing there", and break in the middle, so the line visibly does not
+  get through. No colour, no glow, no motion — this is a state you crawl through
+  every time you look down, not an alarm. It is driven off `Combat.trace()`'s own
+  answer, the surface the bolt actually stops on, and NOT off the aim angle, and
+  the difference is measurable rather than theoretical: over ten dips on one
+  rock, an aim 7 to 9 degrees under the horizon is "over the horizon" for the
+  jump while the shot still clears the stone and flies 131 m, and the crosshair
+  correctly stays whole through that band and breaks only at 10 degrees, where
+  the bolt really does die 5 m out. The class tracked the real stop in 10 of 10.
+  One gotcha worth the line: the halo is a `drop-shadow`, not a `box-shadow` —
+  drop-shadow follows the alpha of what is drawn so the break stays a break,
+  where box-shadow blurs the whole 22 px border box and fills it back in with a
+  smudge. Without some halo the thin grey cross is invisible, because the thing
+  it is most often drawn over is your own lit suit.
+
+- **Legs were too splayed in the jump tuck.** `tuckSplay` 34 → 20. The splay was
+  also STEALING from the tuck: it turns the thigh sideways before the hip flexes,
+  so the lift afterwards goes partly round the leg's own length. Narrowing it
+  moved the knees 54% further forward (0.115 m to 0.177) and higher with it, and
+  brought the soles from 1.24 m apart on a 1.7 m figure to 0.95 — a frog to a
+  brace. It cannot go much under 14: the whole reason there is a splay is that a
+  leg tucked straight up is hidden by your own back from the chase camera.
+
+- **The rifle was only shouldered while you were firing.** There is now a
+  `pose.carry` weight — `carryAim` 0.5 of the same shouldered pose whenever you
+  are moving, eased both ways at `carrySmooth`. The two are combined by taking
+  the LOUDER, never the sum: they are one pose at two weights, and adding them
+  folds the elbow twice and pushes the measured barrel correction past its
+  `aimTurn` cap. Measured: standing still the barrel sits 84 deg off the aim with
+  the muzzle 0.30 m BELOW the body centre; moving, 46 deg and 0.64 m above it;
+  moving and firing, 0.0 deg. Still faded out by the tuck weight, so flight is
+  untouched. At carry weight the gun sits across the chest at port arms rather
+  than on the aim, which is the correct thing for a man who is not shooting.
+
+- **No run mode.** Hold either shift: `runSpeed` 1.5x the crawl, applied as a
+  multiplier so retuning the pace keeps a sprint the same fraction faster. The
+  rig's unused Run clip now backs a `running` state, and which locomotion clip
+  plays is decided by ground speed — the handover is the GEOMETRIC mean of the
+  two clips' own speeds, because twice too fast and half too slow are equally
+  wrong — with shift forcing the run clip outright. Two traps on the way: the
+  clip choice must be keyed off the ACTION, because `clipAction` hands back the
+  same object for two states sharing a clip, and resetting it on a state change
+  restarts the clip from frame 0, which was popping the Idle every time you
+  gathered for a jump.
+
+- **Foot slide.** The mixer timescale is now ground speed divided by the speed
+  the clip was AUTHORED for, and the ground speed is measured from metres
+  actually covered in `_step`, not from `CFG.crawlSpeed` — the hull projection is
+  1-Lipschitz, so a step into a ridge comes back short, and a timescale off the
+  dial would skate exactly there. The clip speeds are measured, not guessed
+  (`scratchpad/clipspeed.mjs`): how fast the clip drags a planted foot backwards
+  in body space, `walkClipSpeed` 1.60 and `runClipSpeed` 3.9. Sample the TOE
+  base, not the ankle — a run lands on the ball of the foot and the ankle travels
+  right through contact, so an ankle sample reports "never planted" however well
+  the clip is timed, and that one mistake cost three passes of wrong numbers.
+  Net slide during ground contact: 1.20 m/step → 0.39 at the crawl, 0.48
+  running, and 0.10 at a true walking pace where the toe genuinely stops
+  (0.01 m/s). `strideMin`/`strideMax` clamp it, because past about 2.5x the legs
+  are a windmill whatever the speedometer says.
+
+- **A shot "over the horizon" went through the rock you were standing on.**
+  `Combat.fire` swept with `player.host` as the ignore, so your own rock could
+  not stop your own bolt: stand on one, aim down through your feet and whatever
+  is on the far side dies — 12 of 12 tries, with the drone 35 to 57 m away. That
+  ignore is right on the JUMP path, where a launch grazing your own surface has
+  to be allowed to clear it (`_launch` has a 0.15 s window for the same reason),
+  and simply wrong for a bullet, so the shot sweeps with NOTHING ignored now.
+  What makes that safe at point-blank — the thing you would expect to break — is
+  geometry, not a fudge factor: the body is seated exactly `playerRadius` off the
+  nearest point of a CONVEX hull, and a convex body lies entirely behind the
+  supporting plane at that point, so an aim with a non-negative component along
+  the seat normal cannot touch your own rock at ANY range, and one that dips into
+  it by sin(a) cannot be stopped nearer than `playerRadius`/sin(a). Measured over
+  40 spawns: 0 of 1600 outward aims stopped on the host; dips of 0.001 to 0.05
+  never stopped on it inside 2 km; a dip of 0.1 stopped no nearer than 9.00 m;
+  straight down the normal, 0.90 m — which is the shot at your own feet you
+  actually asked for. So no skin, no epsilon, no new dial. After: 0 of 12
+  through-the-rock shots connect and the bolt dies on your own stone, 12 of 12
+  grazing shots still connect. The jump sweep is untouched and still ignores the
+  host, and the 60 m ghost point still exists for `player.target`.
+
+- **The crosshair was exact at one range only, and it was the far one.** It was
+  placed from the JUMP point — the surface the sweep lands on, usually a wall
+  100 to 200 m back — while the thing you are shooting at is 20 to 90 m away, so
+  a drone sitting dead under it was 2.17 m off the shot line at 60 m. Both halves
+  are one call now: `Combat.trace()` answers "where does this shot stop", drones
+  included, `fire()` pulls the trigger with it, and `resolveAim` hands the same
+  point to the crosshair as `aim.shot` — so the marker cannot disagree with the
+  gun. The jump keeps its own separate point, because `requestJump` copies that
+  into `player.target` and a drone must never get into it. Putting drones in the
+  trace is what makes it right where it matters: the instant the ray is inside a
+  drone's radius — the instant the shot would kill it — the stop IS the drone,
+  and the crosshair is dead on it at whatever range that is. Measured 0.14 m
+  worst over 10 cases, against 2.17 m before. A fixed reference range was
+  considered and rejected with the arithmetic: the miss at range x for a
+  crosshair placed at R is h·(R − x)/(R + camDist), so R = 60 m would leave a
+  drone on the far wall 3.8 m off the line, past the 2.4 m radius — a guaranteed
+  miss on every long shot, where placing it at the true stop bounds the error by
+  h at every range. Over the horizon the crosshair now sits where the bolt dies
+  on your own rock instead of on the 60 m ghost point, which closes the old
+  0.6–47 px gap between the marker and the bolt. Reticle vs projected stop: 0 px
+  crawling 45 m over 50 edges, 0.02 px over 772 frames of flight, and 56 of 60
+  drones parked under the crosshair mid-jump died (the 4 were rocks in the way).
+  What is left is the camera's own offset, now item 19 in Open with numbers.
+
+- **Every bolt that HIT was drawn the wrong length.** `fire()` handed `_beam` the
+  same scratch vector `_beam` does its own maths in, so by the time it measured
+  the beam the endpoint had been overwritten with a unit direction and the drawn
+  bolt came out as long as the muzzle's distance from the world origin. Only on
+  a hit; a miss passed `wall.point` and was fine, which is why it survived. Found
+  while photographing a blocked shot. Now 46.4 m to a drone 49 m out, 7.3 m to
+  your own rock at 7.3 m.
+
+- **In-flight shots didn't connect: the crosshair was frozen.** `main.js`
+  resolved the aim only while attached, so from launch to landing `updateMarker`
+  had no mark, returned early, and left the crosshair's inline `left`/`top`
+  exactly where the last frame on the ground had put them — a stale screen
+  position the tumbling body then flew out from under. Measured 273 px out, and
+  *every* frame of every flight more than 20 px out. Firing at a drone sitting
+  under that crosshair: 0 of 20, with the ray missing the drone's centre by 7 to
+  96 metres. The fix is that the crosshair and the ring answer different
+  questions and are now placed from different things: the crosshair from
+  `resolveAim()`, which runs in all four states, because `Combat.fire` casts from
+  `player.pos` along `player.aimDir` and that ray exists whenever the trigger
+  does; the ring from the jump, which exists only attached or committed. So
+  there is no ring in flight — the aim cannot steer a velocity that was set at
+  launch, and a ring on the aim point would be promising a landing. The same
+  split fixes the commit: the green ring stays on the rock you are going to
+  while the crosshair follows the gun. After: 0.0 px in flight over 60 jumps,
+  and 20 of 20 drones under the crosshair died, the ray never more than 1.64 m
+  off centre against a 2.4 m target. `locked` deliberately stayed with the jump
+  rather than the shot — every shot lands on something in a closed room, so off
+  the shot it would simply burn the whole way across a flight.
+
+- **Landing marker floated off the surface.** Now a depth-tested,
+  polygon-offset decal sized in world metres, so it foreshortens onto the facet
+  it lands on. Constant screen size is kept only past 26 m, capped at 2.6x and
+  at 0.62 of the host rock's radius — uncapped growth puts a far ring outside
+  the rock's silhouette, which reads as floating all over again. "Over the
+  horizon" is the one state that still billboards, because there is genuinely
+  no surface under it.
+- **A drone charging behind you was invisible.** An incoming-fire arc now fills
+  on the outer compass ring over the 0.85 s tell and pops on release. White for
+  incoming, pink for damage taken. Live: 271 of 271 charging frames lit an arc,
+  105 of them from behind you.
+
+- **The gun didn't raise when you fire.** `_shoulder` in `player.js` now lays a
+  shouldered pose on both arm chains, the neck/head and the right clavicle after
+  `mixer.update()`, weighted by `pose.aim` — up at `aimRise` 16/s, held
+  `aimHold` 0.45 s past the last shot, back down at `aimFall` 3.2/s, so it snaps
+  up and sags back. The half that matters is MEASURED, not dialled: the Idle clip
+  holds the barrel 85 degrees off the aim, nearly at the ground, over a rig that
+  stands bladed, and the aim is a free world vector — no fixed angles can land it.
+  So the static deltas only make the shape, then the barrel's real direction is
+  walked off the bone chain and the residual is rotated out 62/38 between chest
+  and firing shoulder, which composes with the blade instead of squaring it away
+  first. Barrel-vs-aim goes 85 deg to 0.0 at full weight, monotonically. Order is
+  load-bearing the same way the tuck's is, for a subtler reason: the gun is
+  pointed down the finger bones, so the barrel IS the forearm — close the elbow
+  first and the shoulder's flare is then a rotation about the axis the barrel
+  already lies on, which opens the elbow out to the side for free. Flare first and
+  it swings the muzzle out with it. The bolt followed for nothing: `muzzle()` is a
+  real world point, and the beam base measures 0.0000 m from it with the gun up,
+  0.45 m above the body centre instead of 0.31 below. Sliders: `aimElbow`,
+  `aimFlare`, `aimShoulder`, `aimBrace`, `aimSupport`, `aimCross`, `aimReach`,
+  `aimHead`, `aimTurn`, `aimRise`, `aimFall`, `aimHold`.
+
+- **The flight pose was gone.** The rig has no fall clip, so `flying` fell
+  through to Idle and the figure sailed through space standing up. It is now
+  posed on the bones at runtime — no new asset, nobody's Adobe login. `_tuck`
+  in `player.js` lays deltas on 16 of the rig's 49 bones (hips, spine x3, neck,
+  head, both legs to the ankles, both arms), scaled by the same `tuck` weight
+  the blocks used, so it still eases in over `poseSmooth` at launch and out on
+  landing. THE gotcha, and it costs an hour if you miss it: `mixer.update()`
+  rewrites every animated bone, so the pose has to go on AFTER it — before, it
+  vanishes silently on the same frame. Three things were not obvious. Joints
+  turn about the BODY's axes, not their own, because a Mixamo bone's local axes
+  are whatever the FBX conversion left. The knees have to be splayed BEFORE
+  they are lifted: lift first and the thigh already points down the travel
+  line, so opening it afterwards only spins the leg about its own length — and
+  without the splay, from a camera sitting directly behind you, your own back
+  hides both legs and the pose may as well not be there. And the clip
+  underneath is a bladed rifle idle, hips 44 degrees off the way you face, so
+  the tuck came out wrung round to one side until the pose squared the pelvis
+  and chest first — measured live off the hip and shoulder joints, so a rig
+  that already stands square gets nothing done to it. Sliders: `tuckHip`,
+  `tuckKnee`, `tuckCurl`, `tuckSplay`, `tuckAnkle`, `tuckArms`, all degrees.
+
+- **The camera did not end up behind you.** It framed the AIM, not the body:
+  it looked at a point 140 m down the aim FROM the player, so the figure was
+  only incidentally in shot, and anything that moved the camera off the boom
+  took it out of frame — chiefly the clearance lift, which translated the
+  camera up the surface normal from about 14 degrees of pitch on. The body owns
+  the frame now: every camera offset is a fraction of the boom, so the figure
+  holds its place when a rock cuts the boom to a metre, and the clearance lift
+  is a rotation that carries the view axis with it, capped, eased and split with
+  the crosshair by the new `camLookGive` slider. Body off screen across
+  crawling, looking about, jumping and landing: 443 of 1295 frames down to 0.
+  `_launch` now turns the body to face the jump as well — in flight the aim
+  rides the body, so pushing off along the old crawl heading threw the view
+  sideways at the top of every jump and landed you with the aim 73 degrees off
+  the new face, which is exactly how the camera ended up in front of the
+  figure; landings all rest at REST_PITCH now. Two more fell out of it: the
+  reticle was placed from LAST frame's camera matrix (4 px out at rest, 45 with
+  the horizon rolling, now 0), and taking the nearer of the two clearance
+  rotations reversed sign where the carried roll passes square to the body —
+  379 deg/s of involuntary camera until it was made to go the same way round
+  every time. Beware reading `aim.mjs`'s "crosshair drifted" as a regression:
+  that line measures the view AXIS, which is now deliberately up to 32 degrees
+  off the aim. The aim still drifts 0, and the reticle sits on the shot.
+
+- **The crawl heading reversed where you looked up the normal.** There is now a
+  carried `player.heading`: rotated each frame by whatever rotation the surface
+  just made — the camera's roll trick — and steered toward the aim's tangential
+  projection only as far as that projection is worth trusting, which is not at
+  all within 6 degrees of the normal, rate-capped out to 25, and exactly past
+  that, so the case that always worked stays lag-free. Hands off the mouse over
+  the biggest rock, 120 frames of W: net travel per 20 frames went from 1.60 m
+  of a 5.91 m path to 4.60 m of 5.99 m at 2 degrees off the normal, and dead up
+  the normal from frozen solid — the old guard returned before moving at all —
+  to 4.74 m of 5.99 m. Heading reversals over the same run: 93 frames in 120
+  down to 2. `_orientBody` read the same projection and span the figure on the
+  spot for the same reason; it faces the heading now.
+- **Crossing an edge jumped the body.** `snapToSurface` ray-probed for the
+  surface, and a ray answers a different question either side of an edge. It
+  now projects onto the rock's convex hull and stands off by `playerRadius`,
+  which is continuous and cannot move you further than the step you asked for.
+  Worst single crawl frame over the sharpest rock: 7.2x the intended step
+  (2.17 m where 0.30 was asked) down to 1.00x, and 0 frames over 1.2x in 1800.
+  The trap is the inside test: the nearest point on an edge ties two
+  triangles, and deciding "am I inside" from the winning triangle's own normal
+  puts a 1.6 m step straight back in. Test it against every face plane.
+- **Character model was a pile of blocks.** Rigged Mixamo "vanguard" now loads
+  from `assets/player.glb`. `modelScale: 0.93`, `modelYaw: 0`, `modelLift: -0.9`.
+  Clips: attached→Idle, crawling→Walk, flying→Idle. The default `modelYaw` of
+  `Math.PI` was wrong — the rig faces -Z. Verify facing numerically against
+  `player.fwd`, never by eye: at chase-cam distance a back and a chest look
+  identical.
+- **Character floated above the surface** — foot gap now measures 0.000 at both
+  stance extremes. Folded into the model fix. *(Confirm by eye next playtest.)*
+- **The gun was invisible.** Not paint — scale. It was being divided by
+  `modelScale` alone, but the Mixamo hand bone carries a world scale of 0.01,
+  so the gun shrank to 4 mm and `muzzle()` returned a meaningless point. Now
+  undoes the bone's full world scale and points the barrel down the finger
+  bones rather than across the palm. Gun is 0.56 m; hits land.
+
+## Rules for the loop
+
+- Fix ONE item per pass. Verify it with a screenshot you actually look at, not
+  just a number.
+- Keep `smoke.mjs` and `combat.mjs` green. If a fix breaks them, the fix is wrong.
+- Never regress the two load-bearing invariants in README.md: aim must not
+  drift when crossing edges, and the camera's roll must stay *carried* rather
+  than recomputed.
+- Append anything new you notice to **Open** rather than fixing it inline.
+- `combat.mjs`'s "fire at a target → missed" line used to be a false alarm: the
+  test took the first live drone and fired blind, so a rock in the way read as a
+  broken gun. It picks a drone `combat.trace()` says the shot actually reaches
+  now — and respawns you up to 20 times looking for one — so that line failing
+  is real. It had to change: a shot is stopped by the rock you are STANDING on
+  as well now, which made the old coin flip much worse.
