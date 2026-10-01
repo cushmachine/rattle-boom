@@ -180,8 +180,15 @@ The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
 
 ## Sound
 
-All of it synthesised at runtime in `src/audio.js` — oscillators, noise buffers,
-filters. No audio files, nothing to license, nothing to download.
+The heavy hitters — both guns, impacts, drone kills, frags, taking a hit, the
+warp-in — play **recorded samples** from `assets/sfx/`: Kenney's Sci-Fi and
+Impact packs, CC0, so public domain and safe to deploy. Each sound is a pool of
+variants picked at random with a few percent of pitch jitter. Everything else,
+and anything whose file fails to load, is synthesised at runtime in
+`src/audio.js` — oscillators, noise buffers, filters. `sfxSamples` in the tuner
+A/Bs the two. To try other sounds, drop files in `assets/sfx/` and edit `BANK`
+at the top of `audio.js`; for something less sci-fi and more weighty, the
+free Sonniss GDC bundles are the next place to look.
 
 The one that earns its place is the drone charge: it plays through a
 `PannerNode` at the drone's own position with the camera as listener, so it

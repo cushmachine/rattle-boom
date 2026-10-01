@@ -687,7 +687,7 @@ Player.prototype._poseModel = function (dt) {
   // pose at two weights, and adding them would fold the elbow twice and put the
   // measured barrel correction past its own cap. So walking shoulders the rifle
   // and firing takes it the rest of the way, with no seam where they meet.
-  this._shoulder(Math.max(this.pose.carry, this.pose.aim) * (1 - this.pose.tuck))
+  this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim) * (1 - this.pose.tuck))
 }
 
 // Joints are turned about the BODY's own axes — +X right, -Z the way you are

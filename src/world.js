@@ -33,6 +33,11 @@ export class World {
     this._room()
     this._stars()
     this._bodyRig()
+    // Raycasts read matrixWorld, and three only fills that in when it renders.
+    // Without this the FIRST spawn sweeps rocks that are all still sitting at
+    // the origin as far as the raycaster knows, lands 3 m off the real hull,
+    // and you float there until the first crawl step re-seats you.
+    scene.updateMatrixWorld(true)
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
     // so let it throw instead of quietly shifting the next arena.

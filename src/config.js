@@ -177,6 +177,8 @@ export const CFG = {
   // All of it synthesised at runtime; there are no audio assets. The mix is
   // deliberately restrained: a 264 m metal room, not an arcade cabinet.
   sfxVolume: 0.7,         // master. 0 is silence and costs nothing else
+  sfxSamples: 1,          // 1 plays the recorded samples (assets/sfx), 0 the
+                          // pure synth. A slider so the two can be A/B'd live
   sfxRoom: 0.5,           // the low bed under everything, so silence never
                           // reads as a bug. Meant to be felt, not heard
   sfxReverb: 0.45,        // wet level on the shared procedural impulse. Past
@@ -196,6 +198,11 @@ export const CFG = {
   // The rifle comes up because you are MOVING, not only because you are
   // shooting. Same pose as the firing one (see _shoulder), worn at part weight;
   // the two are combined by taking the louder, so firing on the move has no seam.
+  readyAim: 1,            // the pose at REST, trigger up and standing still.
+                          // 1 is shouldered, sights down the barrel, always —
+                          // a soldier holding a rifle at his hip while he
+                          // drops sniper rounds into drones at 200 m read as
+                          // a puppet. 0 brings back low ready. (2026-10-01)
   carryAim: 0.5,          // how much of the firing pose a moving soldier wears
                           // with the trigger up. Full sights down the barrel;
                           // half of it is a high ready. 0 restores the old
@@ -262,7 +269,12 @@ export const CFG = {
   // every time, by 1.6/1.5/1.3/0.7 m. At twice this it HIT at 130 and 165. That
   // is the line, and this sits deliberately under it. See POLISH.md, the
   // wrist thruster entry under Done, and item 19 for why range sets the dial.
-  thrust: 0.21,           // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
+  //
+  // Raised 2026-10-01 to 0.8, ~4x, on purpose and over that line: in the hand
+  // 0.21 read as nothing at all. Delta-v is now 1.2 m/s, about 2 m of steer
+  // across 80 m and 5 m across 165 m — enough to rescue a near miss, which is
+  // the trade being made knowingly this time. Still nowhere near flying.
+  thrust: 0.8,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
   thrustBudget: 1.5,      // s of burn per jump, refilled on landing. Its job is
                           // that the thruster cannot be held the whole way
@@ -412,9 +424,11 @@ export const TUNABLES = [
   ['markHold',       6,   120, 1],
   ['markGrow',       1,   6,   0.1],
   ['sfxVolume',      0,   1,   0.02],
+  ['sfxSamples',     0,   1,   1],
   ['sfxRoom',        0,   1,   0.05],
   ['sfxReverb',      0,   1,   0.05],
   ['runSpeed',       1,   4,   0.05],
+  ['readyAim',       0,   1,   0.05],
   ['carryAim',       0,   1,   0.05],
   ['carrySmooth',    1,   20,  0.5],
   ['walkClipSpeed',  0.4, 6,   0.02],

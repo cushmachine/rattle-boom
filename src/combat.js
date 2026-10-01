@@ -827,8 +827,13 @@ export class Combat {
     // moving 6 m per frame is a flickering pixel, while a streak dragged behind
     // it is what the eye reads as one object travelling.
     this.glowCool = glowTexture('170,232,255', '60,170,255')
-    const head = new THREE.SphereGeometry(0.26, 8, 6)
-    const tail = new THREE.CylinderGeometry(0.16, 0.012, 1, 6, 1, true)
+    // A slug, not a ball (2026-10-01): a 0.26 m sphere in a 2.6 m glow read as
+    // a plasma orb. A short bright cylinder laid along the flight line, blunt
+    // nose forward, reads as a round — and +Y is the nose, so the whole mesh is
+    // turned onto the direction and the trail hangs off it in local space.
+    const head = new THREE.CylinderGeometry(0.035, 0.075, 0.95, 6, 1)
+    head.translate(0, -0.475, 0) // pivot at the nose
+    const tail = new THREE.CylinderGeometry(0.075, 0.006, 1, 6, 1, true)
     tail.translate(0, -0.5, 0)  // pivot at the HEAD, body hanging back along -Y
     this.rounds = []
     // 96, not 28: eight shooters at ten rounds a second, each round up to half
@@ -848,10 +853,12 @@ export class Combat {
         map: this.glowCool, color: 0xbff0ff, transparent: true, opacity: 0.85,
         blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       }))
-      // 2.6 m of halo on a 0.26 m head. Sized off the RANGE it has to survive,
-      // not off the round: at 150 m this is 8 px and the head alone is under one,
-      // and a round you cannot see leave is a round you cannot learn to lead.
-      halo.scale.setScalar(2.6)
+      // Sized off the RANGE it has to survive, not off the round: at 150 m the
+      // slug alone is under a pixel, and a round you cannot see leave is a round
+      // you cannot learn to lead. Halved from the old orb's 2.6 m — big enough to
+      // track, small enough that it no longer IS the round up close.
+      halo.scale.setScalar(1.3)
+      halo.material.opacity = 0.6
       m.add(halo)
       m.visible = false
       this.scene.add(m)
@@ -869,17 +876,18 @@ export class Combat {
     r.pos.copy(origin)
     // Drawn at the true ray and not offset to the hand, unlike the old beam.
     // A beam was a static line and you could see where it started, so starting
-    // it at the navel read as a bug; a round is 6 m downrange on its first drawn
-    // frame and the only thing that ever shows the origin is the tail of its
-    // trail, one frame, at contact range.
+    // it at the navel read as a bug. The claim used to be that a round is 6 m
+    // downrange on its first drawn frame — it is not: fire() runs AFTER
+    // update(), so a fresh round rendered once AT the navel, a white flash on
+    // the body every shot. Hidden until its first flight step instead.
     r.flown = 0
     r.w = w
     r.owner = owner
     r.cosmetic = cosmetic
     r.live = true
     r.mesh.position.copy(r.pos)
-    r.mesh.visible = true
-    r.trail.quaternion.setFromUnitVectors(_up, r.dir)
+    r.mesh.visible = false
+    r.mesh.quaternion.setFromUnitVectors(_up, r.dir)
     r.trail.scale.set(1, 0.01, 1)
   }
 
@@ -927,6 +935,7 @@ export class Combat {
       r.pos.addScaledVector(r.dir, step)
       r.flown += step
       r.mesh.position.copy(r.pos)
+      r.mesh.visible = true
       // The trail cannot be longer than the round has flown, or a point-blank
       // shot draws a streak out of the back of your own head.
       r.trail.scale.y = Math.min(CFG.arTrail, r.flown)

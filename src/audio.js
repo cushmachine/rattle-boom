@@ -20,6 +20,32 @@ import { CFG } from './config.js'
 
 const AC = globalThis.AudioContext || globalThis.webkitAudioContext || null
 
+// --- recorded samples -------------------------------------------------------
+// Added 2026-10-01: the synthesis below reads as arcade, so the sounds that
+// carry the most weight can come from RECORDINGS instead. Kenney's Sci-Fi and
+// Impact packs, CC0 (assets/sfx/LICENSE-kenney.txt) — public domain, so nothing
+// to attribute and nothing to clear before a public deploy.
+//
+// Each key is a pool of variants; a shot picks one at random and jitters the
+// rate a few percent, which is what stops a held trigger sounding like a loop.
+// Every file is peak-normalised on load and then scaled by `gain`, so a louder
+// recording does not quietly win the mix. Anything that fails to load or
+// decode (Safari and Ogg have a history) simply leaves its synth in charge —
+// samples are an upgrade, never a dependency. CFG.sfxSamples 0 A/Bs it.
+//
+// To swap in better sounds: drop files in assets/sfx and change the names here.
+const SFX_DIR = new URL('../assets/sfx/', import.meta.url).href
+const range = (stem, n) => Array.from({ length: n }, (_, i) => `${stem}_00${i}.ogg`)
+const BANK = {
+  ar:      { files: range('laserSmall', 5), gain: 0.42, jitter: 0.06 },
+  sniper:  { files: range('laserLarge', 5), gain: 0.7, jitter: 0.03 },
+  boom:    { files: range('lowFrequency_explosion', 2), gain: 0.75, jitter: 0.04 },
+  crunch:  { files: range('explosionCrunch', 5), gain: 0.6, jitter: 0.05 },
+  metal:   { files: range('impactMetal', 5), gain: 0.4, jitter: 0.08 },
+  armor:   { files: range('impactPlate_heavy', 5), gain: 0.6, jitter: 0.05 },
+  warp:    { files: range('forceField', 3), gain: 0.4, jitter: 0.03 },
+}
+
 export class Sfx {
   constructor() {
     this.ok = false
@@ -41,7 +67,49 @@ export class Sfx {
       this.ctx = null
       this.ok = false
     }
-    if (this.ok) this._arm()
+    if (this.ok) { this._arm(); this._loadSamples() }
+  }
+
+  /** Fetch and decode every pool. Fire-and-forget: the synth covers the gap. */
+  _loadSamples() {
+    this.bank = {}
+    for (const [key, spec] of Object.entries(BANK)) {
+      const pool = this.bank[key] = { spec, bufs: [] }
+      for (const f of spec.files) {
+        fetch(SFX_DIR + f)
+          .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() })
+          .then(a => this.ctx.decodeAudioData(a))
+          .then(buf => {
+            let peak = 0
+            for (let c = 0; c < buf.numberOfChannels; c++) {
+              const d = buf.getChannelData(c)
+              for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+            }
+            pool.bufs.push({ buf, norm: peak > 1e-4 ? 1 / peak : 1 })
+          })
+          .catch(() => {}) // no file, no codec: the synth stays
+      }
+    }
+  }
+
+  /**
+   * One random variant of `key` into `dest` at t0, or null if the pool is empty
+   * (not loaded yet, failed, or samples are switched off).
+   */
+  _sample(v, key, dest, t0, k = 1, delay = 0) {
+    const pool = this.bank?.[key]
+    if (!pool || !pool.bufs.length || !(CFG.sfxSamples > 0)) return null
+    const { buf, norm } = pool.bufs[(Math.random() * pool.bufs.length) | 0]
+    const src = this.ctx.createBufferSource()
+    src.buffer = buf
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pool.spec.jitter
+    const g = this.ctx.createGain()
+    g.gain.value = norm * pool.spec.gain * k
+    src.connect(g)
+    g.connect(dest)
+    v.nodes.push(src, g)
+    src.start(t0 + delay)
+    return src
   }
 
   // ------------------------------------------------------------------- graph
@@ -494,7 +562,19 @@ export class Sfx {
     if (t0 - this._lastLaser < 0.025) return
     this._lastLaser = t0
     const v = this._voice('laser')
-    return this._ends(v, this._arShot(v, this._out(v, 0.28), t0, 1))
+    const out = this._out(v, 0.28)
+    return this._ends(v, this._arSample(v, out, t0, 1) ?? this._arShot(v, out, t0, 1))
+  }
+
+  /**
+   * Recorded AR round with the synth's sub punch kept under it — the recording
+   * brings the texture, the 62 Hz drop brings the weight a small laser lacks.
+   */
+  _arSample(v, dest, t0, k) {
+    const src = this._sample(v, 'ar', dest, t0, k)
+    if (!src) return null
+    this._tone(v, dest, t0, { f0: 180, f1: 55, glide: 0.05, gain: 0.26 * k, attack: 0.0015, dur: 0.07 })
+    return src
   }
 
   /** The AR's round, into any destination — your ears, or a panner (shotAt). */
@@ -521,7 +601,18 @@ export class Sfx {
     if (!this._live() || this._busy()) return
     const t0 = this.ctx.currentTime
     const v = this._voice('rifle')
-    return this._ends(v, this._sniperShot(v, this._out(v, 0.6), t0, 1))
+    const out = this._out(v, 0.6)
+    return this._ends(v, this._sniperSample(v, out, t0, 1) ?? this._sniperShot(v, out, t0, 1))
+  }
+
+  /** Recorded: the big laser, a low explosion under it, the synth's crack on top. */
+  _sniperSample(v, dest, t0, k) {
+    const src = this._sample(v, 'sniper', dest, t0, k)
+    if (!src) return null
+    const boom = this._sample(v, 'boom', dest, t0, k)
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.3 * k, attack: 0.0005, dur: 0.03, rate: 1.3 })
+    // The longer of the two owns the voice's funeral.
+    return boom && boom.buffer.duration > src.buffer.duration ? boom : src
   }
 
   _sniperShot(v, dest, t0, k) {
@@ -565,7 +656,9 @@ export class Sfx {
     }
     const v = this._voice(sniper ? 'shotAt:sniper' : 'shotAt:ar')
     const pan = this._pan(v, at)
-    return this._ends(v, sniper ? this._sniperShot(v, pan, t0, 1.1) : this._arShot(v, pan, t0, 0.85))
+    return this._ends(v, sniper
+      ? this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1)
+      : this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
   }
 
   /**
@@ -669,6 +762,8 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('pop')
     const pan = this._pan(v, at)
+    const rec = this._sample(v, size >= 0.9 ? 'crunch' : 'metal', pan, t0, Math.min(1.2, 0.5 + size * 0.6))
+    if (rec) return this._ends(v, rec)
     const dur = 0.3 * size + 0.1
     this._hiss(v, pan, t0, { type: 'highpass', f0: 3800, gain: 0.22 * size, attack: 0.0006, dur: 0.03, rate: 1.3 })
     this._tone(v, pan, t0, { f0: 320 * size + 60, f1: 60, glide: dur * 0.8, gain: 0.32 * size, attack: 0.002, dur })
@@ -712,7 +807,10 @@ export class Sfx {
     const v = this._voice('hit')
     const out = this._out(v, 0.25)
     this._hiss(v, out, t0, { type: 'lowpass', f0: 3200, f1: 380, glide: 0.15, Q: 1.2, gain: 0.26, attack: 0.001, dur: 0.18, rate: 0.7 })
-    this._tone(v, out, t0, { f0: 190, f1: 52, glide: 0.12, gain: 0.4, attack: 0.002, dur: 0.22 })
+    const low = this._tone(v, out, t0, { f0: 190, f1: 52, glide: 0.12, gain: 0.4, attack: 0.002, dur: 0.22 })
+    // The rising chime is the most arcade thing in the file. With recordings
+    // on, the drone's own crunch is the reward and the chime stays out of it.
+    if (CFG.sfxSamples > 0 && this.bank?.crunch?.bufs.length) return this._ends(v, low)
     this._tone(v, out, t0 + 0.03, { type: 'triangle', f0: 880, gain: 0.085, attack: 0.004, dur: 0.22 })
     return this._ends(v, this._tone(v, out, t0 + 0.1, { type: 'triangle', f0: 1318.5, gain: 0.095, attack: 0.004, dur: 0.38 }))
   }
@@ -729,6 +827,11 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('damage')
     const dest = at ? this._pan(v, at) : this._out(v, 0.5)
+    const rec = this._sample(v, 'armor', dest, t0, size)
+    if (rec) {
+      this._tone(v, dest, t0, { f0: 110, f1: 42, glide: 0.28, gain: 0.4 * size, attack: 0.008, dur: 0.3 })
+      return this._ends(v, rec)
+    }
     this._hiss(v, dest, t0, { type: 'lowpass', f0: 900, f1: 120, glide: 0.2, gain: 0.3 * size, attack: 0.001, dur: 0.22 })
     this._tone(v, dest, t0, { type: 'square', f0: 640, f1: 380, glide: 0.06, gain: 0.05 * size, attack: 0.001, dur: 0.09, lp: 1400 })
     return this._ends(v, this._tone(v, dest, t0, { f0: 110, f1: 42, glide: 0.28, gain: 0.55 * size, attack: 0.008, dur: 0.34 }))
@@ -745,6 +848,8 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('warpIn')
     const pan = this._pan(v, at)
+    const rec = this._sample(v, 'warp', pan, t0)
+    if (rec) return this._ends(v, rec)
     this._hiss(v, pan, t0, { f0: 300, f1: 3600, glide: 0.45, Q: 2, gain: 0.26, attack: 0.38, dur: 0.55 })
     this._tone(v, pan, t0, { f0: 420, f1: 1680, glide: 0.45, gain: 0.07, attack: 0.33, dur: 0.6 })
     this._tone(v, pan, t0, { f0: 633, f1: 2530, glide: 0.45, gain: 0.04, attack: 0.33, dur: 0.6 })
@@ -779,6 +884,11 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('frag')
     const pan = this._pan(v, at)
+    const rec = this._sample(v, 'crunch', pan, t0, 1.2)
+    if (rec) {
+      this._sample(v, 'boom', pan, t0, 0.8)
+      return this._ends(v, rec)
+    }
     this._hiss(v, pan, t0, { type: 'highpass', f0: 3000, gain: 0.3, attack: 0.0006, dur: 0.07, rate: 1.2 })
     this._hiss(v, pan, t0, { f0: 3000, f1: 150, glide: 0.5, Q: 0.9, gain: 0.5, attack: 0.001, dur: 0.55 })
     this._tone(v, pan, t0, { f0: 150, f1: 36, glide: 0.4, gain: 0.6, attack: 0.003, dur: 0.5 })
