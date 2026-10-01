@@ -805,7 +805,7 @@ export class Combat {
     t.hp -= amount
     const killed = t.hp <= 0
     this._pop(at, killed ? 1 : 0.45)
-    sfx.pop(at, killed ? 1 : 0.45)
+    sfx.pop(at, killed ? 1 : 0.45, killed ? 'blast' : 'ping')
     if (killed) {
       if (mine) { this.kills++; sfx.hit() }
       sfx.cancel(t)   // shot mid-wind-up: kill the tone with the drone

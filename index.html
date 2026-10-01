@@ -273,6 +273,9 @@
     position: fixed; right: 16px; top: 16px; width: 260px; padding: 14px 16px;
     background: var(--panel); border: 1px solid #1e2b3d; border-radius: 8px;
     backdrop-filter: blur(6px); display: none;
+    /* Its own scroll: the page never scrolls (body is overflow hidden), and
+       with eighty-odd sliders the bottom of the panel was simply off-screen. */
+    max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain;
   }
   #tune h2 {
     margin: 0 0 12px; font-size: 11px; letter-spacing: .16em;

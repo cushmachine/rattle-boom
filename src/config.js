@@ -177,6 +177,18 @@ export const CFG = {
   // All of it synthesised at runtime; there are no audio assets. The mix is
   // deliberately restrained: a 264 m metal room, not an arcade cabinet.
   sfxVolume: 0.7,         // master. 0 is silence and costs nothing else
+  arPitch: 0.55,          // playback rate of the AR's recorded shot. Higher is
+                          // a smaller, snappier, shorter gun; 1 is the original,
+                          // and 0.55 (by ear) is a big, slow, heavy rifle
+  sniperPitch: 2,         // same for the sniper
+  arLaserPitch: 0.3,      // the laser layered under the AR shot, pitched DOWN
+  sniperLaserPitch: 0.2,  // and under the sniper
+  arLaserMix: 0.2,        // how loud each laser layer is. 0 is the bullet alone
+  sniperLaserMix: 0.2,    // (all four set by ear, 2026-10-01)
+  arBass: 1,              // the AR's punch: a recorded M4 round's body and a
+                          // short kick under every shot, untouched by arPitch
+  sniperBass: 1,          // the sniper's boom: a low explosion and a sub thump
+                          // under the shot, untouched by sniperPitch. 0 is off
   sfxSamples: 1,          // 1 plays the recorded samples (assets/sfx), 0 the
                           // pure synth. A slider so the two can be A/B'd live
   sfxRoom: 0.5,           // the low bed under everything, so silence never
@@ -184,9 +196,13 @@ export const CFG = {
   sfxReverb: 0.45,        // wet level on the shared procedural impulse. Past
                           // about 0.7 the tail smears the drone tell's
                           // DIRECTION, which is the one thing sound is here for
-  sfxVoices: 26,          // hard cap on simultaneous one-shots. The wind-up
-                          // tell and taking damage ignore it on purpose: the
-                          // drone behind you is the one you must not lose
+  sfxVoices: 64,          // cap on simultaneous one-shots in YOUR browser (each
+                          // client mixes only what it hears). 26 was sized for
+                          // solo; a full room is your AR (~10) + everyone
+                          // else's, throttled to 30/s (~21) + impacts and hits.
+                          // The top quarter is reserved for your own gun, hit
+                          // ticks and kills (see _busy). The wind-up tell and
+                          // taking damage ignore it on purpose
 
   // --- running (hold shift) ---
   runSpeed: 1.5,          // multiplier on crawlSpeed, not a second speed: however
@@ -425,6 +441,14 @@ export const TUNABLES = [
   ['markGrow',       1,   6,   0.1],
   ['sfxVolume',      0,   1,   0.02],
   ['sfxSamples',     0,   1,   1],
+  ['arPitch',        0.5, 3,   0.01],
+  ['sniperPitch',    0.5, 3,   0.01],
+  ['arLaserPitch',   0.1, 2,   0.01],
+  ['sniperLaserPitch', 0.1, 2, 0.01],
+  ['arLaserMix',     0,   2,   0.05],
+  ['sniperLaserMix', 0,   2,   0.05],
+  ['arBass',         0,   2,   0.05],
+  ['sniperBass',     0,   2,   0.05],
   ['sfxRoom',        0,   1,   0.05],
   ['sfxReverb',      0,   1,   0.05],
   ['runSpeed',       1,   4,   0.05],

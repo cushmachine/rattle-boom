@@ -21,29 +21,63 @@ import { CFG } from './config.js'
 const AC = globalThis.AudioContext || globalThis.webkitAudioContext || null
 
 // --- recorded samples -------------------------------------------------------
-// Added 2026-10-01: the synthesis below reads as arcade, so the sounds that
-// carry the most weight can come from RECORDINGS instead. Kenney's Sci-Fi and
-// Impact packs, CC0 (assets/sfx/LICENSE-kenney.txt) — public domain, so nothing
-// to attribute and nothing to clear before a public deploy.
+// The weight of every gun, hit and explosion comes from RECORDINGS of the real
+// thing — real rifles, real bullet impacts, real explosions — sliced to one hit
+// each, all CC0 from Freesound. assets/sfx/SOURCES.md lists every original.
+// (The first pass, 2026-10-01, used Kenney's sci-fi lasers and read as a
+// cartoon; this is the "shots, not zaps" pass the same day.)
 //
 // Each key is a pool of variants; a shot picks one at random and jitters the
 // rate a few percent, which is what stops a held trigger sounding like a loop.
-// Every file is peak-normalised on load and then scaled by `gain`, so a louder
-// recording does not quietly win the mix. Anything that fails to load or
-// decode (Safari and Ogg have a history) simply leaves its synth in charge —
-// samples are an upgrade, never a dependency. CFG.sfxSamples 0 A/Bs it.
+// Every file is loudness-matched on load (its first 150 ms brought to -14 dB
+// RMS) and then scaled by `gain`, so `gain` is a level in dB-ish terms that
+// means the same for every file in the pool, and a hot recording does not
+// quietly win the mix. No single file is ever pushed past full scale. Anything that fails to load simply
+// leaves its synth in charge — samples are an upgrade, never a dependency.
+// CFG.sfxSamples 0 A/Bs it.
 //
-// To swap in better sounds: drop files in assets/sfx and change the names here.
+// To swap in other sounds: drop files in assets/sfx and change the names here.
 const SFX_DIR = new URL('../assets/sfx/', import.meta.url).href
-const range = (stem, n) => Array.from({ length: n }, (_, i) => `${stem}_00${i}.ogg`)
+const pool = (stem, n, ext = 'wav') => Array.from({ length: n }, (_, i) => `${stem}_${i}.${ext}`)
 const BANK = {
-  ar:      { files: range('laserSmall', 5), gain: 0.42, jitter: 0.06 },
-  sniper:  { files: range('laserLarge', 5), gain: 0.7, jitter: 0.03 },
-  boom:    { files: range('lowFrequency_explosion', 2), gain: 0.75, jitter: 0.04 },
-  crunch:  { files: range('explosionCrunch', 5), gain: 0.6, jitter: 0.05 },
-  metal:   { files: range('impactMetal', 5), gain: 0.4, jitter: 0.08 },
-  armor:   { files: range('impactPlate_heavy', 5), gain: 0.6, jitter: 0.05 },
-  warp:    { files: range('forceField', 3), gain: 0.4, jitter: 0.03 },
+  // The guns are ONE recording each with no jitter: variants of different
+  // rifles, and pitch wobble on top, read as a different gun every shot.
+  // Each is layered with a laser underneath (…Laser), pitched down — the
+  // bullet is the body and the laser is the sci-fi edge. Pitch and mix for
+  // all four are CFG keys, so all of it has sliders.
+  // maxDur: at arPitch 0.55 the AK rings for 2.1 s, and ten a second held
+  // stacked 23 of the 26 voices from ONE player — a room's worth of ARs would
+  // have started knocking out hit ticks. The body is all in the first half
+  // second; past maxDur it fades over 150 ms and the voice frees.
+  ar:          { files: ['ar.wav'], gain: 0.65, jitter: 0, pitch: 'arPitch', maxDur: 0.7 },  // AK-47
+  sniper:      { files: ['sniper.wav'], gain: 1.3, jitter: 0, pitch: 'sniperPitch' },      // heavy rifle
+  arLaser:     { files: ['laser_ar.ogg'], gain: 0.6, jitter: 0, pitch: 'arLaserPitch', mix: 'arLaserMix' },
+  sniperLaser: { files: ['laser_sniper.ogg'], gain: 0.8, jitter: 0, pitch: 'sniperLaserPitch', mix: 'sniperLaserMix' },
+  // The AR's low end, the same idea as the sniper's below but SHORT — it
+  // fires ten a second and a long boom under each round is mud. One round
+  // sliced out of a recorded M4 burst (90%+ of it under 200 Hz), unpitched.
+  arBoom:      { files: ['ar_body.wav'], gain: 0.75, jitter: 0, mix: 'arBass' },
+  // The sniper's low end, NOT pitched with it: sniperPitch 2 lifts the whole
+  // recording an octave and takes the bass with it — that is what made it a
+  // snare drum. This layer stays down there whatever the pitch slider says.
+  sniperBoom:  { files: ['sniper_boom.ogg'], gain: 1.1, jitter: 0, mix: 'sniperBass' },
+  ricochet: { files: pool('ricochet', 6), gain: 1.3, jitter: 0.08 },  // a round into rock
+  ping:     { files: pool('ping', 2), gain: 1.3, jitter: 0.06 },      // a round into a drone
+  flesh:    { files: pool('flesh', 4), gain: 1.8, jitter: 0.06 },      // a round into YOU
+  blast:    { files: pool('blast', 3), gain: 1.25, jitter: 0.05 },      // a drone going up
+  boom:     { files: pool('boom', 3), gain: 3.0, jitter: 0.04 },      // a player going up
+  warp:     { files: ['forceField_000.ogg', 'forceField_001.ogg', 'forceField_002.ogg'], gain: 0.5, jitter: 0.03 },
+}
+
+/**
+ * Of two layered sources, the one that ends LAST — it owns the voice's funeral
+ * (see _ends), or the longer layer is cut off when the shorter one finishes.
+ * That is also why a playback rate matters here: it changes how long it lasts.
+ */
+function longer(a, b) {
+  if (!a || !b) return a ?? b
+  const len = s => s.capped ?? s.buffer.duration / Math.max(0.01, s.playbackRate.value)
+  return len(a) >= len(b) ? a : b
 }
 
 export class Sfx {
@@ -80,12 +114,19 @@ export class Sfx {
           .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() })
           .then(a => this.ctx.decodeAudioData(a))
           .then(buf => {
-            let peak = 0
+            // Loudness-matched on the first 150 ms — the punch, which is what
+            // the ear compares — rather than on the peak: peak-normalised, two
+            // rifles in the same pool came out 5 dB apart. `peak` is kept so
+            // _sample can refuse to push any one file past full scale.
+            let peak = 0, sum = 0, cnt = 0
+            const early = Math.min(buf.length, Math.round(buf.sampleRate * 0.15))
             for (let c = 0; c < buf.numberOfChannels; c++) {
               const d = buf.getChannelData(c)
               for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+              for (let i = 0; i < early; i++) { sum += d[i] * d[i]; cnt++ }
             }
-            pool.bufs.push({ buf, norm: peak > 1e-4 ? 1 / peak : 1 })
+            const rms = Math.sqrt(sum / Math.max(1, cnt))
+            pool.bufs.push({ buf, norm: rms > 1e-5 ? 0.2 / rms : 1, peak: Math.max(peak, 1e-4) })
           })
           .catch(() => {}) // no file, no codec: the synth stays
       }
@@ -99,16 +140,29 @@ export class Sfx {
   _sample(v, key, dest, t0, k = 1, delay = 0) {
     const pool = this.bank?.[key]
     if (!pool || !pool.bufs.length || !(CFG.sfxSamples > 0)) return null
-    const { buf, norm } = pool.bufs[(Math.random() * pool.bufs.length) | 0]
+    const { buf, norm, peak } = pool.bufs[(Math.random() * pool.bufs.length) | 0]
     const src = this.ctx.createBufferSource()
     src.buffer = buf
-    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pool.spec.jitter
+    // Tape-style pitch: a higher rate is a higher, shorter, snappier shot. The
+    // pool's base pitch is a CFG key so it has a slider and can be tuned live.
+    const base = pool.spec.pitch ? (CFG[pool.spec.pitch] ?? 1) : 1
+    src.playbackRate.value = base * (1 + (Math.random() * 2 - 1) * pool.spec.jitter)
     const g = this.ctx.createGain()
-    g.gain.value = norm * pool.spec.gain * k
+    const mix = pool.spec.mix ? (CFG[pool.spec.mix] ?? 1) : 1
+    if (mix <= 0) return null
+    g.gain.value = Math.min(norm * pool.spec.gain * k * mix, 0.95 / peak)
     src.connect(g)
     g.connect(dest)
     v.nodes.push(src, g)
     src.start(t0 + delay)
+    const cap = pool.spec.maxDur
+    if (cap && buf.duration / src.playbackRate.value > cap) {
+      const end = t0 + delay + cap
+      g.gain.setValueAtTime(g.gain.value, end - 0.15)
+      g.gain.linearRampToValueAtTime(0, end)
+      src.stop(end + 0.01)
+      src.capped = cap // longer() reads this, so the voice frees when it really ends
+    }
     return src
   }
 
@@ -364,8 +418,16 @@ export class Sfx {
     return v
   }
 
-  _busy() {
-    if (this.live < CFG.sfxVoices) return false
+  /**
+   * The voice cap, with a reserve. Everything ELSE — other players' guns,
+   * impacts, explosions — is refused once the mix is three-quarters full, so
+   * the last quarter is always free for the sounds that are about YOU: your
+   * own trigger, your hit ticks, your kill. In a full room it is a stranger's
+   * distant AR round that goes missing, never the hit marker on yours.
+   */
+  _busy(mine = false) {
+    const cap = CFG.sfxVoices * (mine ? 1 : 0.75)
+    if (this.live < cap) return false
     this.dropped++   // counted, not silent: a rising count means the cap is wrong
     return true
   }
@@ -557,7 +619,7 @@ export class Sfx {
    * one frame are one sound, and doubling it is a 6 dB spike.
    */
   laser() {
-    if (!this._live() || this._busy()) return
+    if (!this._live() || this._busy(true)) return
     const t0 = this.ctx.currentTime
     if (t0 - this._lastLaser < 0.025) return
     this._lastLaser = t0
@@ -567,14 +629,19 @@ export class Sfx {
   }
 
   /**
-   * Recorded AR round with the synth's sub punch kept under it — the recording
-   * brings the texture, the 62 Hz drop brings the weight a small laser lacks.
+   * Recorded AR round: the rifle, the pitched-down laser, and a tight boom —
+   * an M4 round's body plus a 105 -> 46 Hz kick, both scaled by arBass and
+   * neither touched by arPitch. 120 ms at most, so a held trigger stays a
+   * string of punches rather than a drone.
    */
   _arSample(v, dest, t0, k) {
-    const src = this._sample(v, 'ar', dest, t0, k)
-    if (!src) return null
-    this._tone(v, dest, t0, { f0: 180, f1: 55, glide: 0.05, gain: 0.26 * k, attack: 0.0015, dur: 0.07 })
-    return src
+    const gun = this._sample(v, 'ar', dest, t0, k)
+    if (!gun) return null
+    const bass = CFG.arBass ?? 1
+    let last = longer(gun, this._sample(v, 'arLaser', dest, t0, k))
+    last = longer(last, this._sample(v, 'arBoom', dest, t0, k))
+    if (bass > 0) this._tone(v, dest, t0, { f0: 105, f1: 46, glide: 0.07, gain: 0.32 * bass * k, attack: 0.002, dur: 0.12 })
+    return last
   }
 
   /** The AR's round, into any destination — your ears, or a panner (shotAt). */
@@ -598,21 +665,26 @@ export class Sfx {
    * far walls of a 264 m box. The shared reverb adds the rest.
    */
   rifle() {
-    if (!this._live() || this._busy()) return
+    if (!this._live() || this._busy(true)) return
     const t0 = this.ctx.currentTime
     const v = this._voice('rifle')
     const out = this._out(v, 0.6)
     return this._ends(v, this._sniperSample(v, out, t0, 1) ?? this._sniperShot(v, out, t0, 1))
   }
 
-  /** Recorded: the big laser, a low explosion under it, the synth's crack on top. */
+  /**
+   * Recorded sniper round: the rifle, the pitched-down laser, and the boom —
+   * a low explosion plus a 62 -> 32 Hz sub thump, both scaled by sniperBass and
+   * neither touched by sniperPitch. The COD sniper is mostly this layer.
+   */
   _sniperSample(v, dest, t0, k) {
-    const src = this._sample(v, 'sniper', dest, t0, k)
-    if (!src) return null
-    const boom = this._sample(v, 'boom', dest, t0, k)
-    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.3 * k, attack: 0.0005, dur: 0.03, rate: 1.3 })
-    // The longer of the two owns the voice's funeral.
-    return boom && boom.buffer.duration > src.buffer.duration ? boom : src
+    const gun = this._sample(v, 'sniper', dest, t0, k)
+    if (!gun) return null
+    const bass = CFG.sniperBass ?? 1
+    let last = longer(gun, this._sample(v, 'sniperLaser', dest, t0, k))
+    last = longer(last, this._sample(v, 'sniperBoom', dest, t0, k))
+    if (bass > 0) this._tone(v, dest, t0, { f0: 62, f1: 32, glide: 0.35, gain: 0.45 * bass * k, attack: 0.004, dur: 0.55 })
+    return last
   }
 
   _sniperShot(v, dest, t0, k) {
@@ -757,12 +829,17 @@ export class Sfx {
    * Three layers: a sharp crackle on the front, a noise burst sweeping down, and
    * a sine drop for a body — noise alone is a hiss, not a thing breaking.
    */
-  pop(at, size = 1) {
+  /**
+   * Something got hit, at `at`. `kind` says what: 'blast' a drone dying,
+   * 'ping' a round into a drone that survives it, 'ricochet' a round into the
+   * room. Left out, it is read off the size the way the synth always was.
+   */
+  pop(at, size = 1, kind = null) {
     if (!this._live() || this._busy()) return
     const t0 = this.ctx.currentTime
     const v = this._voice('pop')
     const pan = this._pan(v, at)
-    const rec = this._sample(v, size >= 0.9 ? 'crunch' : 'metal', pan, t0, Math.min(1.2, 0.5 + size * 0.6))
+    const rec = this._sample(v, kind ?? (size >= 0.9 ? 'blast' : 'ricochet'), pan, t0, Math.min(1.2, 0.6 + size * 0.4))
     if (rec) return this._ends(v, rec)
     const dur = 0.3 * size + 0.1
     this._hiss(v, pan, t0, { type: 'highpass', f0: 3800, gain: 0.22 * size, attack: 0.0006, dur: 0.03, rate: 1.3 })
@@ -781,7 +858,7 @@ export class Sfx {
    * the difference between chipping armour and punching through it.
    */
   hitMarker(killed = false) {
-    if (!this._live() || this._busy()) return
+    if (!this._live() || this._busy(true)) return
     const t0 = this.ctx.currentTime
     const j = 0.97 + Math.random() * 0.06
     const v = this._voice(killed ? 'hitMarker:kill' : 'hitMarker')
@@ -802,7 +879,7 @@ export class Sfx {
    * scoreboard talking.
    */
   hit() {
-    if (!this._live() || this._busy()) return
+    if (!this._live() || this._busy(true)) return
     const t0 = this.ctx.currentTime
     const v = this._voice('hit')
     const out = this._out(v, 0.25)
@@ -810,7 +887,7 @@ export class Sfx {
     const low = this._tone(v, out, t0, { f0: 190, f1: 52, glide: 0.12, gain: 0.4, attack: 0.002, dur: 0.22 })
     // The rising chime is the most arcade thing in the file. With recordings
     // on, the drone's own crunch is the reward and the chime stays out of it.
-    if (CFG.sfxSamples > 0 && this.bank?.crunch?.bufs.length) return this._ends(v, low)
+    if (CFG.sfxSamples > 0 && this.bank?.blast?.bufs.length) return this._ends(v, low)
     this._tone(v, out, t0 + 0.03, { type: 'triangle', f0: 880, gain: 0.085, attack: 0.004, dur: 0.22 })
     return this._ends(v, this._tone(v, out, t0 + 0.1, { type: 'triangle', f0: 1318.5, gain: 0.095, attack: 0.004, dur: 0.38 }))
   }
@@ -827,9 +904,10 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('damage')
     const dest = at ? this._pan(v, at) : this._out(v, 0.5)
-    const rec = this._sample(v, 'armor', dest, t0, size)
+    const rec = this._sample(v, 'flesh', dest, t0, size)
     if (rec) {
-      this._tone(v, dest, t0, { f0: 110, f1: 42, glide: 0.28, gain: 0.4 * size, attack: 0.008, dur: 0.3 })
+      // A low sub under the impact: in a helmet, a hit is felt as much as heard.
+      this._tone(v, dest, t0, { f0: 90, f1: 40, glide: 0.25, gain: 0.25 * size, attack: 0.006, dur: 0.28 })
       return this._ends(v, rec)
     }
     this._hiss(v, dest, t0, { type: 'lowpass', f0: 900, f1: 120, glide: 0.2, gain: 0.3 * size, attack: 0.001, dur: 0.22 })
@@ -884,11 +962,8 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('frag')
     const pan = this._pan(v, at)
-    const rec = this._sample(v, 'crunch', pan, t0, 1.2)
-    if (rec) {
-      this._sample(v, 'boom', pan, t0, 0.8)
-      return this._ends(v, rec)
-    }
+    const rec = this._sample(v, 'boom', pan, t0, 1)
+    if (rec) return this._ends(v, rec)
     this._hiss(v, pan, t0, { type: 'highpass', f0: 3000, gain: 0.3, attack: 0.0006, dur: 0.07, rate: 1.2 })
     this._hiss(v, pan, t0, { f0: 3000, f1: 150, glide: 0.5, Q: 0.9, gain: 0.5, attack: 0.001, dur: 0.55 })
     this._tone(v, pan, t0, { f0: 150, f1: 36, glide: 0.4, gain: 0.6, attack: 0.003, dur: 0.5 })

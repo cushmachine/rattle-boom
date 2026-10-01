@@ -180,15 +180,18 @@ The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
 
 ## Sound
 
-The heavy hitters — both guns, impacts, drone kills, frags, taking a hit, the
-warp-in — play **recorded samples** from `assets/sfx/`: Kenney's Sci-Fi and
-Impact packs, CC0, so public domain and safe to deploy. Each sound is a pool of
-variants picked at random with a few percent of pitch jitter. Everything else,
-and anything whose file fails to load, is synthesised at runtime in
-`src/audio.js` — oscillators, noise buffers, filters. `sfxSamples` in the tuner
-A/Bs the two. To try other sounds, drop files in `assets/sfx/` and edit `BANK`
-at the top of `audio.js`; for something less sci-fi and more weighty, the
-free Sonniss GDC bundles are the next place to look.
+Guns, impacts and explosions are **recordings of the real thing**: AK-47
+singles for the AR, heavy rifles for the sniper, real bullet impacts and
+ricochets, a steel shooting-gallery target for a round into a drone, visceral
+bullet hits for taking one yourself, and real explosions for kills. All CC0
+from Freesound, one hit sliced out of each original; `assets/sfx/SOURCES.md`
+links every source. Each sound is a pool of variants picked at random with a
+few percent of pitch jitter, loudness-matched on load so no one file wins.
+The warp-in stays sci-fi (Kenney, CC0) on purpose. Everything else — hit
+ticks, jumps, overheat — and anything whose file fails to load is synthesised
+at runtime in `src/audio.js`. `sfxSamples` in the tuner A/Bs recordings
+against synth. To try other sounds, drop files in `assets/sfx/` and edit
+`BANK` at the top of `audio.js`.
 
 The one that earns its place is the drone charge: it plays through a
 `PannerNode` at the drone's own position with the camera as listener, so it
