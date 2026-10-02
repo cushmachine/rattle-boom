@@ -97,6 +97,58 @@ orientation feel good** — nothing else is worth building until that's answered
 - Frozen bodies as pushable cover
 - Gate mode
 
+## Raised 2026-10-02, from playtesting
+
+Not started. Notes on where each one lives, so whoever picks it up starts warm.
+
+- **Subtle footsteps.** Crawling and running are silent. Drive them off the
+  stride, not a timer: `player.crawlPhase` already advances with real ground
+  covered, and the Run/Walk clips have a cadence, so a step sound on each
+  half-cycle stays in sync when the clip timescale changes. Quiet, low, a soft
+  boot on metal/rock; a pool of 4–6 recordings with tiny variation is the one
+  place variation is wanted (feet are never identical). Remote players and
+  bots should step too, panned, much quieter — footsteps are information.
+
+- **Right-click: first-person zoom (ADS).** Hold RMB to drop into first person
+  down the barrel; release to go back. Was POLISH.md #10; third person stays
+  the default (decided in this file). Requirements from the playtest: the gun
+  is VISIBLE in first person, looks good, and is FIXED in the view — no bob,
+  no sway, no drift. That means a viewmodel: the active gun from `src/guns.js`
+  drawn in camera space (child of the camera, its own render pass or a
+  depth-cleared layer so it never clips into rock), not the body's gun seen
+  through the eyes. Also: hide/fade the body, narrower fov (more so on the
+  sniper — a scope zoom), lower mouse sensitivity while held, and the shot
+  still cast from the body along aimDir (the aim-drift invariant holds).
+
+- **A big rock in the centre, and a few more big ones.** Today you can see
+  most of the room from anywhere. Put a large star dead centre between the two
+  gates and 2–4 more large ones spread out, so there is cover to fight round
+  and the room cannot be read in one glance. Keep them convex (crawl
+  requirement). Seeded from `world.rng` like the rest, so a seed still names
+  one arena — note that this CHANGES every existing seed's room.
+
+- **Thruster: stronger again, and unlimited while airborne.** At 0.8 it is
+  still subtle enough to doubt it works. Drop the fuel budget entirely —
+  thrust for as long as you are in the air — and raise `thrust` until it is
+  plainly felt. Two things to weigh when doing it: unlimited burn integrates,
+  so a long crossing can be steered a long way (the reason the budget
+  existed — see config.js and POLISH.md #19); and the HUD thrust bar becomes
+  meaningless, so remove it or turn it into a "burning" indicator. A visible
+  jet on the wrist and a louder hiss would answer "is it working?" outright.
+
+- **The light under the player is too bright.** The lamp that travels with the
+  body (`lamp` in main.js: PointLight, intensity 12, range 20) blows the rock
+  under you out to white on close faces — see the 2026-10-02 screenshot. Cut
+  the intensity, shorten the range, and/or lift it further off the surface.
+  Its job is only that you never lose yourself against a dark face.
+
+- **A normal crosshair.** Replace the orange ring-and-ticks jump marker with a
+  plain crosshair. The jump target still has to be readable somehow — the
+  marker is what tells you whether SPACE lands you somewhere — so either keep
+  a much quieter cue for it (a small dot on the surface, or tinting the
+  crosshair) or decide the trace line alone is enough. See "Reading the
+  marker" in README.md for what it currently means.
+
 ## Raised 2026-09-30, second pass
 
 Done the same day, listed so the next pass knows they were asked for:
