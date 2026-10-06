@@ -3,6 +3,15 @@
 Open questions, wishes and known bugs. The framing question is **does free
 orientation feel good** — nothing else is worth building until that's answered.
 
+## Next up (pinned 2026-10-06)
+
+1. **Right-click first-person zoom (ADS).** Spec under "Raised 2026-10-02"
+   below: a fixed viewmodel of the active gun, scope zoom on the sniper.
+2. **Fix the jump landing indicator.** The paint-on-the-rock target marker
+   (`marker` in `src/main.js`, "jump target marker"). Charles flagged it as
+   broken; exactly what is wrong has not been written down yet. Get the
+   symptom from him (or a screenshot) before touching it.
+
 ## Decided
 
 - **Third person**, not first. Seeing your own body is the stable reference
