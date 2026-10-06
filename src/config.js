@@ -377,6 +377,15 @@ export const CFG = {
   sniperPlayerDamage: 60,
   playerHitRadius: 1.1,   // m. A sphere round the body centre
 
+  // --- AI pilots ---------------------------------------------------------------
+  // How far off a bot's aim sits, in radians, as a wandering error it settles
+  // into rather than a per-shot roll. botAim is gripping a rock and shooting at
+  // someone gripping a rock: 0.012 is 0.6 m off at 50 m, a hit-or-graze. Each
+  // party in FLIGHT adds botFlightAim times that again: a tumbling bot aiming
+  // at a tumbling target is guessing, the way you are.
+  botAim: 0.012,
+  botFlightAim: 2.5,
+
   // --- drone respawn ---------------------------------------------------------
   // A popped drone comes back in a shell round YOU rather than anywhere in a
   // 264 m cube: uniform over the room, most of them came back behind a rock or
@@ -481,6 +490,8 @@ export const TUNABLES = [
   ['ventBoost',      1,   4, 0.1],
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
+  ['botAim',         0, 0.08, 0.002],
+  ['botFlightAim',   0,  8, 0.25],
   ['droneSpawnMin',  10, 150, 5],
   ['droneSpawnMax',  30, 250, 5],
 ]

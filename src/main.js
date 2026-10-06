@@ -164,6 +164,7 @@ const input = new Input(renderer.domElement, document.getElementById('gate'))
 // remembered here — player.js keeps the point and the normal, not the surface.
 let jumpHost = null
 input.onJump = () => {
+  if (combat.down) return
   // Only a jump that is actually taken owns the host. SPACE in flight is a
   // no-op in requestJump, so it must not quietly reassign it either.
   if (player.mode === 'attached') jumpHost = aim?.object ?? null
@@ -179,8 +180,8 @@ input.onRespawn = () => {
   else { player.spawn(world.randomStar()); combat.revive() }
 }
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
-input.onWeapon = i => combat.selectWeapon(i)
-input.onCycleWeapon = d => combat.cycleWeapon(d)
+input.onWeapon = i => { if (!combat.down) combat.selectWeapon(i) }
+input.onCycleWeapon = d => { if (!combat.down) combat.cycleWeapon(d) }
 input.onToggleTune = () => {
   tuneOpen = !tuneOpen
   tunePanel.style.display = tuneOpen ? 'block' : 'none'
@@ -244,6 +245,8 @@ const BR = globalThis.BR = {
 }
 
 // --- loop -------------------------------------------------------------------
+// What a downed player's body is driven by: no keys, no mouse.
+const NO_INPUT = { dx: 0, dy: 0, running: false, held: () => false }
 let last = performance.now()
 let lastDt = 0
 
@@ -252,13 +255,16 @@ renderer.setAnimationLoop(now => {
   last = now
   lastDt = dt
 
-  player.update(dt, input)
+  // Dead is dead: the body still drifts where it was going, but nothing you
+  // press reaches it until the respawn. Bots get the same rule by skipping
+  // their update outright (bots.js).
+  player.update(dt, combat.down ? NO_INPUT : input)
   input.flush()
   combat.update(dt, player)
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // from the impact through combat.onHit.
-  if (input.firing) combat.fire(player)
+  if (input.firing && !combat.down) combat.fire(player)
   match?.update(dt)
   updateCamera(camera, player, world, dt)
   fadeBody()

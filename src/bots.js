@@ -26,7 +26,6 @@ const SIGHT = 170          // m. Past this a bot does not notice you
 const TURN = 5.5           // rad/s of aim a bot can sweep while gripping a rock
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
 const REACT = [0.28, 0.6]  // s from first seeing you to first round
-const WOBBLE = 0.022       // rad of aim error, give or take — about 1.3 deg
 
 class BotInput {
   constructor() { this.keys = new Set(); this.dx = 0; this.dy = 0; this.firing = false; this.running = false }
@@ -72,6 +71,8 @@ export class Bot {
     this.strafe = null
     this.strafeT = 0
     this.wobble = new THREE.Vector3()
+    this.wobbleGoal = new THREE.Vector3()
+    this.wobbleT = 0
     this.spawn()
   }
 
@@ -165,11 +166,19 @@ export class Bot {
     }
 
     // ---- where to point. Lead an AR round by the target's velocity; aim with
-    // a slowly wandering error so they are good, not perfect.
-    this.wobble.x += (this.rng() - 0.5) * dt * 0.3
-    this.wobble.y += (this.rng() - 0.5) * dt * 0.3
-    this.wobble.z += (this.rng() - 0.5) * dt * 0.3
-    this.wobble.clampLength(0, WOBBLE)
+    // a wandering error so they are good, not perfect. The error drifts toward
+    // a fresh random offset a few times a second, so it actually sits at the
+    // size CFG asks for. (It used to random-walk at 0.3·dt a frame under a
+    // cap, which in practice kept it near 0.005 rad: a bot was a laser.)
+    const flying = (p.mode === 'flying') + (tgt?.player.mode === 'flying')
+    const err = CFG.botAim * (1 + CFG.botFlightAim * flying)
+    if ((this.wobbleT -= dt) <= 0) {
+      this.wobbleT = 0.25 + this.rng() * 0.35
+      do this.wobbleGoal.set(this.rng() * 2 - 1, this.rng() * 2 - 1, this.rng() * 2 - 1)
+      while (this.wobbleGoal.lengthSq() > 1)
+      this.wobbleGoal.multiplyScalar(err * 1.4)
+    }
+    this.wobble.lerp(this.wobbleGoal, Math.min(1, dt * 5))
     let aimOK = false
     if (tgt) {
       const tp = tgt.player
