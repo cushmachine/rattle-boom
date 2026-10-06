@@ -291,8 +291,12 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
     _focus.copy(_eye).add(aim)
     _m.lookAt(_eye, _focus, _camUp)
     _fpQuat.setFromRotationMatrix(_m)
-    camera.position.lerpVectors(tpPos, _eye, ads)
-    camera.quaternion.slerpQuaternions(tpQuat, _fpQuat, ads)
+    // The camera reaches the eye well before the lens has finished narrowing.
+    // Blend both at the same rate and the zoom is already 2x while the lens is
+    // still behind your own head, which then fills the screen.
+    const at = Math.min(1, ads * 2.5)
+    camera.position.lerpVectors(tpPos, _eye, at)
+    camera.quaternion.slerpQuaternions(tpQuat, _fpQuat, at)
   } else {
     camera.position.copy(tpPos)
     camera.quaternion.copy(tpQuat)

@@ -306,15 +306,31 @@ function bodyMaterials() {
   return (fadeMats = [...seen])
 }
 
+// Zoomed, you are looking out of the head, so your own body is not drawn at
+// all: every piece of it (rig, both guns, the wrist glow sprite) lives on its
+// own layer, and the camera stops rendering that layer the moment the right
+// button goes down. A fade would leave the head in view for the first frames
+// of the zoom, which is when the lens is still behind it. The lamp stays on
+// the default layer: a hidden light is a light that stops lighting.
+const SELF = 1
+camera.layers.enable(SELF)
+function hideSelf(hidden) {
+  // Re-tagged every zoomed frame, not once: attachModel() swaps the rig in
+  // asynchronously, and anything else parented to the body later must not
+  // turn up in the eye either. It is a few dozen objects.
+  if (hidden) player.mesh.traverse(o => { if (!o.isLight && o !== player.mesh) o.layers.set(SELF) })
+  if (hidden) camera.layers.disable(SELF)
+  else camera.layers.enable(SELF)
+}
+
 function fadeBody() {
+  hideSelf(zoom.ads > 0)
   const span = Math.max(0.2, CFG.bodyFadeAt - MIN_REACH)
   const t = Math.max(0, Math.min(1, (boomReach() - MIN_REACH) / span))
   // Smoothstep, so the figure doesn't visibly switch on as the boom eases back
   // out through the threshold. The boom is eased already; easing this too would
   // put the fade a further frame behind the thing it is hiding.
   bodyFade = CFG.bodyFadeMin + (1 - CFG.bodyFadeMin) * t * t * (3 - 2 * t)
-  // Zoomed, you are looking out of the head: the body goes entirely.
-  bodyFade *= 1 - zoom.ads
 
   const solid = bodyFade > 0.995
   for (const m of bodyMaterials()) {

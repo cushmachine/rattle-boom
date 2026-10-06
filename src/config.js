@@ -163,8 +163,8 @@ export const CFG = {
   // Hold RMB and the camera drops into your eye at this magnification: a
   // rifle's own optic, not a scope overlay. Magnification in the optics sense —
   // the half-angle's tangent divides by it — so 8x is 8x whatever fov is set to.
-  adsZoomAR: 3.5,
-  adsZoomSniper: 8,
+  adsZoomAR: 1.75,       // halved from 3.5 / 8 after the first playtest:
+  adsZoomSniper: 4,       // "way too high", same ratio
   adsTime: 0.12,          // s from hip to eye, and back
   adsSens: 1,             // 1 = the mouse turns the view the same distance on
                           // screen zoomed as not (sensitivity divided by the

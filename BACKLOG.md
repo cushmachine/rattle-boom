@@ -14,6 +14,20 @@ orientation feel good** — nothing else is worth building until that's answered
   the rock still works; the centre dot lighting is the only "you can jump
   there" cue left.
 
+- **Retire empty rooms.** Pinned 2026-10-06. What happens today
+  (`server/worker.js`): when the last human leaves, the room drops its bots,
+  scores and round and stops running. With WebSocket hibernation an empty
+  Durable Object is evicted from memory and bills no compute, so nothing is
+  *running*. But its storage is never deleted: five small keys (`seed`, `bots`,
+  `scores`, `round`, `nextId`, a few hundred bytes) stay forever for every room
+  code anyone has ever opened. Harmless at playtest scale, an unbounded pile in
+  principle. Fix: when the last human leaves, set an alarm for about an hour,
+  and in `alarm()`, if the room is still empty, `ctx.storage.deleteAll()`
+  (which also clears the alarm). The alarm is already used for the 8 s
+  intermission, so it needs to know which job it is doing: store a `retireAt`,
+  or check `_humans()` first. Rejoining an old link after that gets a fresh
+  room with a new seed, which is fine.
+
 ## Decided
 
 - **Third person**, not first. Seeing your own body is the stable reference
