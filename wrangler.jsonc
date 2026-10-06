@@ -1,17 +1,31 @@
-// One Worker serves the game's static files AND runs the rooms. Pages cannot
-// host a Durable Object, so multiplayer moved the deploy here; the old
-// battleroom.pages.dev project still serves solo play.
+// One Worker serves the game's static files AND runs the rooms, at
+// afterschoolgames.club/rattle-boom/. Pages cannot host a Durable Object, so
+// multiplayer moved the deploy here; the old battleroom.pages.dev project still
+// serves solo play. The domain is one Worker per game, each on its own path,
+// with the front door (repo `asgc`) owning everything else.
 {
   "name": "rattle-boom",
   "main": "server/worker.js",
   "compatibility_date": "2026-09-01",
+  // One address to send friends to. A second, workers.dev one would be the
+  // same rooms under a different origin and a different saved name.
+  "workers_dev": false,
   "assets": {
     // The repo root, minus what .assetsignore keeps private (docs, tools,
     // the server's own source).
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/room/*"]
+    // /room/* is the socket on localhost. The prefix is everything on the
+    // live domain: server/worker.js strips it before asking for a file.
+    "run_worker_first": ["/room/*", "/rattle-boom", "/rattle-boom/*"]
   },
+  // Both are needed: /rattle-boom/* does not match the bare /rattle-boom that
+  // people type. Only `wrangler deploy` applies routes; `wrangler dev` ignores
+  // them, and serves the prefixed paths through the Worker all the same.
+  "routes": [
+    { "pattern": "afterschoolgames.club/rattle-boom", "zone_name": "afterschoolgames.club" },
+    { "pattern": "afterschoolgames.club/rattle-boom/*", "zone_name": "afterschoolgames.club" }
+  ],
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },

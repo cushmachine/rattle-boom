@@ -57,10 +57,12 @@ export class Net {
 
   /** Resolves with the welcome, or rejects with a reason a person can read. */
   connect(name) {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    // Resolved against the page's base like everything else, so a game served
-    // from a subdirectory still finds /room/ at the Worker's root.
-    const url = `${proto}//${location.host}/room/${this.code}`
+    // Relative to the page like every other file, so the same build finds its
+    // rooms at /room/ on localhost and at /rattle-boom/room/ on
+    // afterschoolgames.club, where the Worker owns only its own path.
+    const u = new URL(`room/${this.code}`, document.baseURI)
+    u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
+    const url = u.href
     return new Promise((resolve, reject) => {
       let ws
       try { ws = this.ws = new WebSocket(url) } catch (e) { reject(e.message); return }

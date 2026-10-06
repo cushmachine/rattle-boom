@@ -359,11 +359,32 @@ server's own source, `node_modules` — and runs the rooms. `wrangler`'s
 
 ```sh
 npx wrangler login     # once, by hand
-npm run deploy         # → https://rattle-boom.<your-subdomain>.workers.dev
+npm run deploy         # → https://afterschoolgames.club/rattle-boom/
 ```
 
+Live at **https://afterschoolgames.club/rattle-boom/** since 2026-10-06. The
+domain is one Worker per game, each owning its own path: the front door is the
+`asgc` repo's Worker and On Track Math is its own. This Worker claims
+`/rattle-boom` and `/rattle-boom/*` as route patterns in `wrangler.jsonc`, so a
+deploy here never touches the front door or another game, and a game's path
+route out-ranks the front door on its own path.
+
+A path route does not strip its prefix, so `server/worker.js` does: the files
+are uploaded from the repo root exactly as localhost serves them, and
+`run_worker_first` sends every `/rattle-boom/*` request through the Worker,
+which takes the prefix off before it asks the assets binding for the file (and
+puts it back on any redirect that comes back). The room socket is resolved
+relative to the page (`src/net.js`), so it is `/room/<code>` on localhost and
+`/rattle-boom/room/<code>` live, with no build step and no config telling the
+client where it is. `npm run dev` serves both: `localhost:8787/` and
+`localhost:8787/rattle-boom/`.
+
+`workers_dev` is off: one address to send people to. Right after a deploy the
+routes take a few seconds to settle, during which some paths can 404.
+
 Room links are made from whatever URL the page is on, so invites work from any
-domain the Worker is served at.
+domain the Worker is served at. The game is not on the front door's list of
+games yet; that is a line in `asgc`'s `public/index.html` and a deploy there.
 
 ### The old Pages deploy (solo only)
 
@@ -383,14 +404,6 @@ npx wrangler pages deploy dist --project-name=battleroom
 
 Stage into `dist/` rather than deploying `.` — otherwise `POLISH.md`,
 `BACKLOG.md` and `tools/` go public with it.
-
-**On `afterschoolgames.club/battleroom`:** that domain is a separate Pages
-project already serving a landing page and `/on-track-math/`. A Pages deploy
-**replaces the entire project**, and there is no local source for that site on
-this machine — so deploying the game into it would destroy it with nothing to
-restore from. Either find that source and add this as a `battleroom/`
-subdirectory, or put a Worker on the domain proxying `/battleroom/*` to the
-Pages URL. Do not point wrangler at that project without one of those.
 
 **Wrangler gotcha:** 4.142 delegates `pages` commands to Workers, and the
 delegated path fails on a plain folder of assets. Creating a Pages project needs

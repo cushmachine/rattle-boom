@@ -215,13 +215,36 @@ export class Room extends DurableObject {
 
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16)
 
+// On afterschoolgames.club this Worker owns /rattle-boom and /rattle-boom/*
+// and nothing else; the front door and every other game are other Workers. A
+// path route does not strip its prefix, so the prefix comes off here: the game
+// is built to run from any directory, and the files sit at the root of the
+// asset upload exactly as they do on localhost. That is why run_worker_first
+// names the prefix: an asset request has to come through here to be found.
+const PREFIX = '/rattle-boom'
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
-    // /room/<code> is the socket. Everything else is the static game, which
-    // the assets binding serves before this handler ever runs.
+    if (url.pathname === PREFIX) {
+      url.pathname = PREFIX + '/'
+      return Response.redirect(url.href, 301)
+    }
+    const prefixed = url.pathname.startsWith(PREFIX + '/')
+    if (prefixed) url.pathname = url.pathname.slice(PREFIX.length)
+
+    // /room/<code> is the socket.
     const m = url.pathname.match(/^\/room\/([A-Za-z0-9]{3,12})$/)
     if (m) return env.ROOMS.getByName(m[1].toUpperCase()).fetch(req)
-    return env.ASSETS.fetch(req)
+
+    // Everything else is the static game. Unprefixed, the assets binding has
+    // already answered before this handler ran; prefixed, it answers here, and
+    // a redirect it gives back (/index.html to /) gets its prefix put back.
+    const res = await env.ASSETS.fetch(new Request(url, req))
+    const loc = res.headers.get('Location')
+    if (!prefixed || !loc?.startsWith('/')) return res
+    const out = new Response(res.body, res)
+    out.headers.set('Location', PREFIX + loc)
+    return out
   },
 }
