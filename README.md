@@ -69,6 +69,7 @@ the rock table rather than the seed.
 | `SHIFT` | run — `runSpeed` times the crawl, legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |
+| `RMB` | hold to zoom: first person, 3.5x on the AR, 8x on the sniper |
 | `1` / `2` / wheel | AR / sniper |
 | `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
@@ -76,25 +77,27 @@ the rock table rather than the seed.
 | `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
 | `T` | tuning panel — frees the cursor so you can reach it |
 
-## Reading the marker
+## The crosshair
 
-Two things, two questions. The **crosshair** is where a *shot* goes, in every
-state, airborne included — it is drawn from the same ray `Combat.fire` casts, so
-it moves with your body all the way across a jump. The **ring** is where a
-*jump* ends, which only exists while you're gripping something or already
-committed. On the ground they sit on top of each other, because the aim line is
-the jump line. They part company the moment you commit or leave the surface, and
-that gap is the point: in flight there is no ring at all, because velocity was
-set at launch and no amount of aiming changes where you land.
+One crosshair, pinned to the middle of the screen and always the same size.
+Whatever is under it is what a shot hits and where a jump goes: `resolveAim` in
+`main.js` casts one ray out of the camera through the centre, and the round
+flies from your body to that point (`Combat.shotDir`) while a jump heads for the
+first rock along it. There is no ring on the rock any more (removed 2026-10-06);
+the HUD still gives the jump's range and flight time.
 
-Neither is pinned to screen centre — the camera rides a boom that swings, and
-with a shoulder offset the centre isn't where you go.
+- **centre dot lit** — you are gripping a rock and `SPACE` goes straight to the
+  rock under the crosshair.
+- **no dot** — open space (you'll drift until you hit a wall) or "over the
+  horizon": the line passes through the rock you're on, and `SPACE` crawls you
+  to the edge first, crouches and launches.
+- **grey, faded arms** — the round would stop short of what is under the
+  crosshair, nearly always on the lip of your own rock. Firing does nothing useful.
 
-- **orange** — a surface you can reach, with range and flight time on the HUD
-- **warm orange, "over the horizon"** — the line passes through the rock you're
-  on. Press `SPACE` anyway: it crawls you to the edge, crouches and launches.
-- **green** — committed, on its way. `SPACE` or `WASD` cancels.
-- **grey, no ring** — open space. Allowed; you'll drift until you hit a wall.
+Hold `RMB` to zoom: the camera eases into your head and the lens narrows to the
+gun's magnification (`adsZoomAR`, `adsZoomSniper`), your body fades out, and the
+mouse slows by the same factor so the crosshair moves the same distance across
+the screen. No scope overlay and no viewmodel — the crosshair is the sight.
 
 ## Shooting and being shot
 
@@ -118,11 +121,10 @@ shoot one and it pops and STAYS popped. Clear all ten and the range says so;
 **R** then warps a fresh wave in 45–120 m round you. (`droneRespawn` in
 config.js brings back the old trickle of replacements, if anyone wants it.) Hits, shots and accuracy are on the HUD.
 
-The shot is cast from your body along `player.aimDir`, the same vector the
-crosshair is drawn from — so what you see is what you hit. The bolt is *drawn*
-from the gun in your hand, which is a few degrees off at close range. That's
-deliberate: it reads as a weapon being held rather than as a beam from your
-navel.
+The shot leaves your body and converges on whatever is under the crosshair, so
+what you see is what you hit; the gun is posed along that same line. The round
+is *drawn* from the gun in your hand. That's deliberate: it reads as a weapon
+being held rather than as a beam from your navel.
 
 Drones are small against a 264 m room, so each carries an additive halo that
 holds up at 100 m and pulses slowly — movement in the corner of your eye is how
@@ -344,7 +346,7 @@ the aim only as far as the aim is worth trusting. See `_settleHeading` in
 
 ## Deliberately absent
 
-Team modes and the gate mode, first-person/ADS, anti-cheat. The
+Team modes and the gate mode, a scope overlay or viewmodel, anti-cheat. The
 gates are scenery — nothing is wired to them. `BACKLOG.md` has what's decided
 and why; `POLISH.md` is the working queue, including which wrong diagnoses have
 already been ruled out with measurements so nobody re-chases them.

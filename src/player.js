@@ -59,6 +59,10 @@ export class Player {
     // would knock a lined-up shot off target. The horizon banks; the crosshair
     // does not move.
     this.aimDir = new THREE.Vector3(0, 0, -1)
+    // Where the shot actually goes, when that is not quite the aim: the local
+    // player's rounds converge on the crosshair (Combat.shotDir), and the gun is
+    // drawn pointing there. Null for everyone else.
+    this.shotAim = null
 
     this.target = new THREE.Vector3()  // committed jump point
     this.targetNormal = null
@@ -854,7 +858,7 @@ Player.prototype._shoulder = function (w) {
   // The aim, brought into the space the TUCK_* axes live in — the model root's,
   // which is the body turned by modelYaw.
   _toPose.copy(this.orient).multiply(root.quaternion).invert()
-  _wantDir.copy(this.aimDir).applyQuaternion(_toPose).normalize()
+  _wantDir.copy(this.shotAim ?? this.aimDir).applyQuaternion(_toPose).normalize()
 
   _swing.setFromUnitVectors(_barrel, _wantDir)
   let ang = 2 * Math.atan2(Math.hypot(_swing.x, _swing.y, _swing.z), _swing.w)

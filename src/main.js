@@ -69,45 +69,11 @@ const lamp = new THREE.PointLight(0xdce8ff, 12, 20, 2)
 lamp.position.set(0, 1.2, 1.4)
 player.mesh.add(lamp)
 
-// --- jump target marker -----------------------------------------------------
-// Paint on the rock, not a ring hanging in front of it. Three things do that,
-// and dropping any one of them brings the float back:
-//   - depth tested, so the rock in front of it wins;
-//   - polygonOffset, because a decal sitting exactly ON a facet z-fights it,
-//     and a normal offset big enough to beat that would visibly hover;
-//   - a size in METRES, so it foreshortens and shrinks with range like the
-//     facet it is lying on.
-// The one concession to distance is markHold/markGrow below. The ticks share
-// the ring's material: one colour write tints the whole marker.
-const markMat = new THREE.MeshBasicMaterial({
-  color: 0xffb347, side: THREE.DoubleSide,
-  transparent: true, opacity: 0.95, fog: false,
-  depthWrite: false, // it is paint: it must not stop anything drawing behind it
-  polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-})
-const marker = new THREE.Mesh(new THREE.RingGeometry(0.80, 1.0, 44), markMat)
-// Four ticks off the diagonals. A bare ring is a blob once it is 20 px wide;
-// the broken outer edge is what still reads as a mark at 120 m.
-for (let i = 0; i < 4; i++) {
-  const span = 0.30
-  marker.add(new THREE.Mesh(
-    new THREE.RingGeometry(1.2, 1.46, 4, 1, i * Math.PI / 2 + Math.PI / 4 - span / 2, span),
-    markMat
-  ))
-}
-marker.renderOrder = 1
-marker.visible = false
-scene.add(marker)
-
-// The line is the single most useful thing on screen: it's the exact path
-// your body will take, drawn before you commit.
-const trace = new THREE.Line(
-  new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-  new THREE.LineBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.8, fog: false })
-)
-trace.frustumCulled = false // its bounds change every frame; culling misjudges it
-trace.visible = false
-scene.add(trace)
+// --- no jump marker --------------------------------------------------------
+// There used to be a ring painted on the rock you were pointed at and a line
+// out to it. Both went (2026-10-06) for a fixed crosshair in the middle of the
+// screen that a jump and a shot both go to — see resolveAim. The HUD still says
+// how far the jump is and how long the flight.
 
 // --- bloom ------------------------------------------------------------------
 // Neon without bloom is just flat bright paint. Loaded dynamically so a CDN
@@ -160,14 +126,8 @@ let aim = null
 let tuneOpen = false
 
 const input = new Input(renderer.domElement, document.getElementById('gate'))
-// The committed marker outlives `aim`, so the rock it is painted on has to be
-// remembered here — player.js keeps the point and the normal, not the surface.
-let jumpHost = null
 input.onJump = () => {
   if (combat.down) return
-  // Only a jump that is actually taken owns the host. SPACE in flight is a
-  // no-op in requestJump, so it must not quietly reassign it either.
-  if (player.mode === 'attached') jumpHost = aim?.object ?? null
   player.requestJump(aim)
 }
 // In a match R is a self-destruct rather than a free teleport: it costs you a
@@ -258,21 +218,21 @@ renderer.setAnimationLoop(now => {
   // Dead is dead: the body still drifts where it was going, but nothing you
   // press reaches it until the respawn. Bots get the same rule by skipping
   // their update outright (bots.js).
+  updateZoom(dt)
   player.update(dt, combat.down ? NO_INPUT : input)
   input.flush()
   combat.update(dt, player)
+  // The camera before the trigger: the shot goes where the centre of THIS
+  // frame's view is, and resolveAim is what tells Combat where that is.
+  updateCamera(camera, player, world, dt, zoom)
+  aim = resolveAim()
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // from the impact through combat.onHit.
   if (input.firing && !combat.down) combat.fire(player)
   match?.update(dt)
-  updateCamera(camera, player, world, dt)
   fadeBody()
-
-  // Resolved in EVERY state, not just attached. The shot exists whenever the
-  // trigger does, and the crosshair is placed from this — see updateMarker.
-  aim = resolveAim()
-  updateMarker()
+  updateReticle()
   updateHud()
   updateVitals(dt)
   updateIncoming(dt)
@@ -353,6 +313,8 @@ function fadeBody() {
   // out through the threshold. The boom is eased already; easing this too would
   // put the fade a further frame behind the thing it is hiding.
   bodyFade = CFG.bodyFadeMin + (1 - CFG.bodyFadeMin) * t * t * (3 - 2 * t)
+  // Zoomed, you are looking out of the head: the body goes entirely.
+  bodyFade *= 1 - zoom.ads
 
   const solid = bodyFade > 0.995
   for (const m of bodyMaterials()) {
@@ -367,205 +329,97 @@ function fadeBody() {
 }
 
 /**
- * Cast from the BODY along the player's own aim, never from the camera. The
- * camera swings on its boom as the roll comes round; if aim came from it, a
- * lined-up shot would drift every time you crossed an edge.
+ * EVERYTHING AIMS AT THE MIDDLE OF THE SCREEN.
+ *
+ * The crosshair is pinned to the centre and never moves; what it is over is
+ * what a shot hits and what a jump lands on. One ray answers both: out of the
+ * camera, through the centre, starting level with the body rather than at the
+ * lens so a rock beside the boom cannot catch it.
+ *
+ *   SHOT — the ray's stop through everything shootable becomes
+ *          combat.aimPoint, and the round flies from the BODY to it
+ *          (Combat.shotDir). The origin stays the body's, so the rock you are
+ *          gripping still cannot be shot through. If something between the
+ *          body and that point would stop the round first — the lip of your
+ *          own rock, mostly — the crosshair breaks (`shotBlocked`): what you
+ *          see is not what you would hit.
+ *   JUMP — the ray's first rock that is not the one you are on. If a straight
+ *          line from the body to it would go through your own rock, SPACE
+ *          crawls you to the edge first, exactly as before.
+ *
+ * This replaces the shot cast straight down the body's aim with a crosshair
+ * projected wherever it landed, which put the crosshair anywhere on screen and
+ * needed a ring on the rock to say where a jump would go.
  */
+const _fwd = new THREE.Vector3()
+const _from = new THREE.Vector3()
+const _centre = new THREE.Vector3()
+const _aimPoint = new THREE.Vector3()
+const _gun = new THREE.Vector3()
 function resolveAim() {
-  const dir = player.aimDir
+  camera.getWorldDirection(_fwd)
+  const skip = Math.max(0, _from.copy(player.pos).sub(camera.position).dot(_fwd))
+  _from.copy(camera.position).addScaledVector(_fwd, skip)
 
-  // Two different questions, so two different answers, and conflating them is
-  // what put the bolt and the crosshair 47 px apart over the horizon:
-  //   `shot`  — where the BULLET stops, from Combat's own maths, drones and the
-  //             rock under your feet included. The crosshair is placed from it.
-  //   `point` — where a JUMP would land. requestJump copies it into
-  //             player.target and the approach crawl steers by it, so a drone
-  //             must never get into it and the rock you are on must stay
-  //             ignored: a launch grazing your own surface has to clear it.
+  combat.aimPoint = _aimPoint.copy(combat.traceRay(_from, _fwd, combat.localId, _centre).point)
+  const dir = combat.shotDir(player)
+  player.shotAim = dir === player.aimDir ? null : _gun.copy(dir)
   const stop = combat.trace(player, _shot)
+  const want = player.pos.distanceTo(_aimPoint)
+  const shotBlocked = (!!stop.surface && stop.surface.object === player.host) || stop.dist < want - 1.5
   const shot = stop.point
 
-  // The DEAD TRIGGER. The bolt is stopped by the rock you are gripping — right,
-  // and unannounced: you pull and nothing happens, with the HUD talking about
-  // the jump. Anything else that stops a shot is a thing you were shooting at;
-  // your own stone is the one case where firing is simply pointless, so it is
-  // the one case the crosshair has to own. It is a state, not an event — you
-  // crawl through it constantly — so the cue is quiet. See the `blocked` class
-  // in index.html.
-  //
-  // Not the same test as `blocked` below, deliberately. That one is a threshold
-  // on the aim — more than 6 degrees into your own face and a straight line to
-  // the jump point would go through the rock; this asks where the BULLET
-  // actually stops, which is the only thing the trigger cares about. They come
-  // apart in a band: measured on one rock, an aim 7 to 9 degrees under the
-  // horizon is over the horizon for the JUMP and still clears the stone for the
-  // shot, which flies 131 m. The crosshair stays clear through that band and
-  // only breaks at 10 degrees, where the bolt really does die 5 m out.
-  const shotBlocked = !!stop.surface && stop.surface.object === player.host
-
-  // A straight line to anywhere else on your own convex rock goes through the
-  // rock. Rather than refuse, commit: SPACE will crawl you to the edge first.
-  // Grounded only: airborne there is no rock under your feet, player.normal is
-  // the face you last let go of, and a shot back past it hits nothing at all.
-  if (player.grounded && dir.dot(player.normal) < -0.1) {
-    return {
-      point: player.pos.clone().addScaledVector(dir, 60),
-      shot, shotBlocked,
-      normal: player.normal,
-      blocked: true,
-      reason: 'over the horizon — SPACE crawls you there',
-    }
+  const hit = world.sweep(_from, _fwd, 2000, player.host)
+  if (!hit) {
+    return { point: _from.clone().addScaledVector(_fwd, 220), shot, shotBlocked, normal: null, blocked: false, open: true }
   }
-
-  const real = world.sweep(player.pos, dir, 2000, player.host)
-  if (real) {
-    // `object` is only for the marker: it caps the decal against the rock's
-    // own size. Nothing about aiming or jumping reads it.
-    return { point: real.point, shot, shotBlocked, normal: real.normal, object: real.object, blocked: false, open: false }
-  }
-
+  // A straight line to it through your own convex rock: SPACE crawls you to the
+  // edge first. Grounded only: in flight there is no rock under your feet.
+  const toward = hit.point.clone().sub(player.pos).normalize()
+  const blocked = player.grounded && toward.dot(player.normal) < -0.1
   return {
-    point: player.pos.clone().addScaledVector(dir, 220),
-    shot, shotBlocked,
-    normal: null, blocked: false, open: true,
+    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false,
+    reason: blocked ? 'over the horizon — SPACE crawls you there' : undefined,
   }
 }
 
-const OK = new THREE.Color(0xffb347)     // a surface you can reach
-const WAIT = new THREE.Color(0xff9b4a)   // reachable, but crawl there first
-const GO = new THREE.Color(0x8dffa8)     // committed, on its way
-const VOID = new THREE.Color(0x7f93ad)   // open space
-const _ringUp = new THREE.Vector3(0, 0, 1)
-
-function currentMark() {
-  if (player.mode === 'approach' || player.mode === 'crouch') {
-    return { point: player.target, normal: player.targetNormal, tint: GO, ghost: false, host: jumpHost }
-  }
-  // Airborne there is no jump to mark: velocity was set at launch and the aim
-  // cannot steer it, so a ring on the aim point would be the wrong promise.
-  if (player.mode !== 'attached') return null
-  return {
-    point: aim.point,
-    normal: aim.open ? null : aim.normal,
-    tint: aim.blocked ? WAIT : aim.open ? VOID : OK,
-    host: aim.object ?? null,
-    // Over the horizon: the point is 60 m down the aim INSIDE your own rock,
-    // and aim.normal is the face under your feet, not a face you can land on.
-    // There is nothing to paint, so that state says so — see updateMarker.
-    ghost: !!aim.blocked,
-  }
-}
-
-const _proj = new THREE.Vector3()
-// Held across frames rather than cloned per frame: aim.shot points AT this, and
-// nothing outside updateMarker keeps it past the frame it was written on.
+// Held across frames rather than cloned per frame: aim.shot points AT this.
 const _shot = new THREE.Vector3()
 
 /**
- * The crosshair and the ring answer different questions, so they are placed
- * from different things.
- *
- * CROSSHAIR — where the SHOT stops, which is `aim.shot`: Combat.trace(), the
- * same call fire() pulls the trigger with, so drones and the rock under your own
- * feet are both in it. That last bit is the point of the pass — aim into your
- * own rock and the crosshair now sits where the bolt actually dies, a couple of
- * metres away, instead of on a 60 m ghost point inside the stone.
- *
- * A crosshair is ONE pixel and a shot is a ray, and the camera hangs camHeight
- * (1.46 m) off that ray, so the ray does not project to a point — it projects to
- * a line, and only one range along it can be truthful. Picking the range is
- * therefore the whole design of this thing, and the miss for a target at range x
- * when the crosshair is placed from range R is h·(R − x)/(R + camDist): zero at
- * R, and h at x = 0. Two consequences decide it. A FIXED R is a trap: at R = 60
- * a drone on the far wall at 230 m sits 3.8 m off the line, past the 2.4 m
- * target radius, so a long shot under the crosshair would be a guaranteed miss.
- * Placing it at the true stop instead bounds the error by h = 1.46 m at every
- * range, always inside the drone. And putting drones into the trace makes it
- * exact where it matters: the moment the ray is within a drone's radius — which
- * is the moment the shot would kill it — the stop IS the drone, so the crosshair
- * is dead on the thing you are shooting at, at whatever range that is. It stays
- * approximate only while you are off target, where there is nothing to lie about.
- * The residual is camHeight; the only cure is a boom with no perpendicular
- * offset, and casting from the camera instead is forbidden — see the aim-drift
- * invariant in README.md.
- *
- * It used to be placed off the jump marker
- * instead, which had no answer in flight: aim was resolved while attached only,
- * this bailed out with no mark, and the crosshair stayed frozen wherever the
- * last frame on the ground had left it while the body tumbled out from under
- * it. Measured 270 px — a third of the screen — and a drone dead under the
- * crosshair was 0 for 20.
- *
- * RING — where a JUMP ends. Only while you are attached, where the aim line is
- * the jump line, or already committed, where the target is fixed. In flight
- * there is nothing to paint, and the crosshair moving alone against an empty
- * field is the cue that you are shooting rather than choosing a rock.
- *
- * They part company during a commit too: green ring on the rock you are going
- * to, crosshair down the gun. That gap is information, not a bug.
+ * The crosshair never moves, so all that is left is what it says.
+ *   `blocked` — the round would stop short of what is under it (your own rock,
+ *               mostly). The arms go grey and break.
+ *   `jump`    — gripping a rock with another rock under the crosshair that a
+ *               SPACE goes straight to: the centre dot lights. Over the horizon
+ *               or open space, it stays dark.
  */
-function updateMarker() {
-  _proj.copy(aim.shot).project(camera)
-  // Behind the camera projects to nonsense, and leaving the crosshair where it
-  // was is exactly the failure above. Only the ray's direction places it, so
-  // fall back to a point 60 m down the ray: the camera hangs 6 m back along
-  // that same ray, so a point 60 m up it is always in front of the lens.
-  if (_proj.z >= 1) _proj.copy(player.pos).addScaledVector(player.aimDir, 60).project(camera)
-  reticle.style.left = `${(_proj.x * 0.5 + 0.5) * innerWidth}px`
-  reticle.style.top = `${(-_proj.y * 0.5 + 0.5) * innerHeight}px`
-
-  const mark = currentMark()
-  trace.visible = !!mark
-  marker.visible = !!mark && !!mark.normal
-  // 'locked' is a promise about the JUMP, so it stays with the state that can
-  // take one. Off the shot it would burn all the way across a flight — every
-  // shot lands on something in a closed room — and mean nothing.
-  reticle.classList.toggle('locked', player.mode === 'attached' && !aim.blocked && !aim.open)
-  // ...and 'blocked' is about the SHOT, so it holds in every state and wins over
-  // 'locked' where both are true: near enough to grazing, the rock you are on is
-  // still a rock you could jump off and already a rock your bolt dies in, and
-  // the dead trigger is the more useful half of that to be told about.
+function updateReticle() {
+  reticle.classList.toggle('jump', player.mode === 'attached' && !aim.blocked && !aim.open)
   reticle.classList.toggle('blocked', aim.shotBlocked)
-  if (!mark) return
+}
 
-  marker.material.color.copy(mark.tint)
-  trace.material.color.copy(mark.tint)
-
-  if (marker.visible) {
-    if (mark.ghost) {
-      // No surface: billboard it and show it through the rock. A ring that
-      // ignores depth is exactly right here and wrong everywhere else — facing
-      // the camera is what stops it reading as a decal that came unstuck.
-      markMat.depthTest = false
-      marker.position.copy(mark.point)
-      marker.quaternion.copy(camera.quaternion)
-    } else {
-      markMat.depthTest = true
-      // 4 cm, same as the contact patch in world.js. polygonOffset does the
-      // real work; this is only insurance at a grazing angle.
-      marker.position.copy(mark.point).addScaledVector(mark.normal, 0.04)
-      marker.quaternion.setFromUnitVectors(_ringUp, mark.normal)
-    }
-    // True metres out to markHold, then it holds its on-screen size up to
-    // markGrow — a 120 m target is otherwise a couple of pixels. The cap is the
-    // load-bearing half: let it grow freely and a far marker comes out wider
-    // than the rock it is on and hangs off the silhouette, which is the float
-    // all of this exists to kill.
-    const d = camera.position.distanceTo(mark.point)
-    const grow = Math.min(CFG.markGrow, Math.max(1, d / CFG.markHold))
-    // ...and never wider than the rock it is on. A marker that overhangs the
-    // silhouette is a marker hanging in space again, and at 120 m the far end
-    // of the field is full of 5 m rocks. 1.46 is the tick radius in the
-    // geometry above; walls have no radius and want no cap.
-    const r = mark.host?.userData.radius
-    const cap = r ? r * 0.62 / 1.46 : Infinity
-    marker.scale.setScalar(Math.min(CFG.markSize * grow, Math.max(CFG.markSize, cap)))
-  }
-
-  const p = trace.geometry.attributes.position
-  p.setXYZ(0, player.pos.x, player.pos.y, player.pos.z)
-  p.setXYZ(1, mark.point.x, mark.point.y, mark.point.z)
-  p.needsUpdate = true
+// --- right-click zoom ---------------------------------------------------------
+// Hold RMB: the camera eases into the eye and the lens narrows to the gun's
+// magnification (camera.js does the optics). Your own body fades out with it —
+// there is no viewmodel; a gun drawn into the view would have to look like a
+// real FPS gun, and a crosshair over the world is all a zoom needs.
+let adsT = 0
+let adsMag = CFG.adsZoomAR
+const zoom = { ads: 0, mag: 1 }
+function updateZoom(dt) {
+  const want = input.ads && !combat.down
+  const step = CFG.adsTime > 0 ? dt / CFG.adsTime : 1
+  adsT = want ? Math.min(1, adsT + step) : Math.max(0, adsT - step)
+  const target = combat.weapon.name === 'SNIPER' ? CFG.adsZoomSniper : CFG.adsZoomAR
+  adsMag += (target - adsMag) * (1 - Math.exp(-14 * dt))
+  zoom.ads = adsT * adsT * (3 - 2 * adsT)
+  zoom.mag = adsMag
+  // The mouse turns the view the same distance across the SCREEN however far
+  // in you are, which means dividing it by the magnification.
+  const k = (1 + (CFG.adsSens - 1) * zoom.ads) / Math.pow(Math.max(1, adsMag), zoom.ads)
+  input.dx *= k
+  input.dy *= k
 }
 
 let hitFlash = 0

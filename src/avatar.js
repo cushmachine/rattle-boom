@@ -25,7 +25,8 @@ export function pack(id, p, extra = {}) {
     id,
     p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)],
     q: [r3(p.orient.x), r3(p.orient.y), r3(p.orient.z), r3(p.orient.w)],
-    a: [r3(p.aimDir.x), r3(p.aimDir.y), r3(p.aimDir.z)],
+    // The way the gun points, which for the local player is the converged shot.
+    a: (a => [r3(a.x), r3(a.y), r3(a.z)])(p.shotAim ?? p.aimDir),
     v: p.mode === 'flying' ? [r2(p.vel.x), r2(p.vel.y), r2(p.vel.z)] : 0,
     m: Math.max(0, MODES.indexOf(p.mode)),
     c: p.crawling ? (p.running ? 2 : 1) : 0,

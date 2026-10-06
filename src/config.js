@@ -159,18 +159,17 @@ export const CFG = {
                           // roughly 100 deg/s involuntary camera is where people
                           // start to complain, so it sits under that. 0 turns the
                           // settle off, and a roll then rides through landings.
-  // --- the landing marker ---
-  // It is a decal on the facet you are about to land on, sized in METRES so it
-  // takes perspective (see main.js). These two dials are the fight between
-  // "painted on the rock" and "findable at 120 m".
-  markSize: 1.05,         // m, outer radius of the ring. About a body and a half
-                          // across, so it reads as somewhere you could stand
-  markHold: 26,           // m. Inside this it is true size and nothing else;
-                          // past it, it grows to hold its on-screen size
-  markGrow: 2.6,          // cap on that growth. THE one that matters: uncapped,
-                          // a 120 m marker comes out wider than the rock it is
-                          // on and hangs off the silhouette, which is the float
-                          // the decal was drawn to fix
+  // --- right-click zoom ---
+  // Hold RMB and the camera drops into your eye at this magnification: a
+  // rifle's own optic, not a scope overlay. Magnification in the optics sense —
+  // the half-angle's tangent divides by it — so 8x is 8x whatever fov is set to.
+  adsZoomAR: 3.5,
+  adsZoomSniper: 8,
+  adsTime: 0.12,          // s from hip to eye, and back
+  adsSens: 1,             // 1 = the mouse turns the view the same distance on
+                          // screen zoomed as not (sensitivity divided by the
+                          // zoom); lower is slower
+  adsEye: 0.55,           // m from body centre to the eye, along the view's up
 
 
   // --- sound (src/audio.js) ---
@@ -445,9 +444,6 @@ export const TUNABLES = [
   ['droneBoltSpeed', 10,  160, 2],
   ['droneHitRadius', 0.5, 5,   0.1],
   ['rollLevel',      0,   6,   0.1],
-  ['markSize',       0.4, 4,   0.05],
-  ['markHold',       6,   120, 1],
-  ['markGrow',       1,   6,   0.1],
   ['sfxVolume',      0,   1,   0.02],
   ['sfxSamples',     0,   1,   1],
   ['arPitch',        0.5, 3,   0.01],
@@ -490,6 +486,10 @@ export const TUNABLES = [
   ['ventBoost',      1,   4, 0.1],
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
+  ['adsZoomAR',      1,  8,   0.25],
+  ['adsZoomSniper',  1,  16,  0.5],
+  ['adsTime',        0,  0.5, 0.01],
+  ['adsSens',        0.2, 2,  0.05],
   ['botAim',         0, 0.08, 0.002],
   ['botFlightAim',   0,  8, 0.25],
   ['droneSpawnMin',  10, 150, 5],

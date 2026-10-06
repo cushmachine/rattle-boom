@@ -14,6 +14,7 @@ const _up = new THREE.Vector3(0, 1, 0)
 const _los = new THREE.Vector3()   // drone -> you. Kept off _oc: raySphere owns that
 const _bp = new THREE.Vector3()
 const _stop = new THREE.Vector3()  // where a shot ends. Kept off _mid: _streak owns that
+const _conv = new THREE.Vector3()  // body -> crosshair point, see shotDir
 const _hitAt = new THREE.Vector3() // where an AR round connected. Off _stop: trace owns that
 const WHITE = new THREE.Color(0xffffff)
 // How long a drone stays white after a round that did not kill it. Not a CFG
@@ -139,6 +140,7 @@ export class Combat {
     // and still not shoot itself. Empty in solo, so solo is unchanged.
     this.bodies = []
     this.localId = 'me'
+    this.aimPoint = null   // where the centre of the screen points; main.js sets it
     this.lastBy = null     // who last hurt you, for the kill credit
     this.onFire = null     // fn(weapon, origin, dir) — a round of OURS left
     this.onBodyHit = null  // fn(ownerId, body, damage, weapon, at) — someone's
@@ -727,11 +729,23 @@ export class Combat {
    * shoot-through-your-own-rock exploit, and an AR round launched from here
    * inherits it for free.
    *
-   * Whether a shot should instead come from the camera is an open question. When
-   * it is answered these two lines are what change, and nothing else asks.
+   * The DIRECTION now answers to the crosshair, which is pinned to the middle
+   * of the screen: main.js casts a ray out of the camera through the centre and
+   * hands its stop over as `aimPoint`, and the round flies from the body to
+   * THAT point — the standard third-person convergence. The origin stays the
+   * body's, so everything above about your own rock still holds. A point that
+   * is not well in front of the body (the centre ray found something between
+   * the lens and you) falls back to the body's own aim.
    */
   shotOrigin(player) { return player.pos }
-  shotDir(player) { return player.aimDir }
+  shotDir(player) {
+    const p = this.aimPoint
+    if (!p) return player.aimDir
+    _conv.copy(p).sub(player.pos)
+    const d = _conv.length()
+    if (d < 2 || _conv.dot(player.aimDir) < d * 0.5) return player.aimDir
+    return _conv.divideScalar(d)
+  }
 
   /**
    * Pull the trigger. Returns true if a round LEFT — not whether it hit, which

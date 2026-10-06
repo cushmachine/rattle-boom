@@ -5,12 +5,14 @@ orientation feel good** — nothing else is worth building until that's answered
 
 ## Next up (pinned 2026-10-06)
 
-1. **Right-click first-person zoom (ADS).** Spec under "Raised 2026-10-02"
-   below: a fixed viewmodel of the active gun, scope zoom on the sniper.
-2. **Fix the jump landing indicator.** The paint-on-the-rock target marker
-   (`marker` in `src/main.js`, "jump target marker"). Charles flagged it as
-   broken; exactly what is wrong has not been written down yet. Get the
-   symptom from him (or a screenshot) before touching it.
+- ~~**Right-click first-person zoom.**~~ Done 2026-10-06, to Charles's
+  clarified spec: a magnified first-person view (3.5x AR, 8x sniper), no scope
+  and no viewmodel. See "The crosshair" in README.md.
+- ~~**Fix the jump landing indicator.**~~ Removed instead, along with the
+  orange rangefinder: one fixed CS-style crosshair in the screen centre that
+  shots converge on and jumps go to. Playtest whether jumping without a ring on
+  the rock still works; the centre dot lighting is the only "you can jump
+  there" cue left.
 
 ## Decided
 
@@ -118,7 +120,7 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   place variation is wanted (feet are never identical). Remote players and
   bots should step too, panned, much quieter — footsteps are information.
 
-- **Right-click: first-person zoom (ADS).** Hold RMB to drop into first person
+- ~~**Right-click: first-person zoom (ADS).**~~ Done 2026-10-06 (no viewmodel, by choice). Original note: Hold RMB to drop into first person
   down the barrel; release to go back. Was POLISH.md #10; third person stays
   the default (decided in this file). Requirements from the playtest: the gun
   is VISIBLE in first person, looks good, and is FIXED in the view — no bob,
@@ -151,7 +153,7 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   the intensity, shorten the range, and/or lift it further off the surface.
   Its job is only that you never lose yourself against a dark face.
 
-- **A normal crosshair.** Replace the orange ring-and-ticks jump marker with a
+- ~~**A normal crosshair.**~~ Done 2026-10-06 (see Next up). Original note: Replace the orange ring-and-ticks jump marker with a
   plain crosshair. The jump target still has to be readable somehow — the
   marker is what tells you whether SPACE lands you somewhere — so either keep
   a much quieter cue for it (a small dot on the surface, or tinting the

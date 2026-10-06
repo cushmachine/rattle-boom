@@ -46,6 +46,15 @@ let reach = CFG.camDist
 let lifted = 0
 // First frame of all, so the spawn below is treated as the teleport it is.
 let fresh = true
+// The chase camera's own eased pose, kept apart from the camera because zoom
+// blends the camera away from it: the boom carries on easing underneath, so
+// letting go of the zoom lands back on a chase cam that is already caught up.
+const tpPos = new THREE.Vector3()
+const tpQuat = new THREE.Quaternion()
+const _eye = new THREE.Vector3()
+const _fpQuat = new THREE.Quaternion()
+// The lens without zoom, eased toward the flight boost. Zoom divides it after.
+let fovBase = CFG.fov
 
 /**
  * How long the boom actually is this frame, after the sweep cut it and the ease
@@ -94,7 +103,7 @@ const LEVEL_EASE = 2.5    // 1/s, proportional term so it eases out at the end
  * carried crawl heading, which can be a long way off the aim, and the shot is
  * composed the same either way.
  */
-export function updateCamera(camera, player, world, dt) {
+export function updateCamera(camera, player, world, dt, zoom = null) {
   const aim = player.aimDir
 
   // A spawn or a respawn TELEPORTS the body, and nothing tells the camera: it is
@@ -257,16 +266,37 @@ export function updateCamera(camera, player, world, dt) {
   reach = warped ? free : reach + (free - reach) * (1 - Math.exp(-rate * dt))
   _want.copy(player.pos).addScaledVector(_off, reach)
 
-  camera.position.lerp(_want, warped ? 1 : 1 - Math.exp(-CFG.camPosSmooth * dt))
+  if (warped) tpPos.copy(_want)
+  else tpPos.lerp(_want, 1 - Math.exp(-CFG.camPosSmooth * dt))
 
   // Point down the view axis from wherever the camera actually ended up. The old
   // code looked at a spot 140 m down the aim FROM THE BODY, and that is what tied
   // the frame to the boom: move the camera off the boom by any means and the
   // figure slid. A direction that never asks where the camera is cannot.
-  _focus.copy(camera.position).addScaledVector(_view, FOCUS)
-  _m.lookAt(camera.position, _focus, _viewUp)
+  _focus.copy(tpPos).addScaledVector(_view, FOCUS)
+  _m.lookAt(tpPos, _focus, _viewUp)
   _q.setFromRotationMatrix(_m)
-  camera.quaternion.slerp(_q, warped ? 1 : 1 - Math.exp(-CFG.camRotSmooth * dt))
+  if (warped) tpQuat.copy(_q)
+  else tpQuat.slerp(_q, 1 - Math.exp(-CFG.camRotSmooth * dt))
+
+  // RIGHT-CLICK ZOOM. `ads` is 0 at the hip and 1 at the eye, already eased by
+  // main.js. At the eye the camera sits in the head and looks EXACTLY down the
+  // aim, with no lag and no lift: the boom's smoothing is what makes a chase
+  // cam pleasant and an optic sway, and the lift exists to keep a body in frame
+  // that is not drawn up here. Up is the chase cam's carried up, so the horizon
+  // does not turn as you raise the gun.
+  const ads = zoom?.ads ?? 0
+  if (ads > 0) {
+    _eye.copy(player.pos).addScaledVector(_camUp, CFG.adsEye)
+    _focus.copy(_eye).add(aim)
+    _m.lookAt(_eye, _focus, _camUp)
+    _fpQuat.setFromRotationMatrix(_m)
+    camera.position.lerpVectors(tpPos, _eye, ads)
+    camera.quaternion.slerpQuaternions(tpQuat, _fpQuat, ads)
+  } else {
+    camera.position.copy(tpPos)
+    camera.quaternion.copy(tpQuat)
+  }
 
   // Everything that projects a world point onto the screen — the crosshair, the
   // marker's on-screen size — runs before the renderer does, and the renderer is
@@ -275,11 +305,19 @@ export function updateCamera(camera, player, world, dt) {
   camera.updateMatrixWorld()
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert()
 
-  // Widening the lens with speed is most of what sells a jump as fast.
+  // Widening the lens with speed is most of what sells a jump as fast. Not
+  // through an optic, though: zoomed, the base is the plain fov.
   const t = Math.min(1, player.vel.length() / Math.max(1, CFG.jumpSpeed))
   const targetFov = CFG.fov + CFG.fovFlightBoost * t
-  if (Math.abs(camera.fov - targetFov) > 0.01) {
-    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-5 * dt))
+  fovBase += (targetFov - fovBase) * (1 - Math.exp(-5 * dt))
+  const base = fovBase + (CFG.fov - fovBase) * ads
+  // Magnification is the half-angle's tangent divided, eased in log space so
+  // 1x to 8x feels even rather than all happening at the end.
+  const mag = Math.pow(Math.max(1, zoom?.mag ?? 1), ads)
+  const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(base) / 2) / mag)
+  const fov = THREE.MathUtils.radToDeg(2 * half)
+  if (Math.abs(camera.fov - fov) > 1e-3) {
+    camera.fov = fov
     camera.updateProjectionMatrix()
   }
 }

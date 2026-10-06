@@ -33,53 +33,41 @@
   body { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
   canvas { display: block; }
 
-  /* --- crosshair --- */
-  /* Positioned from JS onto the projected aim point, not pinned to the centre
-     of the screen — the camera rides a boom that swings, and with a shoulder
-     offset the centre isn't where you shoot. */
+  /* --- crosshair ---
+     Counter-Strike style: four short arms round a gap, pinned to the middle of
+     the screen and always the same size in pixels. Shots and jumps both go to
+     whatever is under it (resolveAim in main.js), and zoom changes the lens,
+     never the crosshair. A dark outline (drop-shadow, so it follows the arms
+     and not the box) keeps it readable over a lit suit or a bright wall. */
   #reticle {
-    position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
-    transform: translate(-50%, -50%); pointer-events: none;
+    position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none;
+    --xh: #5dff8f; --len: 7px; --gap: 4px; --w: 2px;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 0 1px rgba(0, 0, 0, .6));
   }
-  #reticle::before, #reticle::after {
-    content: ''; position: absolute; background: var(--ink); opacity: .85;
+  #reticle .arm { position: absolute; background: var(--xh); }
+  #reticle .arm.n, #reticle .arm.s { width: var(--w); height: var(--len); left: calc(var(--w) / -2); }
+  #reticle .arm.e, #reticle .arm.w { height: var(--w); width: var(--len); top: calc(var(--w) / -2); }
+  #reticle .arm.n { bottom: var(--gap); }
+  #reticle .arm.s { top: var(--gap); }
+  #reticle .arm.e { left: var(--gap); }
+  #reticle .arm.w { right: var(--gap); }
+  /* Gripping a rock with another rock under the crosshair: SPACE goes straight
+     there, and the centre dot says so. */
+  #reticle .dot {
+    position: absolute; width: var(--w); height: var(--w); left: calc(var(--w) / -2); top: calc(var(--w) / -2);
+    background: var(--xh); opacity: 0;
   }
-  #reticle::before { left: 50%; top: 0; width: 1px; height: 100%; margin-left: -.5px; }
-  #reticle::after  { top: 50%; left: 0; height: 1px; width: 100%; margin-top: -.5px; }
-  #reticle.locked::before, #reticle.locked::after { background: var(--accent); }
-  /* Aiming into the rock you are STANDING on. The bolt dies on your own stone a
-     metre out, so the trigger does nothing, and until now the only hint was the
-     crosshair sitting at your own feet. The arms go grey and break in the
-     middle: grey is already what the marker means by "nothing there" (open
-     space), and a line with a hole in it is the shot not getting through. It
-     stays a thin monochrome cross with no glow and no motion on purpose — this
-     is a state you crawl through every time you look down, not an alarm. Listed
-     after .locked so it wins where both are true, and before .hit, which cannot
-     co-occur anyway: a shot that dies in your own rock hits nothing. */
-  #reticle.blocked::before {
-    background: linear-gradient(180deg, var(--dim) 0 36%, transparent 36% 64%, var(--dim) 64%);
-  }
-  #reticle.blocked::after {
-    background: linear-gradient(90deg, var(--dim) 0 36%, transparent 36% 64%, var(--dim) 64%);
-  }
-  #reticle.blocked::before, #reticle.blocked::after {
-    /* drop-shadow, not box-shadow: it follows the ALPHA of what is drawn, so the
-       gap in the middle stays a gap. box-shadow blurs the whole 22 px border box
-       and fills the break back in with a dark smudge — which is the one thing
-       this state has to show. The halo is here because the state's own colour is
-       quiet and the thing it is most often drawn over is your own lit suit: a
-       thin grey line on a bright shoulder is invisible without it. */
-    filter: drop-shadow(0 0 2px rgba(0, 0, 0, .9));
-  }
-  #reticle.hit::before, #reticle.hit::after {
-    background: #fff; box-shadow: 0 0 6px #ff3d6e;
-  }
-  /* A drone has a health pool now, so a connecting round and a dead drone are
-     two different results and the crosshair has to say which. Listed after .hit
-     because it only ever rides on top of it. */
-  #reticle.killed::before, #reticle.killed::after {
-    box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e;
-  }
+  #reticle.jump .dot { opacity: 1; }
+  /* The round would stop short of what is under the crosshair — your own rock,
+     mostly — so the arms go grey and see-through: the trigger will do nothing
+     useful. Quiet on purpose; you pass through it every time you look down. */
+  #reticle.blocked { --xh: #8b97ab; }
+  #reticle.blocked .arm { opacity: .55; }
+  #reticle.hit { --xh: #fff; }
+  #reticle.hit .arm { box-shadow: 0 0 6px #ff3d6e; }
+  /* A drone has a health pool, so a connecting round and a kill are two
+     results. Listed after .hit because it only ever rides on top of it. */
+  #reticle.killed .arm { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
 
   /* --- hit marker ---
      The X that snaps out round the crosshair when a round CONNECTS. The cross
@@ -381,7 +369,7 @@
 </style>
 </head>
 <body>
-  <div id="reticle"><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
+  <div id="reticle"><i class="arm n"></i><i class="arm s"></i><i class="arm e"></i><i class="arm w"></i><b class="dot"></b><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
 
   <div id="hurt"></div>
 
@@ -421,7 +409,7 @@
 
   <div id="down"><div><b>DOWN</b><span>respawning…</span></div></div>
 
-  <div id="keys">WASD crawl, or nudge in flight · SHIFT run · mouse aim · LMB fire
+  <div id="keys">WASD crawl, or nudge in flight · SHIFT run · mouse aim · LMB fire · RMB zoom
 1 AR — rounds FLY, so lead a crosser past ~75 m · 2 SNIPER — instant
 hold the trigger and it overheats: let go, or swap · wheel swaps
 SPACE jump — crawls to the edge first if it must · Q/E roll

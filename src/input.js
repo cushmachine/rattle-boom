@@ -12,6 +12,7 @@ export class Input {
     this.locked = false
     this.suppressGate = false // tuning panel is up; don't cover it
     this.firing = false
+    this.ads = false          // right mouse held: zoom
     this.onJump = () => {}
     this.onRespawn = () => {}
     this.onToggleTune = () => {}
@@ -27,13 +28,19 @@ export class Input {
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas
       gate.style.display = (this.locked || this.suppressGate) ? 'none' : 'grid'
-      if (!this.locked) { this.keys.clear(); this.firing = false }
+      if (!this.locked) { this.keys.clear(); this.firing = false; this.ads = false }
     })
 
     document.addEventListener('mousedown', e => {
       if (this.locked && e.button === 0) this.firing = true
+      if (this.locked && e.button === 2) this.ads = true // held, not toggled
     })
-    document.addEventListener('mouseup', e => { if (e.button === 0) this.firing = false })
+    document.addEventListener('mouseup', e => {
+      if (e.button === 0) this.firing = false
+      if (e.button === 2) this.ads = false
+    })
+    // Right-click is the zoom: no browser menu over the game.
+    document.addEventListener('contextmenu', e => { if (this.locked) e.preventDefault() })
 
     document.addEventListener('wheel', e => {
       if (!this.locked) return
