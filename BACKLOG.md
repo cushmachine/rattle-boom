@@ -6,7 +6,7 @@ orientation feel good** — nothing else is worth building until that's answered
 ## Next up (pinned 2026-10-06)
 
 - ~~**Right-click first-person zoom.**~~ Done 2026-10-06, to Charles's
-  clarified spec: a magnified first-person view (3.5x AR, 8x sniper), no scope
+  clarified spec: a magnified first-person view (1.75x AR, 4x sniper after the first playtest halved 3.5x / 8x), no scope
   and no viewmodel. See "The crosshair" in README.md.
 - ~~**Fix the jump landing indicator.**~~ Removed instead, along with the
   orange rangefinder: one fixed CS-style crosshair in the screen centre that
