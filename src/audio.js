@@ -1122,7 +1122,9 @@ export class Sfx {
     // setTargetAtTime is exponential, so it never actually reaches 0 — which is
     // what we want: a gain snapped to a hard zero is a click, and at 1e-4 the
     // loop is 80 dB down and inaudible under the room tone.
-    this._thrustGain.gain.setTargetAtTime(0.085 * want + 0.0001, t, 0.025)
+    // Nearly doubled 2026-10-07 alongside the stronger, unlimited thruster: the
+    // playtest could not tell whether it was firing.
+    this._thrustGain.gain.setTargetAtTime(0.16 * want + 0.0001, t, 0.025)
   }
 
   // ---------------------------------------------------------------- room tone

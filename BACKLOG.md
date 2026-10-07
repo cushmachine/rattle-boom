@@ -152,7 +152,7 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   requirement). Seeded from `world.rng` like the rest, so a seed still names
   one arena — note that this CHANGES every existing seed's room.
 
-- **Thruster: stronger again, and unlimited while airborne.** At 0.8 it is
+- ~~**Thruster: stronger again, and unlimited while airborne.**~~ Done 2026-10-07: no fuel, thrust 2.5 (4.6 m of steer in 2 s, measured), louder hiss, a cyan plume opposite the push, and the HUD bar is now a burner light. Original note: At 0.8 it is
   still subtle enough to doubt it works. Drop the fuel budget entirely —
   thrust for as long as you are in the air — and raise `thrust` until it is
   plainly felt. Two things to weigh when doing it: unlimited burn integrates,

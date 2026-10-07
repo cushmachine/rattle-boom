@@ -90,12 +90,9 @@ export class Player {
     this.groundSpeed = 0
     this.rollCmd = 0           // -1/0/+1 from Q/E this frame; see update()
 
-    // --- the wrist thruster. What the HUD in main.js reads. ---
-    // Seconds of burn left in this jump, refilled the moment you land. Kept in
-    // SECONDS rather than 0..1 so it survives the budget slider being dragged
-    // mid-flight; thrustLeft is the fraction a bar wants.
-    this.thrustFuel = CFG.thrustBudget
+    // --- the wrist thruster. What the HUD and the plume in main.js read. ---
     this.thrusting = 0         // 0..1, how much of THIS frame went on thrust
+    this.thrustDir = new THREE.Vector3() // world direction of the push, when thrusting
 
     // The camera, for the thruster's frame. main.js may hand it over
     // (player.cam = camera); see _screen for what happens until it does.
@@ -110,11 +107,6 @@ export class Player {
   get right() { return RIGHT.clone().applyQuaternion(this.orient) }
   get grounded() { return this.mode !== 'flying' }
 
-  /** Thruster fuel as 0..1, for a HUD bar. Clamped: the budget has a slider. */
-  get thrustLeft() {
-    return CFG.thrustBudget > 0
-      ? Math.min(1, Math.max(0, this.thrustFuel / CFG.thrustBudget)) : 0
-  }
 
   /**
    * Show the named gun ('AR' | 'SNIPER') and move the muzzle to its tip. The
@@ -496,13 +488,13 @@ export class Player {
    * mapping rather than being a rule, which is the kind of constraint this game
    * likes.
    *
-   * The budget is not a nicety. Without it the commit dies by attrition rather
-   * than by strength — hold W the whole way across and even a feeble push
-   * integrates into a steer — so it is a second and a half of burn per jump,
-   * refilled on landing and nowhere else.
+   * There used to be a fuel budget, a second and a half per jump, so that a
+   * held key could not integrate into a steer. It went on 2026-10-07: the
+   * playtest wanted to thrust for as long as you are in the air, and the
+   * strength is now set with that in mind (config.js).
    */
   _thrust(dt, input) {
-    if (CFG.thrust <= 0 || this.thrustFuel <= 0) return
+    if (CFG.thrust <= 0) return
 
     this._screen(_thRight, _thUp)
     _thPush.set(0, 0, 0)
@@ -513,13 +505,9 @@ export class Player {
     if (_thPush.lengthSq() < 1e-8) return // nothing held, or W and S cancelling
     _thPush.normalize() // so a diagonal is a diagonal, not 41% more thruster
 
-    // Bill the fuel in seconds and spend the SAME number on the impulse, so the
-    // total delta-v is thrust x thrustBudget however the frame rate wobbles and
-    // whatever the last partial frame looks like.
-    const burn = Math.min(dt, this.thrustFuel)
-    this.thrustFuel -= burn
-    this.vel.addScaledVector(_thPush, CFG.thrust * burn)
-    this.thrusting = burn / Math.max(dt, 1e-6)
+    this.vel.addScaledVector(_thPush, CFG.thrust * dt)
+    this.thrustDir.copy(_thPush)
+    this.thrusting = 1
   }
 
   _attach(hit) {
@@ -528,7 +516,6 @@ export class Player {
     this.pos.copy(hit.point).addScaledVector(this.normal, CFG.playerRadius)
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
-    this.thrustFuel = CFG.thrustBudget // landing is the ONLY refill; see _thrust
     // bodyUp is left where flight put it, so _settleUp rolls you down onto the
     // face. Aim is kept too — you land still looking where you looked — except
     // for the case that makes it nonsense: you flew INTO this face, so that aim
@@ -551,7 +538,6 @@ export class Player {
 
     this.vel.set(0, 0, 0)
     this.orient.identity()
-    this.thrustFuel = CFG.thrustBudget // the sphere fallback below never _attaches
     this.bodyUp.copy(n)
     this.aimDir.copy(anyTangent(n)).multiplyScalar(Math.cos(REST_PITCH))
       .addScaledVector(n, Math.sin(REST_PITCH)).normalize()

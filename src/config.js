@@ -272,7 +272,8 @@ export const CFG = {
   // commit is the only thing that makes aiming one a skill; this is a nudge
   // against a jump you misjudged, not a way to fly.
   //
-  // The number that governs is thrust x thrustBudget — the total delta-v — and
+  // (History, while there was a fuel budget:) the number that governed was
+  // thrust x thrustBudget — the total delta-v — and
   // NOT the acceleration, because past a second of flight the drift is delta-v
   // times time. That is also the trap: the reach GROWS with the crossing, so the
   // dial has to be set by the longest jump in the room and not by a comfortable
@@ -286,15 +287,16 @@ export const CFG = {
   // wrist thruster entry under Done, and item 19 for why range sets the dial.
   //
   // Raised 2026-10-01 to 0.8, ~4x, on purpose and over that line: in the hand
-  // 0.21 read as nothing at all. Delta-v is now 1.2 m/s, about 2 m of steer
-  // across 80 m and 5 m across 165 m — enough to rescue a near miss, which is
-  // the trade being made knowingly this time. Still nowhere near flying.
-  thrust: 0.8,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
+  // 0.21 read as nothing at all.
+  //
+  // 2026-10-07: the fuel budget is GONE and this is 2.5. Playtest: "so subtle
+  // i'm not even sure it's working ... just let them thrust as long as they're
+  // in midair". Everything above about the commit being the skill is now traded
+  // away on purpose. With the burn unlimited, the steer is ½·thrust·t²: about
+  // 7 m across an 80 m crossing (2.4 s) and 30 m across 165 m (4.9 s) — enough
+  // to change your mind about which rock, still slower than the jump itself.
+  thrust: 2.5,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
-  thrustBudget: 1.5,      // s of burn per jump, refilled on landing. Its job is
-                          // that the thruster cannot be held the whole way
-                          // across: without it the commit dies by attrition
-                          // rather than by strength, however weak the push is.
                           // 1.5 s against the 2.35 s an 80 m gap takes
 
   // --- two weapons, and the reason they are two ----------------------------
@@ -466,8 +468,7 @@ export const TUNABLES = [
   ['strideMax',      1,   4,   0.05],
   ['bodyFadeAt',     1,   8,   0.1],
   ['bodyFadeMin',    0,   1,   0.02],
-  ['thrust',         0,   3,   0.02],
-  ['thrustBudget',   0,   4,   0.1],
+  ['thrust',         0,   8,   0.1],
   ['arBoltSpeed',  120, 900, 5],
   ['arDamage',       2, 100, 1],
   ['arTrail',        1,  40, 0.5],

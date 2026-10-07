@@ -69,6 +69,37 @@ const lamp = new THREE.PointLight(0xdce8ff, 12, 20, 2)
 lamp.position.set(0, 1.2, 1.4)
 player.mesh.add(lamp)
 
+// --- thruster plume ---------------------------------------------------------
+// The answer to "is it even working?": a short cyan flare on the far side of
+// the body from the push, flickering while WASD burns in flight. Additive and
+// unlit, on the SELF layer so it is not drawn in your eye when zoomed.
+const plumeTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64
+  const g = c.getContext('2d')
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  r.addColorStop(0, 'rgba(255,255,255,1)')
+  r.addColorStop(0.25, 'rgba(140,235,255,0.8)')
+  r.addColorStop(1, 'rgba(60,170,255,0)')
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64)
+  return new THREE.CanvasTexture(c)
+})()
+const plume = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: plumeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+}))
+plume.visible = false
+plume.layers.set(1) // SELF, below
+scene.add(plume)
+let plumeLevel = 0
+function updatePlume(dt) {
+  const on = player.mode === 'flying' && player.thrusting > 0
+  plumeLevel += ((on ? 1 : 0) - plumeLevel) * (1 - Math.exp(-(on ? 30 : 12) * dt))
+  plume.visible = plumeLevel > 0.02
+  if (!plume.visible) return
+  plume.position.copy(player.pos).addScaledVector(player.thrustDir, -0.9)
+  plume.material.opacity = plumeLevel * (0.75 + 0.25 * Math.random())
+  plume.scale.setScalar(0.9 + 0.5 * plumeLevel + 0.15 * Math.random())
+}
+
 // --- no jump marker --------------------------------------------------------
 // There used to be a ring painted on the rock you were pointed at and a line
 // out to it. Both went (2026-10-06) for a fixed crosshair in the middle of the
@@ -232,6 +263,7 @@ renderer.setAnimationLoop(now => {
   if (input.firing && !combat.down) combat.fire(player)
   match?.update(dt)
   fadeBody()
+  updatePlume(dt)
   updateReticle()
   updateHud()
   updateVitals(dt)
@@ -511,7 +543,9 @@ function updateVitals(dt) {
   const airborne = player.mode === 'flying'
   thrustWrap.hidden = !airborne
   if (airborne) {
-    thrustFill.style.width = `${player.thrustLeft * 100}%`
+    // No fuel any more (config.js, thrust): the bar is a burner light, full
+    // while WASD is pushing and empty while it is not.
+    thrustFill.style.width = player.thrusting > 0 ? '100%' : '0%'
     thrustBar.classList.toggle('burning', player.thrusting > 0)
   }
 
