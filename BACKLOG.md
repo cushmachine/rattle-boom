@@ -14,7 +14,7 @@ orientation feel good** — nothing else is worth building until that's answered
   the rock still works; the centre dot lighting is the only "you can jump
   there" cue left.
 
-- **Retire empty rooms.** Pinned 2026-10-06. What happens today
+- ~~**Retire empty rooms.**~~ Done 2026-10-07: an hour after the last person leaves, the room's storage is wiped (`alarm()` in server/worker.js; `RETIRE_MS` overrides the hour for tests). Original note, pinned 2026-10-06: What happens today
   (`server/worker.js`): when the last human leaves, the room drops its bots,
   scores and round and stops running. With WebSocket hibernation an empty
   Durable Object is evicted from memory and bills no compute, so nothing is
@@ -145,12 +145,22 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   sniper — a scope zoom), lower mouse sensitivity while held, and the shot
   still cast from the body along aimDir (the aim-drift invariant holds).
 
-- **A big rock in the centre, and a few more big ones.** Today you can see
-  most of the room from anywhere. Put a large star dead centre between the two
-  gates and 2–4 more large ones spread out, so there is cover to fight round
-  and the room cannot be read in one glance. Keep them convex (crawl
-  requirement). Seeded from `world.rng` like the rest, so a seed still names
-  one arena — note that this CHANGES every existing seed's room.
+- **Maps.** Today there is one arena: a 264 m cube with two gates and a seeded
+  scatter of rocks, and you can see most of it from anywhere. Make the arena a
+  choice of map, picked when a room is created and carried with the room like
+  the seed (`world.js` builds from it; a room's `welcome` sends it). Each map
+  keeps the hard rules: every rock convex (crawl requirement), and built from
+  `world.rng` so a seed still names one layout. The list so far:
+  - **Big rock.** The current room plus a large star dead centre between the
+    two gates and 2–4 more large ones spread out, so there is cover to fight
+    round and the room cannot be read in one glance. Was its own backlog item
+    (raised 2026-10-02). As a separate map it no longer changes every existing
+    seed's room, which it would have done as an edit to the one arena.
+  - **Dog-leg room.** Not a cube: a room that bends, so the two ends cannot
+    see each other and a fight has to come round the corner. Open questions:
+    the walls are what you land on and crawl along, so the inside corner is a
+    huge convex-or-not question (a bent room is two boxes, and the seam where
+    they meet is concave); and the gates want to be at the two ends.
 
 - ~~**Thruster: stronger again, and unlimited while airborne.**~~ Done 2026-10-07: no fuel, thrust 2.5 (4.6 m of steer in 2 s, measured), louder hiss, a cyan plume opposite the push, and the HUD bar is now a burner light. Original note: At 0.8 it is
   still subtle enough to doubt it works. Drop the fuel budget entirely —

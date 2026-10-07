@@ -21,6 +21,7 @@ import { DurableObject } from 'cloudflare:workers'
 const CAP = 8            // bodies in a room, humans and bots together
 const KILL_LIMIT = 25    // first to this wins the round
 const INTERMISSION = 8e3 // ms on the scoreboard before the next round
+const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
 const BOT_NAMES = ['Wiggin', 'Bean', 'Petra', 'Alai', 'Dink', 'Crazy Tom', 'Shen', 'Hot Soup',
   'Bonzo', 'Fly Molo', 'Carn', 'Vlad']
@@ -30,14 +31,16 @@ export class Room extends DurableObject {
     super(ctx, env)
     // Everything that must survive hibernation is in storage. Loaded once, then
     // written through on every change — the rule is persist first, cache second.
-    ctx.blockConcurrencyWhile(async () => {
-      this.seed = (await ctx.storage.get('seed')) ?? ((Math.random() * 4294967296) >>> 0)
-      await ctx.storage.put('seed', this.seed)
-      this.bots = (await ctx.storage.get('bots')) ?? []   // [{id, name}]
-      this.scores = (await ctx.storage.get('scores')) ?? {} // id -> {k, d, name}
-      this.round = (await ctx.storage.get('round')) ?? { n: 1, over: false, winner: null }
-      this.nextId = (await ctx.storage.get('nextId')) ?? 1
-    })
+    ctx.blockConcurrencyWhile(() => this._load())
+  }
+
+  async _load() {
+    const st = this.ctx.storage
+    this.seed = (await st.get('seed')) ?? ((Math.random() * 4294967296) >>> 0)
+    this.bots = (await st.get('bots')) ?? []   // [{id, name}]
+    this.scores = (await st.get('scores')) ?? {} // id -> {k, d, name}
+    this.round = (await st.get('round')) ?? { n: 1, over: false, winner: null }
+    this.nextId = (await st.get('nextId')) ?? 1
   }
 
   async fetch(req) {
@@ -50,7 +53,10 @@ export class Room extends DurableObject {
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     const id = 'p' + this.nextId++
-    await this.ctx.storage.put('nextId', this.nextId)
+    // The seed is written on every join, not at construction: a room that was
+    // retired (see alarm) and is opened again picks a new seed in memory, and
+    // this is where it becomes the room's for everyone who follows.
+    await this.ctx.storage.put({ nextId: this.nextId, seed: this.seed })
     // No name yet: `hello` carries it. The attachment is what survives
     // hibernation, so everything we know about a socket lives on it.
     server.serializeAttachment({ id, name: 'pilot', joined: Date.now(), ready: false })
@@ -142,18 +148,35 @@ export class Room extends DurableObject {
     // Nobody left: forget the bots too, so an empty room does not come back
     // populated by strangers a week later. The seed stays — the link still
     // means the same arena.
-    if (!this._humans(ws).length) {
+    const empty = !this._humans(ws).length
+    if (empty) {
       this.bots = []
       this.scores = {}
       this.round = { n: 1, over: false, winner: null }
     }
     await this.ctx.storage.put({ scores: this.scores, bots: this.bots, round: this.round })
+    // ...and retire it in an hour if nobody comes back (see alarm). Replaces a
+    // pending intermission, which an empty room has no use for.
+    if (empty) await this.ctx.storage.setAlarm(Date.now() + (Number(this.env.RETIRE_MS) || RETIRE))
     this._send(ws, { t: 'left', id: me.id })
     this._broadcastRoster(ws)
   }
 
-  /** Next round: scores to zero, same room, same people. */
+  /**
+   * One alarm, two jobs. With nobody here it is the retirement the last
+   * departure set up: every key goes, so the rooms anyone ever opened do not
+   * pile up forever, and the object starts over in memory. Opening the link
+   * again after that is a fresh room with a new seed. With people here it is
+   * the end of an intermission: next round, scores to zero, same people.
+   */
   async alarm() {
+    // Any socket at all counts, not just ones that have said hello: someone
+    // halfway through joining is not an empty room.
+    if (!this.ctx.getWebSockets().length) {
+      await this.ctx.storage.deleteAll()
+      await this._load()
+      return
+    }
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
     this.round = { n: this.round.n + 1, over: false, winner: null }
     await this.ctx.storage.put({ scores: this.scores, round: this.round })
