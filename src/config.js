@@ -82,12 +82,17 @@ export const CFG = {
   camShoulder: 0,         // push the body off-centre. Your own suit blocks a
                           // lot of sky when threats can come from any angle —
                           // this is the cheapest lever on that. 0 = centred.
-  camLookGive: 0.14,      // radians, 8 deg. Aim up out of a surface and the boom
-                          // has to swing up out of it too; this is how much of
-                          // that swing the view direction keeps. It is the whole
-                          // body-versus-crosshair trade: raise it and the
-                          // crosshair comes back toward the middle, lower it and
-                          // the figure sits higher in frame. See src/camera.js.
+  camLookGive: 1.6,       // radians. Aim up out of a surface and the boom has
+                          // to swing up out of it too; the view keeps only the
+                          // part of that swing PAST this. 1.6 is past the most
+                          // the boom ever swings, so the view always looks
+                          // exactly down the aim. It was 0.14 (8 deg) while the
+                          // crosshair floated: with it pinned to the centre the
+                          // view's tilt became a ceiling — the crosshair stalled
+                          // at 23-28 deg above your rock however high you aimed
+                          // (measured 2026-10-07). The price is the body dropping
+                          // low in frame, or out of it, when you look steeply up.
+                          // See src/camera.js.
   camPosSmooth: 12,       // higher = tighter follow
   camRotSmooth: 7,        // how fast the horizon rolls once the body has
   fov: 72,
@@ -295,7 +300,8 @@ export const CFG = {
   // away on purpose. With the burn unlimited, the steer is ½·thrust·t²: about
   // 7 m across an 80 m crossing (2.4 s) and 30 m across 165 m (4.9 s) — enough
   // to change your mind about which rock, still slower than the jump itself.
-  thrust: 2.5,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
+  // Then raised to 4.5 the same day: "feeling good at like 4 or 5" in the hand.
+  thrust: 4.5,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
                           // 1.5 s against the 2.35 s an 80 m gap takes
 
@@ -432,7 +438,7 @@ export const TUNABLES = [
   ['camDist',        2,   16,  0.25],
   ['camHeight',     -2,   6,   0.25],
   ['camShoulder',   -3,   3,   0.1],
-  ['camLookGive',    0,   0.4, 0.01],
+  ['camLookGive',    0,   1.6, 0.02],
   ['fov',            50,  100, 1],
   ['fovFlightBoost', 0,   40,  1],
   ['hpMax',          20,  300, 10],

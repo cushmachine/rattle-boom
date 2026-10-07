@@ -21,7 +21,12 @@ const FOCUS = 140       // far enough that the boom's own swing barely turns the
 // 36 deg half-frame. Measured, not guessed — scratchpad/angles.mjs prints the
 // pair against pitch.
 const MIN_CLEAR = 1.0
-const LIFT_CAP = 0.70   // 40 deg
+// Was 0.70 (40 deg), and past it the camera went INTO the rock: aiming 70 deg
+// or more up off your face put the lens inside the stone (measured 2026-10-07),
+// which with no pitch stop was easy to end up in and read as a stuck camera.
+// Aim straight up the normal needs about 81 deg of swing to clear, and the aim
+// now stops at 85 deg (player.js _look), so 86 always wins.
+const LIFT_CAP = 1.5
 
 const _camUp = new THREE.Vector3()
 const _upState = new THREE.Vector3(0, 1, 0) // the carried roll, across frames

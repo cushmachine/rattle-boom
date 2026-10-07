@@ -32,6 +32,8 @@ const HEADING_TURN = 12  // rad/s
 // than allocated so the flight path stays garbage-free.
 const _thRight = new THREE.Vector3()
 const _thUp = new THREE.Vector3()
+const PITCH_MAX = 85 * Math.PI / 180   // aim above the face you grip (see _look)
+const PITCH_MIN = -88 * Math.PI / 180  // and into it
 const _thPush = new THREE.Vector3()
 
 /**
@@ -239,14 +241,21 @@ export class Player {
       new THREE.Quaternion().setFromAxisAngle(up, -input.dx * CFG.mouseSens)
     )
 
+    // Pitch about aim x up, which rotates toward up for a positive angle. It
+    // STOPS short of straight up and straight down. There was no stop ("a body
+    // in free fall"), and that had a trap in it: past vertical this axis flips,
+    // so pushing on carries the aim back to vertical, where the axis is zero
+    // and pitch does nothing at all — and yaw is about up, so it cannot help
+    // either. One hard flick up and you were locked staring up the normal with
+    // the camera inside your rock. In flight there is no stop; this is the
+    // attached look only.
     const right = new THREE.Vector3().crossVectors(this.aimDir, up)
     if (right.lengthSq() > 1e-6) {
-      this.aimDir.applyQuaternion(new THREE.Quaternion()
-        .setFromAxisAngle(right.normalize(), -input.dy * CFG.mouseSens))
+      const elev = Math.asin(Math.max(-1, Math.min(1, this.aimDir.dot(up))))
+      const turn = Math.max(PITCH_MIN - elev, Math.min(PITCH_MAX - elev, -input.dy * CFG.mouseSens))
+      this.aimDir.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(right.normalize(), turn))
     }
     this.aimDir.normalize()
-    // No pitch stop. You're a body in free fall — there's no angle you can't
-    // twist into, and clamping fought the roll anyway.
   }
 
   /**
