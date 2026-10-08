@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
+import { revealed } from './rules.js'
 
 // Someone else's body, drawn from what their client says about it.
 //
@@ -59,7 +60,9 @@ export class Avatar {
     this.hideUntil = 0 // a kill we predicted: hidden until the owner agrees
     this.tag = nameTag(name)
     scene.add(this.tag)
-    this.player.mesh.add(enemyHalo())
+    this.halo = enemyHalo()
+    this.player.mesh.add(this.halo)
+    this.lastShot = -1e9 // when it last fired (match.js), for the Tactical reveal
   }
 
   /** The owner's word on its health. Rounds it has now counted come off pending. */
@@ -145,7 +148,9 @@ export class Avatar {
     p.mesh.quaternion.copy(p.orient)
     const gone = this.down || this.hideUntil > now
     p.mesh.visible = !gone
-    this.tag.visible = !gone
+    const shown = revealed(this.lastShot, now)
+    this.tag.visible = !gone && shown
+    this.halo.visible = shown
     // Over the head along the body's own up — there is no world up to use.
     this.tag.position.copy(p.pos).addScaledVector(_a.set(0, 1, 0).applyQuaternion(_b.copy(p.orient)), 1.0)
   }

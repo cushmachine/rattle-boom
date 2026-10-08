@@ -42,6 +42,7 @@ export class Room extends DurableObject {
     this.round = (await st.get('round')) ?? { n: 1, over: false, winner: null }
     this.nextId = (await st.get('nextId')) ?? 1
     this.map = (await st.get('map')) ?? null // set by the first hello (see there)
+    this.rules = (await st.get('rules')) ?? null // likewise
   }
 
   async fetch(req) {
@@ -82,6 +83,10 @@ export class Room extends DurableObject {
           this.map = typeof msg.map === 'string' && /^[a-z]{3,16}$/.test(msg.map) ? msg.map : 'classic'
           await this.ctx.storage.put('map', this.map)
         }
+        if (!this.rules) {
+          this.rules = typeof msg.rules === 'string' && /^[a-z]{3,16}$/.test(msg.rules) ? msg.rules : 'arena'
+          await this.ctx.storage.put('rules', this.rules)
+        }
         me.ready = true
         ws.serializeAttachment(me)
         // A human always gets in if there is a body to give up: bots make room.
@@ -90,7 +95,7 @@ export class Room extends DurableObject {
         this.scores[me.id].name = me.name
         await this.ctx.storage.put('scores', this.scores)
         ws.send(JSON.stringify({
-          t: 'welcome', you: me.id, seed: this.seed, map: this.map, cap: CAP, limit: KILL_LIMIT,
+          t: 'welcome', you: me.id, seed: this.seed, map: this.map, rules: this.rules, cap: CAP, limit: KILL_LIMIT,
           host: this._host()?.id ?? me.id, roster: this._roster(), scores: this.scores,
           round: this.round,
         }))

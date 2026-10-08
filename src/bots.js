@@ -4,6 +4,7 @@ import { Player } from './player.js'
 import { attachModel } from './model.js'
 import { makeWeapons, coolWeapon, trigger } from './combat.js'
 import { nameTag, enemyHalo } from './avatar.js'
+import { revealed } from './rules.js'
 
 // AI pilots. A bot is a real Player — same crawl, same jump, same flight, same
 // two guns with the same heat — driven by a fake Input that this file fills in
@@ -50,7 +51,9 @@ export class Bot {
     this.wi = 0
     this.tag = nameTag(name)
     scene.add(this.tag)
-    this.player.mesh.add(enemyHalo())
+    this.halo = enemyHalo()
+    this.player.mesh.add(this.halo)
+    this.lastShot = -1e9 // for the Tactical reveal
     this.onFire = null   // fn(weapon, origin, dir)
     this.onDied = null   // fn(by)
     this.rng = Math.random
@@ -213,6 +216,7 @@ export class Bot {
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
             this.combat.shoot(origin, dir, p.muzzle(), w, this.id, false)
+            this.lastShot = performance.now()
             this.onFire?.(w, origin, dir)
           }
         }
@@ -223,7 +227,9 @@ export class Bot {
     }
 
     p.update(dt, inp)
-    this.tag.visible = true
+    const shown = revealed(this.lastShot, performance.now())
+    this.tag.visible = shown
+    this.halo.visible = shown
     this.tag.position.copy(p.pos).addScaledVector(_up.set(0, 1, 0).applyQuaternion(p.orient), 1.0)
   }
 

@@ -395,6 +395,8 @@ export const CFG = {
   // at 10/s — long enough to turn round and fight back, which is the whole of
   // what makes a duel a duel. The sniper is two bodies, or one and a burst.
   arPlayerDamage: 7,
+  tagReveal: 0,           // s an enemy's tag and glow show after it fires; 0 = always.
+                          // The TACTICAL ruleset sets it (src/rules.js)
   sniperPlayerDamage: 60,
   playerHitRadius: 1.1,   // m. A sphere round the body centre
   // Headshots (2026-10-08), purely a damage thing: no sound or icon of their

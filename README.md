@@ -47,6 +47,18 @@ seed still places every rock. A room keeps the map its first player picked,
 stored with its seed on the server, so everyone who joins builds the same
 arena whatever their own picker says.
 
+## Rules
+
+Two rulesets, picked on the start screen under the map (or `?rules=`), carried
+by a room like its map: **Arena**, the game as it was, and **Tactical**
+(`src/rules.js`), from measuring the game against other shooters:
+
+- jumps 18 m/s (was 28), crawl 4 m/s (run 6): a jumping body crosses your view
+  at about 30 deg/s instead of 47;
+- the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
+- enemy name tags and glows show only for 2 s after that player fires
+  (`tagReveal`), so you can hide, and firing gives you away.
+
 ## The seed
 
 Every rock in the room — where it sits, how big it is, which way its facets

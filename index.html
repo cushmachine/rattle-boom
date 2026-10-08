@@ -319,6 +319,7 @@
   #gate button.primary:hover { background: #ffc66e; }
   #gate .btns, #gate .join, #gate .invite { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   /* The arena picker: a segmented row above the buttons, the chosen one lit. */
+  #gate .maps + .maps { margin-top: -4px; }
   #gate .maps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
   #gate .maps button { font-size: 11px; padding-top: 4px; padding-bottom: 4px; color: var(--dim); }
   #gate .maps button + button { border-left: 0; }
@@ -444,6 +445,7 @@ T tuning (frees the cursor) · ESC back to the lobby</div>
     <div id="menu" class="panel">
       <input id="namein" maxlength="16" spellcheck="false" autocomplete="off">
       <div id="maps" class="maps"></div>
+      <div id="rules" class="maps"></div>
       <div class="btns">
         <button id="mkroom" class="primary">CREATE ROOM</button>
         <button id="solo">PLAY SOLO</button>

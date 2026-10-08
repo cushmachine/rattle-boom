@@ -193,6 +193,7 @@ export class Match {
   _remoteFire(m) {
     if (!m.o || !m.d) return
     const a = this.avatars.get(m.id)
+    if (a) a.lastShot = performance.now() // Tactical: firing gives you away
     const origin = v3(m.o), dir = v3(m.d).normalize()
     const muzzle = a ? a.player.muzzle() : origin
     this.combat.shoot(origin, dir, muzzle, weaponByName(m.w), m.id, true)

@@ -1,5 +1,6 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
 import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
+import { RULES, savedRules, saveRules, rulesFromLocation } from './rules.js'
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -14,13 +15,39 @@ import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
 
 const $ = id => document.getElementById(id)
 
-function goRoom(code, map = null) {
+function goRoom(code, map = null, rules = null) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', code.toUpperCase())
-  // Only a NEW room needs to be told; an existing one already has its map.
+  // Only a NEW room needs to be told; an existing one already has its own.
   if (map) u.searchParams.set('map', map)
+  if (rules) u.searchParams.set('rules', rules)
   location.href = u
+}
+
+/**
+ * A segmented picker: one button per entry, the current one lit. Only a click
+ * saves — highlighting the current choice on load must not pin it, or a change
+ * of default never reaches anyone who has opened the game once. A click
+ * reloads with the choice in the URL, because solo is already built from the
+ * old one.
+ */
+function picker(el, entries, current, save, param) {
+  const light = k => { for (const b of el.querySelectorAll('button')) b.classList.toggle('on', b.dataset.k === k) }
+  for (const [key, e] of Object.entries(entries)) {
+    const b = document.createElement('button')
+    b.dataset.k = key
+    b.textContent = e.label
+    b.addEventListener('click', () => {
+      save(key)
+      light(key)
+      const u = new URL(location.href)
+      u.searchParams.set(param, key)
+      location.href = u
+    })
+    el.append(b)
+  }
+  light(current)
 }
 
 function defaultName() {
@@ -43,31 +70,12 @@ export function wireMenu() {
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
   name.addEventListener('change', keep)
 
-  // The arena picker: one button per map, the choice remembered. It decides
-  // solo play and any room you create; a room you join keeps its own.
-  const maps = $('maps')
-  // Only a click saves: highlighting the current map on load must not pin it,
-  // or a change of default never reaches anyone who has opened the game once.
-  const pick = (m, save = true) => {
-    if (save) saveMap(m)
-    for (const b of maps.querySelectorAll('button')) b.classList.toggle('on', b.dataset.map === m)
-  }
-  for (const [key, m] of Object.entries(MAPS)) {
-    const b = document.createElement('button')
-    b.dataset.map = key
-    b.textContent = m.label
-    b.addEventListener('click', () => {
-      pick(key)
-      // Solo is already built from the old choice: rebuild with the new one.
-      const u = new URL(location.href)
-      u.searchParams.set('map', key)
-      location.href = u
-    })
-    maps.append(b)
-  }
-  pick(mapFromLocation() ?? savedMap(), false)
+  // The arena and the rules. Both decide solo play and any room you create;
+  // a room you join keeps its own.
+  picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
+  picker($('rules'), RULES, rulesFromLocation() ?? savedRules(), saveRules, 'rules')
 
-  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), savedMap()) })
+  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap(), rulesFromLocation() ?? savedRules()) })
   const join = () => {
     const c = $('joinin').value.trim()
     if (!/^[A-Za-z0-9]{3,12}$/.test(c)) { $('menuerr').textContent = 'a room code is 3–12 letters or digits'; return }
@@ -119,7 +127,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap())
+    await net.connect(name, mapFromLocation() ?? savedMap(), rulesFromLocation() ?? savedRules())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false
