@@ -164,9 +164,15 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
     rocks, tighter gaps. The plumbing is in: `src/maps.js`, a picker on the
     start screen, and the room keeps the map its first player chose, like the
     seed. New maps are an entry in `MAPS` plus whatever `world.js` needs.
-  - ~~**Tight.**~~ Built 2026-10-08, "even smaller, with a few more
-    obstacles": an 88 m cube, 22 rocks of radius 3-8 with 5 m gaps. The
-    default for now.
+  - ~~**Tight.**~~ Tried and dropped 2026-10-08: an 88 m cube of 22 small
+    rocks (radius 3-8). "Terrible": the body snagged on vertices, and it
+    changed surface so often the aim kept jumping. Small rocks are the
+    problem, not small rooms.
+  - ~~**Blocks.**~~ Built 2026-10-08 in its place, "3D Iceworld": 14
+    axis-aligned cubes 8-16 m across in a 116 m room (`rockShape: 'cube'`).
+    Measured: 72 m of crawling over cubes with no stalls and no abrupt face
+    changes (edges are rolled over on an arc), against 4 abrupt changes on
+    the rocks. The default.
   - **Big rock.** The current room plus a large star dead centre between the
     two gates and 2–4 more large ones spread out, so there is cover to fight
     round and the room cannot be read in one glance. Was its own backlog item

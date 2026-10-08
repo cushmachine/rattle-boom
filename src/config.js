@@ -130,6 +130,7 @@ export const CFG = {
   rockMin: 5,             // m, smallest rock radius
   rockMax: 18,            // m, largest
   rockGap: 11,            // m of clear space kept between two rocks
+  rockShape: 'rock',      // 'rock' (clipped stone) or 'cube' (axis-aligned stars)
   // (These four and the drone spawn shell are overwritten by the map in play:
   // src/maps.js. The values here are CLASSIC's.)
 

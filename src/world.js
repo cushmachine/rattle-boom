@@ -310,19 +310,31 @@ export class World {
     const placed = []
     let guard = 0
 
+    // Cubes or rocks, by map (src/maps.js). For a cube `r` is its HALF-SIDE,
+    // and two cubes are kept apart by an exact box test rather than their
+    // bounding spheres, so they can pack as close as the gap says.
+    const cubes = CFG.rockShape === 'cube'
+    const overlaps = (p, r, o) => cubes
+      ? Math.abs(p.x - o.p.x) < r + o.r + CFG.rockGap &&
+        Math.abs(p.y - o.p.y) < r + o.r + CFG.rockGap &&
+        Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
+      : p.distanceTo(o.p) < r + o.r + CFG.rockGap
+
     while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
       const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
       const p = randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
-      if (placed.some(o => p.distanceTo(o.p) < r + o.r + CFG.rockGap)) continue
+      if (placed.some(o => overlaps(p, r, o))) continue
       placed.push({ p, r })
 
-      const geo = rockGeometry(r, TINTS[(rng() * TINTS.length) | 0], rng)
+      const tint = TINTS[(rng() * TINTS.length) | 0]
+      const geo = cubes ? cubeGeometry(r, tint, rng) : rockGeometry(r, tint, rng)
 
       const mesh = new THREE.Mesh(geo, rockMat)
       mesh.position.copy(p)
-      mesh.userData.radius = r
+      // An OUTER bound either way: spawn probes and drone clearance read it.
+      mesh.userData.radius = cubes ? r * Math.sqrt(3) : r
       mesh.userData.convex = true
 
       const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
@@ -554,6 +566,21 @@ function rockGeometry(r, tint, rng) {
     }
   }
 
+  return polysGeometry(faces, tint, rng)
+}
+
+/**
+ * A Battle Room star: an axis-aligned cube of half-side `h` (2026-10-08). The
+ * book's stars ARE cubes, and they play better than small rocks: a few big flat
+ * faces mean fewer surface changes, nothing to snag on, and an aim that is not
+ * thrown about by every facet you crawl across. Same stone as the rocks.
+ */
+function cubeGeometry(h, tint, rng) {
+  return polysGeometry(boxFaces(h * 2), tint, rng)
+}
+
+/** Faces (CCW-outward polygons) to a textured, tinted, flat-shaded geometry. */
+function polysGeometry(faces, tint, rng) {
   const phase = [0, 1, 2, 3].map(() => rng() * 6.283)
   const base = new THREE.Color(tint)
   const pos = [], uv = [], col = []

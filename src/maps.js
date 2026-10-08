@@ -13,29 +13,31 @@ import { CFG } from './config.js'
 // between them tighter, so it stays a field of rocks rather than a pile.
 
 export const MAPS = {
-  // TIGHT (2026-10-08): "even smaller, with a few more obstacles". A third of
-  // Classic's side, more rocks than Compact and closer together, so most
-  // fights are inside 40 m and there is always something to duck behind.
-  tight: {
-    label: 'TIGHT',
-    roomHalf: 44, fieldRadius: 31, starCount: 22,
-    rockMin: 3, rockMax: 8, rockGap: 5,
-    droneSpawnMin: 15, droneSpawnMax: 40,
+  // BLOCKS (2026-10-08): the Battle Room's own stars, axis-aligned cubes of
+  // 8-16 m. Tight (an 88 m room of small rocks) was "terrible": the body
+  // snagged on vertices and changed surface so often the aim kept jumping.
+  // Big flat faces fix both, and a room of cubes lined up with the walls reads
+  // at a glance. 116 m across, between Tight and Compact.
+  blocks: {
+    label: 'BLOCKS',
+    roomHalf: 58, fieldRadius: 40, starCount: 14,
+    rockShape: 'cube', rockMin: 4, rockMax: 8, rockGap: 6,
+    droneSpawnMin: 20, droneSpawnMax: 50,
   },
   compact: {
     label: 'COMPACT',
-    roomHalf: 66, fieldRadius: 48, starCount: 18,
+    roomHalf: 66, fieldRadius: 48, starCount: 18, rockShape: 'rock',
     rockMin: 3.5, rockMax: 11, rockGap: 7,
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
   classic: {
     label: 'CLASSIC',
-    roomHalf: 132, fieldRadius: 95, starCount: 26,
+    roomHalf: 132, fieldRadius: 95, starCount: 26, rockShape: 'rock',
     rockMin: 5, rockMax: 18, rockGap: 11,
     droneSpawnMin: 45, droneSpawnMax: 120,
   },
 }
-export const DEFAULT_MAP = 'tight'
+export const DEFAULT_MAP = 'blocks'
 
 const KEY = 'rattleboom.map'
 const valid = m => Object.hasOwn(MAPS, m)

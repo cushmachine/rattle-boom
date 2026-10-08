@@ -38,9 +38,10 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Three arenas, picked on the start screen (or `?map=`): **Tight**, the default,
-an 88 m cube packed with 22 small rocks; **Compact**, a 132 m cube with 18; and
-**Classic**, the original 264 m cube with 26. A map is a handful of numbers in `src/maps.js` (room size, how many
+Three arenas, picked on the start screen (or `?map=`): **Blocks**, the default,
+a 116 m room of 14 axis-aligned cubes 8-16 m across (the book's stars are
+cubes, and big flat faces crawl cleanly); **Compact**, a 132 m cube with 18
+rocks; and **Classic**, the original 264 m cube with 26. A map is a handful of numbers in `src/maps.js` (room size, how many
 rocks, how big, how far apart) written into CFG before the world is built; the
 seed still places every rock. A room keeps the map its first player picked,
 stored with its seed on the server, so everyone who joins builds the same
