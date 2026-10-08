@@ -1,4 +1,5 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
+import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -13,10 +14,12 @@ import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } f
 
 const $ = id => document.getElementById(id)
 
-function goRoom(code) {
+function goRoom(code, map = null) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', code.toUpperCase())
+  // Only a NEW room needs to be told; an existing one already has its map.
+  if (map) u.searchParams.set('map', map)
   location.href = u
 }
 
@@ -40,7 +43,29 @@ export function wireMenu() {
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
   name.addEventListener('change', keep)
 
-  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode()) })
+  // The arena picker: one button per map, the choice remembered. It decides
+  // solo play and any room you create; a room you join keeps its own.
+  const maps = $('maps')
+  const pick = m => {
+    saveMap(m)
+    for (const b of maps.querySelectorAll('button')) b.classList.toggle('on', b.dataset.map === m)
+  }
+  for (const [key, m] of Object.entries(MAPS)) {
+    const b = document.createElement('button')
+    b.dataset.map = key
+    b.textContent = m.label
+    b.addEventListener('click', () => {
+      pick(key)
+      // Solo is already built from the old choice: rebuild with the new one.
+      const u = new URL(location.href)
+      u.searchParams.set('map', key)
+      location.href = u
+    })
+    maps.append(b)
+  }
+  pick(mapFromLocation() ?? savedMap())
+
+  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), savedMap()) })
   const join = () => {
     const c = $('joinin').value.trim()
     if (!/^[A-Za-z0-9]{3,12}$/.test(c)) { $('menuerr').textContent = 'a room code is 3–12 letters or digits'; return }
@@ -92,7 +117,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name)
+    await net.connect(name, mapFromLocation() ?? savedMap())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false

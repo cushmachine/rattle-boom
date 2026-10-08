@@ -36,6 +36,16 @@ Three.js is vendored into `vendor/three/`, so there's still nothing to install
 `index.html` is what makes the bare `three` specifier resolve; it points at
 those local files now. See **Deploying**.
 
+## Maps
+
+Two arenas, picked on the start screen (or `?map=`): **Compact**, the default,
+a 132 m cube with 18 smaller rocks, and **Classic**, the original 264 m cube
+with 26. A map is a handful of numbers in `src/maps.js` (room size, how many
+rocks, how big, how far apart) written into CFG before the world is built; the
+seed still places every rock. A room keeps the map its first player picked,
+stored with its seed on the server, so everyone who joins builds the same
+arena whatever their own picker says.
+
 ## The seed
 
 Every rock in the room — where it sits, how big it is, which way its facets

@@ -311,11 +311,11 @@ export class World {
     let guard = 0
 
     while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
-      const r = 5 + rng() * 13
+      const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
       const p = randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
-      if (placed.some(o => p.distanceTo(o.p) < r + o.r + 11)) continue
+      if (placed.some(o => p.distanceTo(o.p) < r + o.r + CFG.rockGap)) continue
       placed.push({ p, r })
 
       const geo = rockGeometry(r, TINTS[(rng() * TINTS.length) | 0], rng)

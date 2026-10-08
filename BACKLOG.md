@@ -159,6 +159,11 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   the seed (`world.js` builds from it; a room's `welcome` sends it). Each map
   keeps the hard rules: every rock convex (crawl requirement), and built from
   `world.rng` so a seed still names one layout. The list so far:
+  - ~~**Compact.**~~ Built 2026-10-08, the first map besides the original
+    (now **Classic**): the same cube at half the side (132 m), 18 smaller
+    rocks, tighter gaps. The plumbing is in: `src/maps.js`, a picker on the
+    start screen, and the room keeps the map its first player chose, like the
+    seed. New maps are an entry in `MAPS` plus whatever `world.js` needs.
   - **Big rock.** The current room plus a large star dead centre between the
     two gates and 2–4 more large ones spread out, so there is cover to fight
     round and the room cannot be read in one glance. Was its own backlog item

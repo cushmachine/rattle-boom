@@ -11,6 +11,7 @@ import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation } from './lobby.js'
 import { Match } from './match.js'
 import { Fx } from './fx.js'
+import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -35,6 +36,9 @@ if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount 
 
 // ?seed=1a2b3c4d rebuilds a room you have already seen; no seed means a new
 // one. The tuner panel shows it and can reroll it (buildSeedRow below).
+// The map sets the room's size and its rocks (src/maps.js): a room's comes
+// from the server, solo's from ?map= or the menu.
+const mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
 const world = new World(scene, net ? net.seed : seedFromLocation())
 // The seed is shared so the ROCKS match; the play stream must not be, or every
 // client draws the same "random" spawn and the whole room materialises on one
@@ -709,7 +713,7 @@ function updateHud() {
     (net
       ? `<span class="dim">${net.scores[net.you]?.k ?? 0} kills   ${net.scores[net.you]?.d ?? 0} deaths   ${combat.accuracy}% hits</span>\n`
       : `<span class="dim">${combat.kills} killed   ${combat.dronesLeft}/${combat.targets.length} left   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n`) +
-    `<span class="dim">seed ${world.seedText}</span>`
+    `<span class="dim">${MAPS[mapKey].label.toLowerCase()} · seed ${world.seedText}</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.
   const out = Math.max(Math.abs(player.pos.x), Math.abs(player.pos.y), Math.abs(player.pos.z))
