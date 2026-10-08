@@ -194,10 +194,11 @@ export const CFG = {
                           // short kick under every shot, untouched by arPitch
   sniperBass: 1,          // the sniper's boom: a low explosion and a sub thump
                           // under the shot, untouched by sniperPitch. 0 is off
-  hupMix: 1,              // your pilot's "hup!" on a jump; 0 silences it
-  hupPitch: 0.82,         // playback rate: under 1 is deeper and older (the
+  hupMix: 0.5,            // your pilot's "hup!" on a jump; 0 silences it. Set by
+                          // ear: 0.75 was still a touch loud against the guns
+  hupPitch: 0.8,          // playback rate: under 1 is deeper and older (the
                           // recording read as "too youthful" at 1)
-  hupVerb: 0.75,          // how much of it goes into the room's reverb
+  hupVerb: 0.35,          // how much of it goes into the room's reverb (by ear)
   sfxSamples: 1,          // 1 plays the recorded samples (assets/sfx), 0 the
                           // pure synth. A slider so the two can be A/B'd live
   sfxRoom: 0.5,           // the low bed under everything, so silence never
