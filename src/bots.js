@@ -23,9 +23,10 @@ const _err = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 
 const SIGHT = 170          // m. Past this a bot does not notice you
-const TURN = 5.5           // rad/s of aim a bot can sweep while gripping a rock
+const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
+                           // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
-const REACT = [0.28, 0.6]  // s from first seeing you to first round
+const REACT = [0.6, 1.2]   // s from first seeing you to first round (was 0.28-0.6)
 
 class BotInput {
   constructor() { this.keys = new Set(); this.dx = 0; this.dy = 0; this.firing = false; this.running = false }
@@ -215,9 +216,9 @@ export class Bot {
             this.onFire?.(w, origin, dir)
           }
         }
-        if (this.burst <= 0) this.rest = 0.2 + this.rng() * 0.45
+        if (this.burst <= 0) this.rest = 0.6 + this.rng() * 0.8
       } else if ((this.rest -= dt) <= 0) {
-        this.burst = 0.5 + this.rng() * 0.9
+        this.burst = 0.35 + this.rng() * 0.45
       }
     }
 

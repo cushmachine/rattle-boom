@@ -507,8 +507,11 @@ export class Player {
 
     this._screen(_thRight, _thUp)
     _thPush.set(0, 0, 0)
-    if (input.held('KeyW')) _thPush.add(_thUp)
-    if (input.held('KeyS')) _thPush.sub(_thUp)
+    // Up/down only when asked for (thrustWS): off since 2026-10-08, because
+    // W is held out of habit at the jump and pushed the flight off target.
+    // A/D steer, Q/E roll.
+    if (CFG.thrustWS && input.held('KeyW')) _thPush.add(_thUp)
+    if (CFG.thrustWS && input.held('KeyS')) _thPush.sub(_thUp)
     if (input.held('KeyD')) _thPush.add(_thRight)
     if (input.held('KeyA')) _thPush.sub(_thRight)
     if (_thPush.lengthSq() < 1e-8) return // nothing held, or W and S cancelling

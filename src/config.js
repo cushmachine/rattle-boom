@@ -315,6 +315,8 @@ export const CFG = {
   // Then raised to 4.5 the same day: "feeling good at like 4 or 5" in the hand.
   thrust: 4.5,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
+  thrustWS: 0,            // 1 lets W/S thrust up/down in flight too. Off: W was held
+                          // out of habit at the jump and pushed people off target
                           // 1.5 s against the 2.35 s an 80 m gap takes
 
   // --- two weapons, and the reason they are two ----------------------------
@@ -408,8 +410,9 @@ export const CFG = {
   // someone gripping a rock: 0.012 is 0.6 m off at 50 m, a hit-or-graze. Each
   // party in FLIGHT adds botFlightAim times that again: a tumbling bot aiming
   // at a tumbling target is guessing, the way you are.
-  botAim: 0.012,
-  botFlightAim: 2.5,
+  botAim: 0.035,          // 0.012 until 2026-10-08, when 3 bots killed a player
+                          // standing still 4.5 times a minute on Classic
+  botFlightAim: 2,
 
   // --- drone respawn ---------------------------------------------------------
   // A popped drone comes back in a shell round YOU rather than anywhere in a
