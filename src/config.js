@@ -338,7 +338,8 @@ export const CFG = {
   // bounce off a wall mid-flight. Faster and it stops being a projectile: at 800
   // m/s the 150 m lead is 2.25 m, inside the drone, so leading never matters and
   // you have paid for hitscan with extra steps.
-  arBoltSpeed: 375,       // m/s. THE dial. See the crossover maths above.
+  arBoltSpeed: 490,       // m/s. THE dial. See the crossover maths above (worked
+                          // at the old 375; +30% on 2026-10-08, per playtest)
   arDamage: 25,           // 4 rounds kills a drone. Weak per round on purpose —
                           // the AR's case is volume, not weight
   arTrail: 9,             // m of trail behind the head. It is the trail, not the
