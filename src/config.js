@@ -1,8 +1,8 @@
 // Every number here is meant to be argued with. Press T in game to slide them live.
 export const CFG = {
   // --- movement ---
-  jumpSpeed: 25,          // m/s along the aim line. Flight time = gap / this.
-                          // Was 34; 25 from the 2026-10-08 playtest.
+  jumpSpeed: 28,          // m/s along the aim line. Flight time = gap / this.
+                          // Was 34; 25, then 28, from the 2026-10-08 playtest.
   crawlSpeed: 6,          // m/s across a surface
   playerRadius: 0.9,      // how far the body's centre floats off a surface
 
@@ -195,6 +195,9 @@ export const CFG = {
   sniperBass: 1,          // the sniper's boom: a low explosion and a sub thump
                           // under the shot, untouched by sniperPitch. 0 is off
   hupMix: 1,              // your pilot's "hup!" on a jump; 0 silences it
+  hupPitch: 0.82,         // playback rate: under 1 is deeper and older (the
+                          // recording read as "too youthful" at 1)
+  hupVerb: 0.75,          // how much of it goes into the room's reverb
   sfxSamples: 1,          // 1 plays the recorded samples (assets/sfx), 0 the
                           // pure synth. A slider so the two can be A/B'd live
   sfxRoom: 0.5,           // the low bed under everything, so silence never
@@ -502,6 +505,8 @@ export const TUNABLES = [
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
   ['hupMix',         0,  2,   0.05],
+  ['hupPitch',       0.5, 1.5, 0.01],
+  ['hupVerb',        0,  1.5, 0.05],
   ['headshotMult',   1,  4,   0.25],
   ['headRadius',     0.1, 0.8, 0.02],
   ['adsZoomAR',      1,  8,   0.25],

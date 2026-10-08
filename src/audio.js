@@ -67,7 +67,7 @@ const BANK = {
   blast:    { files: pool('blast', 3), gain: 1.25, jitter: 0.05 },      // a drone going up
   boom:     { files: pool('boom', 3), gain: 3.0, jitter: 0.04 },      // a player going up
   warp:     { files: ['forceField_000.ogg', 'forceField_001.ogg', 'forceField_002.ogg'], gain: 0.5, jitter: 0.03 },
-  hup:      { files: ['hup.mp3'], gain: 0.9, jitter: 0, mix: 'hupMix' },          // you, jumping
+  hup:      { files: ['hup.mp3'], gain: 0.9, jitter: 0, mix: 'hupMix', pitch: 'hupPitch' }, // you, jumping
 }
 
 /**
@@ -1005,7 +1005,9 @@ export class Sfx {
   hup() {
     if (!this._live() || this._busy(true)) return
     const v = this._voice('hup')
-    const rec = this._sample(v, 'hup', this._out(v, 0.2), this.ctx.currentTime)
+    // Wet like the jump and landing sounds (0.7-0.8): it is said inside a
+    // 264 m metal box, and dry it sounded like it was in your ear.
+    const rec = this._sample(v, 'hup', this._out(v, CFG.hupVerb), this.ctx.currentTime)
     if (rec) return this._ends(v, rec)
     v.free()
   }
