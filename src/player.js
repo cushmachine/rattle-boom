@@ -526,16 +526,24 @@ export class Player {
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
     // bodyUp is left where flight put it, so _settleUp rolls you down onto the
-    // face. Aim is kept too — you land still looking where you looked — except
-    // for the case that makes it nonsense: you flew INTO this face, so that aim
-    // now points through it and you'd land staring at the inside of a wall.
-    // Lift it just clear of the surface, keeping the heading.
-    const into = this.aimDir.dot(this.normal)
-    if (into < Math.sin(REST_PITCH)) {
-      const flat = this.aimDir.clone().addScaledVector(this.normal, -into)
+    // face. AIM IS KEPT: you land looking exactly where you were looking.
+    //
+    // It used to be lifted to just above the horizon whenever it pointed into
+    // the face — which is nearly every landing, because you fly at the rock you
+    // are landing on. That yanked the aim 100-114 deg in one frame and the
+    // camera then swung after it for half a second (measured 2026-10-08: the
+    // view kept turning 59-83 deg after touchdown with no input), which read as
+    // the camera dragging the crosshair around. Looking into your own rock is
+    // harmless now — the boom sits above you looking down, and the crosshair
+    // says the shot is blocked — so the only thing left to prevent is landing
+    // dead on the vertical, where _look's pitch axis vanishes. Clamp to its
+    // limits, keeping the heading.
+    const elev = Math.asin(Math.max(-1, Math.min(1, this.aimDir.dot(this.normal))))
+    if (elev < PITCH_MIN + 0.05 || elev > PITCH_MAX - 0.05) {
+      const flat = this.aimDir.clone().addScaledVector(this.normal, -Math.sin(elev))
       const heading = flat.lengthSq() > 1e-6 ? flat.normalize() : anyTangent(this.normal)
-      this.aimDir.copy(heading).multiplyScalar(Math.cos(REST_PITCH))
-        .addScaledVector(this.normal, Math.sin(REST_PITCH)).normalize()
+      const e = Math.max(PITCH_MIN + 0.05, Math.min(PITCH_MAX - 0.05, elev))
+      this.aimDir.copy(heading).multiplyScalar(Math.cos(e)).addScaledVector(this.normal, Math.sin(e)).normalize()
     }
     this._seedHeading() // however you were tumbling is the way you set off
   }
