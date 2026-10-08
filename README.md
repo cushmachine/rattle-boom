@@ -49,15 +49,19 @@ arena whatever their own picker says.
 
 ## Rules
 
-Two rulesets, picked on the start screen under the map (or `?rules=`), carried
-by a room like its map: **Arena**, the game as it was, and **Tactical**
-(`src/rules.js`), from measuring the game against other shooters:
+The game was faster until 2026-10-08. Measured against other shooters, the
+fight distances were normal on the smaller maps, but a jumping body crossed
+your view at about 47 deg/s (3-4x any running player elsewhere), the AR took
+1.5 s to kill, and glowing tags announced everyone at any range, so nothing
+rewarded seeing first or staying hidden. A "Tactical" ruleset tried the
+alternative beside the old "Arena" one, won outright, and became the game:
 
-- jumps 18 m/s (was 28), crawl 4 m/s (run 6): a jumping body crosses your view
-  at about 30 deg/s instead of 47;
+- jumps 18 m/s (was 28), crawl 4 m/s (run 6, was 6 / 9);
 - the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
 - enemy name tags and glows show only for 2 s after that player fires
   (`tagReveal`), so you can hide, and firing gives you away.
+
+The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 
 ## The seed
 

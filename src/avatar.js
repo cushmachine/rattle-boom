@@ -1,7 +1,7 @@
 import * as THREE from 'three'
+import { CFG } from './config.js'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
-import { revealed } from './rules.js'
 
 // Someone else's body, drawn from what their client says about it.
 //
@@ -169,6 +169,15 @@ export class Avatar {
     this.scene.remove(this.player.mesh)
     this.scene.remove(this.tag)
   }
+}
+
+/**
+ * Should a body that last fired at `lastShot` (ms) be labelled at `now`? Your
+ * tag and glow show only for CFG.tagReveal seconds after you fire, so you can
+ * hide, and shooting gives you away. 0 shows them always.
+ */
+export function revealed(lastShot, now) {
+  return !(CFG.tagReveal > 0) || now - (lastShot ?? -1e9) < CFG.tagReveal * 1000
 }
 
 /**

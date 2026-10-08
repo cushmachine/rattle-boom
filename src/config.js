@@ -1,9 +1,10 @@
 // Every number here is meant to be argued with. Press T in game to slide them live.
 export const CFG = {
   // --- movement ---
-  jumpSpeed: 28,          // m/s along the aim line. Flight time = gap / this.
-                          // Was 34; 25, then 28, from the 2026-10-08 playtest.
-  crawlSpeed: 6,          // m/s across a surface
+  jumpSpeed: 18,          // m/s along the aim line. Flight time = gap / this.
+                          // Was 34; 25, then 28, then 18 with the Tactical rules
+                          // that became the game on 2026-10-08 (see README, Rules)
+  crawlSpeed: 4,          // m/s across a surface
   playerRadius: 0.9,      // how far the body's centre floats off a surface
 
   // --- looking ---
@@ -395,9 +396,8 @@ export const CFG = {
   // against another PLAYER (hpMax 100). The AR is a 15-round kill, 1.4 s held
   // at 10/s — long enough to turn round and fight back, which is the whole of
   // what makes a duel a duel. The sniper is two bodies, or one and a burst.
-  arPlayerDamage: 7,
-  tagReveal: 0,           // s an enemy's tag and glow show after it fires; 0 = always.
-                          // The TACTICAL ruleset sets it (src/rules.js)
+  arPlayerDamage: 20,
+  tagReveal: 2,           // s an enemy's tag and glow show after it fires; 0 = always
   sniperPlayerDamage: 60,
   playerHitRadius: 1.1,   // m. A sphere round the body centre
   // Headshots (2026-10-08), purely a damage thing: no sound or icon of their
@@ -413,8 +413,10 @@ export const CFG = {
   // someone gripping a rock: 0.012 is 0.6 m off at 50 m, a hit-or-graze. Each
   // party in FLIGHT adds botFlightAim times that again: a tumbling bot aiming
   // at a tumbling target is guessing, the way you are.
-  botAim: 0.035,          // 0.012 until 2026-10-08, when 3 bots killed a player
-                          // standing still 4.5 times a minute on Classic
+  botAim: 0.05,           // 0.012 until 2026-10-08, when 3 bots killed a player
+                          // standing still 4.5 times a minute on Classic; then
+                          // 0.035; then 0.05 once the five-round AR made every
+                          // hit count
   botFlightAim: 2,
 
   // --- drone respawn ---------------------------------------------------------

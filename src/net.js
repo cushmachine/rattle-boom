@@ -56,7 +56,7 @@ export class Net {
   get isHost() { return this.host === this.you }
 
   /** Resolves with the welcome, or rejects with a reason a person can read. */
-  connect(name, map = null, rules = null) {
+  connect(name, map = null) {
     // Relative to the page like every other file, so the same build finds its
     // rooms at /room/ on localhost and at /rattle-boom/room/ on
     // afterschoolgames.club, where the Worker owns only its own path.
@@ -68,7 +68,7 @@ export class Net {
       try { ws = this.ws = new WebSocket(url) } catch (e) { reject(e.message); return }
       const fail = setTimeout(() => { reject('the room did not answer'); try { ws.close() } catch {} }, 8000)
       // `map` is only a proposal: the room keeps whatever its first player chose.
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, map, rules }))
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, map }))
       ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
       ws.onclose = e => {
         clearTimeout(fail)
@@ -82,7 +82,7 @@ export class Net {
         if (msg.t === 'welcome') {
           clearTimeout(fail)
           Object.assign(this, {
-            you: msg.you, seed: msg.seed >>> 0, map: msg.map, rules: msg.rules, host: msg.host, roster: msg.roster,
+            you: msg.you, seed: msg.seed >>> 0, map: msg.map, host: msg.host, roster: msg.roster,
             scores: msg.scores, round: msg.round, limit: msg.limit, cap: msg.cap,
           })
           this.open = true

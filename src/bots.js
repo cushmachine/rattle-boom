@@ -3,8 +3,7 @@ import { CFG } from './config.js'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
 import { makeWeapons, coolWeapon, trigger } from './combat.js'
-import { nameTag, enemyHalo } from './avatar.js'
-import { revealed } from './rules.js'
+import { nameTag, enemyHalo, revealed } from './avatar.js'
 
 // AI pilots. A bot is a real Player — same crawl, same jump, same flight, same
 // two guns with the same heat — driven by a fake Input that this file fills in
@@ -24,6 +23,13 @@ const _err = new THREE.Vector3()
 const _up = new THREE.Vector3(0, 1, 0)
 
 const SIGHT = 170          // m. Past this a bot does not notice you
+// A bot has eyes, not radar (2026-10-08): it notices you only inside its view
+// cone, up close, for a moment after you fire (the same tagReveal window your
+// tag shows for), or when you have just hit it. Once noticed, it keeps you
+// while it can see you. Without this it shot everyone it had a line to, which
+// made hiding pointless — and with a five-round AR, that was a lot of deaths.
+const VIEW_COS = Math.cos(55 * Math.PI / 180)
+const NEAR = 12            // m: close enough to notice in any direction
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
@@ -125,6 +131,17 @@ export class Bot {
     return !this.world.sweep(this.player.pos, _to, d - 1.2)
   }
 
+  /** Would this bot notice `b`, before line of sight is even asked? */
+  _notices(b, now) {
+    if (b === this.target) return true
+    if (b.id === this.lastBy && this.sinceHit < 4) return true
+    if (b.lastShot && now - b.lastShot < Math.max(CFG.tagReveal, 1) * 1000) return true
+    _to.copy(b.player.pos).sub(this.player.pos)
+    const d = _to.length()
+    if (d < NEAR) return true
+    return _to.dot(this.player.aimDir) > VIEW_COS * d
+  }
+
   update(dt, bodies) {
     const p = this.player
     const inp = this.input
@@ -144,8 +161,10 @@ export class Bot {
       this.lookT = 0.2 + this.rng() * 0.15
       const prev = this.target
       let best = null, bestD = Infinity
+      const now = performance.now()
       for (const b of bodies) {
         if (!b.alive || b.id === this.id) continue
+        if (!this._notices(b, now)) continue
         if (!this._sees(b.player.pos)) continue
         // Whoever shot us last is worth 60 m of distance.
         const d = b.player.pos.distanceTo(p.pos) - (b.id === this.lastBy && this.sinceHit < 4 ? 60 : 0)

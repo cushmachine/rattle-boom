@@ -35,7 +35,10 @@ export class Match {
     this.me = { id: net.you, player, alive: true, vel: new THREE.Vector3() }
     combat.bodies.push(this.me)
 
-    combat.onFire = (w, o, d) => net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
+    combat.onFire = (w, o, d) => {
+      this.me.lastShot = performance.now() // bots notice whoever just fired
+      net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
+    }
     combat.onBodyHit = (owner, body, dmg, w, at) => this._bodyHit(owner, body, dmg, w, at)
     combat.onBodyImpact = (body, dir) => this._flinch(body, dir)
     combat.onDown = by => {
@@ -157,7 +160,10 @@ export class Match {
         if (this.avatars.has(r.id)) this._drop(r.id)
         const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id))
         bot.body = { id: r.id, player: bot.player, alive: true, vel: new THREE.Vector3() }
-        bot.onFire = (w, o, d) => net.send({ t: 'fire', id: bot.id, w: w.name, o: arr(o), d: arr(d) })
+        bot.onFire = (w, o, d) => {
+          bot.body.lastShot = performance.now()
+          net.send({ t: 'fire', id: bot.id, w: w.name, o: arr(o), d: arr(d) })
+        }
         bot.onDied = by => net.send({ t: 'died', id: bot.id, by })
         this.combat.bodies.push(bot.body)
         this.bots.set(r.id, bot)
@@ -193,7 +199,7 @@ export class Match {
   _remoteFire(m) {
     if (!m.o || !m.d) return
     const a = this.avatars.get(m.id)
-    if (a) a.lastShot = performance.now() // Tactical: firing gives you away
+    if (a) a.lastShot = a.body.lastShot = performance.now() // firing gives you away
     const origin = v3(m.o), dir = v3(m.d).normalize()
     const muzzle = a ? a.player.muzzle() : origin
     this.combat.shoot(origin, dir, muzzle, weaponByName(m.w), m.id, true)

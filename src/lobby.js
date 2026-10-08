@@ -1,6 +1,5 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
 import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
-import { RULES, savedRules, saveRules, rulesFromLocation } from './rules.js'
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -15,13 +14,12 @@ import { RULES, savedRules, saveRules, rulesFromLocation } from './rules.js'
 
 const $ = id => document.getElementById(id)
 
-function goRoom(code, map = null, rules = null) {
+function goRoom(code, map = null) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', code.toUpperCase())
   // Only a NEW room needs to be told; an existing one already has its own.
   if (map) u.searchParams.set('map', map)
-  if (rules) u.searchParams.set('rules', rules)
   location.href = u
 }
 
@@ -70,12 +68,11 @@ export function wireMenu() {
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
   name.addEventListener('change', keep)
 
-  // The arena and the rules. Both decide solo play and any room you create;
-  // a room you join keeps its own.
+  // The arena: it decides solo play and any room you create; a room you join
+  // keeps its own.
   picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
-  picker($('rules'), RULES, rulesFromLocation() ?? savedRules(), saveRules, 'rules')
 
-  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap(), rulesFromLocation() ?? savedRules()) })
+  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap()) })
   const join = () => {
     const c = $('joinin').value.trim()
     if (!/^[A-Za-z0-9]{3,12}$/.test(c)) { $('menuerr').textContent = 'a room code is 3–12 letters or digits'; return }
@@ -127,7 +124,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap(), rulesFromLocation() ?? savedRules())
+    await net.connect(name, mapFromLocation() ?? savedMap())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false
