@@ -318,8 +318,8 @@
   #gate button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
   #gate button.primary:hover { background: #ffc66e; }
   #gate .btns, #gate .join, #gate .invite { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  /* The arena picker: a segmented pair above the buttons, the chosen one lit. */
-  #gate .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  /* The arena picker: a segmented row above the buttons, the chosen one lit. */
+  #gate .maps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
   #gate .maps button { font-size: 11px; padding-top: 4px; padding-bottom: 4px; color: var(--dim); }
   #gate .maps button + button { border-left: 0; }
   #gate .maps button.on { color: var(--accent); border-color: var(--accent); background: #16263e; }

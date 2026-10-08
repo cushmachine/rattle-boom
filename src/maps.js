@@ -13,6 +13,15 @@ import { CFG } from './config.js'
 // between them tighter, so it stays a field of rocks rather than a pile.
 
 export const MAPS = {
+  // TIGHT (2026-10-08): "even smaller, with a few more obstacles". A third of
+  // Classic's side, more rocks than Compact and closer together, so most
+  // fights are inside 40 m and there is always something to duck behind.
+  tight: {
+    label: 'TIGHT',
+    roomHalf: 44, fieldRadius: 31, starCount: 22,
+    rockMin: 3, rockMax: 8, rockGap: 5,
+    droneSpawnMin: 15, droneSpawnMax: 40,
+  },
   compact: {
     label: 'COMPACT',
     roomHalf: 66, fieldRadius: 48, starCount: 18,
@@ -26,7 +35,7 @@ export const MAPS = {
     droneSpawnMin: 45, droneSpawnMax: 120,
   },
 }
-export const DEFAULT_MAP = 'compact'
+export const DEFAULT_MAP = 'tight'
 
 const KEY = 'rattleboom.map'
 const valid = m => Object.hasOwn(MAPS, m)

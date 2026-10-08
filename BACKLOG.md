@@ -164,6 +164,9 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
     rocks, tighter gaps. The plumbing is in: `src/maps.js`, a picker on the
     start screen, and the room keeps the map its first player chose, like the
     seed. New maps are an entry in `MAPS` plus whatever `world.js` needs.
+  - ~~**Tight.**~~ Built 2026-10-08, "even smaller, with a few more
+    obstacles": an 88 m cube, 22 rocks of radius 3-8 with 5 m gaps. The
+    default for now.
   - **Big rock.** The current room plus a large star dead centre between the
     two gates and 2–4 more large ones spread out, so there is cover to fight
     round and the room cannot be read in one glance. Was its own backlog item

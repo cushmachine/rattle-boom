@@ -46,8 +46,10 @@ export function wireMenu() {
   // The arena picker: one button per map, the choice remembered. It decides
   // solo play and any room you create; a room you join keeps its own.
   const maps = $('maps')
-  const pick = m => {
-    saveMap(m)
+  // Only a click saves: highlighting the current map on load must not pin it,
+  // or a change of default never reaches anyone who has opened the game once.
+  const pick = (m, save = true) => {
+    if (save) saveMap(m)
     for (const b of maps.querySelectorAll('button')) b.classList.toggle('on', b.dataset.map === m)
   }
   for (const [key, m] of Object.entries(MAPS)) {
@@ -63,7 +65,7 @@ export function wireMenu() {
     })
     maps.append(b)
   }
-  pick(mapFromLocation() ?? savedMap())
+  pick(mapFromLocation() ?? savedMap(), false)
 
   $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), savedMap()) })
   const join = () => {
