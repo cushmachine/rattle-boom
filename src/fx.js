@@ -132,7 +132,10 @@ export class Fx {
     const drop = []
     m.traverse(o => {
       if (o.isSprite || o.isLight) { drop.push(o); return }
-      o.visible = true
+      // Visibility is left exactly as cloned. The body still carries the old
+      // block figure, hidden once the rig loads; forcing every part visible
+      // here brought it back on every corpse (playtest, 2026-10-08). Only the
+      // root is switched on, above, because its owner hides it on death.
       if (o.material) {
         o.material = [o.material].flat().map(mt => {
           const c = mt.clone()
