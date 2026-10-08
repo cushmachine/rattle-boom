@@ -30,3 +30,4 @@ All CC0 (public domain): no attribution required, safe to deploy. Listed anyway 
 | forceField_00{0,1,2}.ogg | Sci-Fi Sounds (kenney.nl) | Kenney |
 
 Each WAV is one hit sliced out of the original, trimmed at -48 dB, faded and peak-normalised to -1 dBFS (scratchpad pipeline, see git history of this file for the date: 2026-10-01).
+| hup.mp3 | [Hup.mp3](https://freesound.org/people/MRdeadH/sounds/613568/) (Freesound), the HQ preview as published. Alternates if it doesn't land: [jump_grunt_01](https://freesound.org/people/arther1974/sounds/808213/), [808215](https://freesound.org/people/arther1974/sounds/808215/), [808216](https://freesound.org/people/arther1974/sounds/808216/) (all CC0) | MRdeadH |

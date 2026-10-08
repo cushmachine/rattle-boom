@@ -13,8 +13,8 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 //            shooter and a few dark droplets out the far side, which then
 //            drift, because nothing falls in here.
 //   corpse — a kill freezes the body exactly as it was, hands it the killing
-//            shot's momentum and lets it tumble away, flashing white and
-//            dimming, until it bursts in a much bigger spray.
+//            shot's momentum and lets it tumble away, flashing white, then
+//            fading out. (It burst in a big spray until the next playtest.)
 //
 // Everything is pooled: an AR burst into a body is ten sprays a second.
 
@@ -90,13 +90,13 @@ export class Fx {
     for (let i = 0; i < nd; i++) this._drop(at, cone(_s, dir, 0.7), 1.5 + Math.random() * 4, 0.9 + Math.random() * 0.9, 0.035 + Math.random() * 0.04)
   }
 
-  /** A body coming apart: everything at once, every direction. */
-  burst(at, k = 1) {
+  /** Sparks every direction at once: a drone going up. `drops` adds droplets. */
+  burst(at, k = 1, drops = false) {
     for (let i = 0; i < 70 * k; i++) {
       _v.randomDirection()
       this._spark(at, _v, 5 + Math.random() * 22, 0.3 + Math.random() * 0.5)
     }
-    for (let i = 0; i < 26 * k; i++) {
+    for (let i = 0; drops && i < 26 * k; i++) {
       _v.randomDirection()
       this._drop(at, _v, 1 + Math.random() * 6, 1.4 + Math.random() * 1.4, 0.04 + Math.random() * 0.07)
     }
@@ -121,7 +121,7 @@ export class Fx {
    * The kill. `player` is the body that died, `dir` the way the killing shot
    * was going. The body is CLONED in the pose it died in — the original is
    * hidden by whoever owns it, exactly as before — and the clone is ours to
-   * throw around and dispose. `onBurst(at)` fires when it comes apart.
+   * throw around and dispose. `onBurst(at)` fires when it is gone.
    */
   corpse(player, dir, onBurst) {
     const src = player.mesh
@@ -156,7 +156,7 @@ export class Fx {
     this.corpses.push({
       mesh: m, mats, onBurst,
       vel: dir.clone().multiplyScalar(7),
-      axis, spin: 6 + Math.random() * 4, life: 1.5, max: 1.5,
+      axis, spin: 6 + Math.random() * 4, life: 2.4, max: 2.4,
     })
   }
 
@@ -209,19 +209,20 @@ export class Fx {
       m.quaternion.premultiply(_q.setFromAxisAngle(c.axis, c.spin * dt))
       c.spin *= Math.exp(-0.5 * dt)
       const age = c.max - c.life
-      // A white flash that dies in a quarter second, then a dim, then a fast
-      // flicker in the last moment before it goes.
+      // A white flash that dies in a quarter second, then it tumbles on at
+      // full strength and fades out over its last 0.7 s. It used to burst into
+      // sparks and droplets at the end; playtest: "the ragdoll does most of the
+      // work", the burst was unnecessary.
       const flash = Math.max(0, 1 - age / 0.25)
-      const end = c.life < 0.3 ? (Math.random() < 0.5 ? 0.4 : 1) : 1
+      const fade = Math.min(1, c.life / 0.7)
       for (const mt of c.mats) {
         if (mt.emissive) {
           mt.emissive.setRGB(1, 1, 1).lerp(mt.userData.em, 1 - flash)
           mt.emissiveIntensity = mt.userData.ei + flash * 2.5
         }
-        mt.opacity = (0.55 + 0.45 * Math.min(1, c.life / c.max * 2)) * end
+        mt.opacity = fade
       }
       if (c.life <= 0) {
-        this.burst(m.position)
         c.onBurst?.(m.position.clone())
         this.scene.remove(m)
         for (const mt of c.mats) mt.dispose()

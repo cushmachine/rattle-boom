@@ -67,6 +67,7 @@ const BANK = {
   blast:    { files: pool('blast', 3), gain: 1.25, jitter: 0.05 },      // a drone going up
   boom:     { files: pool('boom', 3), gain: 3.0, jitter: 0.04 },      // a player going up
   warp:     { files: ['forceField_000.ogg', 'forceField_001.ogg', 'forceField_002.ogg'], gain: 0.5, jitter: 0.03 },
+  hup:      { files: ['hup.mp3'], gain: 0.9, jitter: 0, mix: 'hupMix' },          // you, jumping
 }
 
 /**
@@ -1000,6 +1001,15 @@ export class Sfx {
   // ----------------------------------------------------------- jump and land
 
   /** The commit: a lowpass sweep opening upward under a rising body tone. */
+  /** Your pilot's "hup!" as they push off. 2D: it is your own voice. */
+  hup() {
+    if (!this._live() || this._busy(true)) return
+    const v = this._voice('hup')
+    const rec = this._sample(v, 'hup', this._out(v, 0.2), this.ctx.currentTime)
+    if (rec) return this._ends(v, rec)
+    v.free()
+  }
+
   launch(speed = CFG.jumpSpeed) {
     if (!this.ok || this.ctx.state !== 'running') return
     const ctx = this.ctx
@@ -1219,7 +1229,7 @@ export class Sfx {
 // once so a fault is findable without flooding the console.
 for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
   'rifle', 'shotAt', 'overheat', 'swap',
-  'pop', 'hit', 'hitMarker', 'kill', 'damage', 'warpIn', 'playerDown', 'frag',
+  'pop', 'hit', 'hitMarker', 'kill', 'hup', 'damage', 'warpIn', 'playerDown', 'frag',
   'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]
   Sfx.prototype[k] = function (...a) {

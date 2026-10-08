@@ -193,6 +193,7 @@ export const CFG = {
                           // short kick under every shot, untouched by arPitch
   sniperBass: 1,          // the sniper's boom: a low explosion and a sub thump
                           // under the shot, untouched by sniperPitch. 0 is off
+  hupMix: 1,              // your pilot's "hup!" on a jump; 0 silences it
   sfxSamples: 1,          // 1 plays the recorded samples (assets/sfx), 0 the
                           // pure synth. A slider so the two can be A/B'd live
   sfxRoom: 0.5,           // the low bed under everything, so silence never
@@ -383,6 +384,12 @@ export const CFG = {
   arPlayerDamage: 7,
   sniperPlayerDamage: 60,
   playerHitRadius: 1.1,   // m. A sphere round the body centre
+  // Headshots (2026-10-08), purely a damage thing: no sound or icon of their
+  // own. Without them the sniper is always a two-hit kill. A round whose line
+  // passes within headRadius of the head bone does headshotMult times the
+  // damage: the sniper's 60 becomes 120, a one-shot kill; the AR's 7 becomes 14.
+  headshotMult: 2,
+  headRadius: 0.3,        // m, round the head bone (or where a head would be)
 
   // --- AI pilots ---------------------------------------------------------------
   // How far off a bot's aim sits, in radians, as a wandering error it settles
@@ -493,6 +500,9 @@ export const TUNABLES = [
   ['ventBoost',      1,   4, 0.1],
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
+  ['hupMix',         0,  2,   0.05],
+  ['headshotMult',   1,  4,   0.25],
+  ['headRadius',     0.1, 0.8, 0.02],
   ['adsZoomAR',      1,  8,   0.25],
   ['adsZoomSniper',  1,  16,  0.5],
   ['adsTime',        0,  0.5, 0.01],

@@ -15,6 +15,8 @@ const _los = new THREE.Vector3()   // drone -> you. Kept off _oc: raySphere owns
 const _bp = new THREE.Vector3()
 const _stop = new THREE.Vector3()  // where a shot ends. Kept off _mid: _streak owns that
 const _conv = new THREE.Vector3()  // body -> crosshair point, see shotDir
+const _head = new THREE.Vector3()  // a body's head, for headshots
+const _hup = new THREE.Vector3()
 const _hitAt = new THREE.Vector3() // where an AR round connected. Off _stop: trace owns that
 const WHITE = new THREE.Color(0xffffff)
 // How long a drone stays white after a round that did not kill it. Not a CFG
@@ -141,6 +143,7 @@ export class Combat {
     this.bodies = []
     this.localId = 'me'
     this.aimPoint = null   // where the centre of the screen points; main.js sets it
+    this.shotFrom = null   // zoomed: the eye, which shots then leave from (shotOrigin)
     this.fx = null         // fx.js: sprays and corpses; main.js sets it
     this.onBodyImpact = null // fn(body, dir): any round landing on a body, cosmetic or not
     this.lastBy = null     // who last hurt you, for the kill credit
@@ -411,7 +414,7 @@ export class Combat {
       if (this._mode !== m) {
         // vel is set once at launch and never changes, so it reads the same at
         // both ends of the jump — which is what gives the landing its weight.
-        if (m === 'flying') sfx.launch(player.vel.length())
+        if (m === 'flying') { sfx.launch(player.vel.length()); sfx.hup?.() }
         else if (this._mode === 'flying' && m === 'attached') sfx.land(player.vel.length())
         this._mode = m
       }
@@ -716,7 +719,7 @@ export class Combat {
     const wallT = wall ? origin.distanceTo(wall.point) : Infinity
 
     if ((best || body) && bestT < wallT) {
-      return { target: best, body, surface: null, dist: bestT, point: out.copy(origin).addScaledVector(dir, bestT) }
+      return { target: best, body, head: !!body && headHit(origin, dir, body), surface: null, dist: bestT, point: out.copy(origin).addScaledVector(dir, bestT) }
     }
     if (wall) return { target: null, body: null, surface: wall, dist: wallT, point: out.copy(wall.point) }
     return { target: null, body: null, surface: null, dist: CFG.range, point: out.copy(origin).addScaledVector(dir, CFG.range) }
@@ -740,11 +743,17 @@ export class Combat {
    * is not well in front of the body (the centre ray found something between
    * the lens and you) falls back to the body's own aim.
    */
-  shotOrigin(player) { return player.pos }
+  //
+  // ZOOMED, the origin is the EYE (`shotFrom`, set by main.js): looking down
+  // the optic, a rock lip between the eye and the body used to eat shots at
+  // things you could plainly see. From the eye, the round goes exactly where
+  // the crosshair is. main.js only sets it when the line from the body up to
+  // the eye is clear, so it cannot put a shot's start inside a rock.
+  shotOrigin(player) { return this.shotFrom ?? player.pos }
   shotDir(player) {
     const p = this.aimPoint
     if (!p) return player.aimDir
-    _conv.copy(p).sub(player.pos)
+    _conv.copy(p).sub(this.shotOrigin(player))
     const d = _conv.length()
     if (d < 2 || _conv.dot(player.aimDir) < d * 0.5) return player.aimDir
     return _conv.divideScalar(d)
@@ -795,7 +804,7 @@ export class Combat {
     if (shot.body) {
       this.fx?.spray(shot.point, dir, 1.6)
       this.onBodyImpact?.(shot.body, dir)
-      if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage, w, shot.point)
+      if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage * (shot.head ? CFG.headshotMult : 1), w, shot.point)
     } else if (shot.target) {
       if (cosmetic) this._pop(shot.point, 0.45)
       else this._damage(shot.target, w.damage, shot.target.mesh.position, owner)
@@ -945,7 +954,8 @@ export class Combat {
         if (body) {
           this.fx?.spray(_hitAt, r.dir, 1)
           this.onBodyImpact?.(body, r.dir)
-          if (!r.cosmetic) this.onBodyHit?.(r.owner, body, r.w.playerDamage, r.w, _hitAt)
+          const dmg = r.w.playerDamage * (headHit(r.pos, r.dir, body) ? CFG.headshotMult : 1)
+          if (!r.cosmetic) this.onBodyHit?.(r.owner, body, dmg, r.w, _hitAt)
         } else if (r.cosmetic) this._pop(_hitAt, 0.45)
         else this._damage(best, r.w.damage, _hitAt, r.owner)
         this._kill(r)
@@ -1093,6 +1103,20 @@ export class Combat {
 }
 
 const rand = (rng, h) => (rng() * 2 - 1) * h
+
+/**
+ * Does the ray pass through this body's head? The head bone when there is a
+ * rig, otherwise where a head would sit on the block figure: 0.65 m up the
+ * body. Bone positions are the last rendered frame's, 16 ms old, which is
+ * nothing against a 0.3 m sphere.
+ */
+function headHit(origin, dir, body) {
+  const p = body.player
+  const bone = p.model?.bones?.head
+  if (bone) bone.getWorldPosition(_head).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.1)
+  else _head.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.65)
+  return raySphere(origin, dir, _head, CFG.headRadius) !== null
+}
 
 /** Distance along the ray to the near surface of a sphere, or null. */
 function raySphere(origin, dir, centre, radius) {

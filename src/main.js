@@ -80,7 +80,7 @@ function updateOwnDeath() {
   if (down && !wasDown) {
     if (combat.lastFrom) _away.copy(player.pos).sub(combat.lastFrom).normalize()
     else _away.randomDirection()
-    fx.corpse(player, _away, at => sfx.frag?.(at))
+    fx.corpse(player, _away)
   }
   if (down !== wasDown) player.mesh.visible = !down
   wasDown = down
@@ -429,8 +429,17 @@ const _from = new THREE.Vector3()
 const _centre = new THREE.Vector3()
 const _aimPoint = new THREE.Vector3()
 const _gun = new THREE.Vector3()
+const _eyeShot = new THREE.Vector3()
 function resolveAim() {
   camera.getWorldDirection(_fwd)
+  // Zoomed in (the camera is at the eye from ads 0.4 on), shots leave from the
+  // eye — see Combat.shotOrigin — unless a rock is between the body and it.
+  combat.shotFrom = null
+  if (zoom.ads >= 0.4) {
+    _eyeShot.copy(camera.position).sub(player.pos)
+    const d = _eyeShot.length()
+    if (d < 1e-3 || !world.sweep(player.pos, _eyeShot.divideScalar(d), d + 0.05)) combat.shotFrom = _eyeShot.copy(camera.position)
+  }
   const skip = Math.max(0, _from.copy(player.pos).sub(camera.position).dot(_fwd))
   _from.copy(camera.position).addScaledVector(_fwd, skip)
 
@@ -438,7 +447,7 @@ function resolveAim() {
   const dir = combat.shotDir(player)
   player.shotAim = dir === player.aimDir ? null : _gun.copy(dir)
   const stop = combat.trace(player, _shot)
-  const want = player.pos.distanceTo(_aimPoint)
+  const want = combat.shotOrigin(player).distanceTo(_aimPoint)
   const shotBlocked = (!!stop.surface && stop.surface.object === player.host) || stop.dist < want - 1.5
   const shot = stop.point
 

@@ -263,7 +263,7 @@ export class Match {
     const p = this.bots.get(id)?.player ?? this.avatars.get(id)?.player
     if (!p) return
     this.corpsed.set(id, now)
-    this.combat.fx?.corpse(p, dir, at => sfx.frag?.(at))
+    this.combat.fx?.corpse(p, dir)
   }
 
   _flinch(body, dir) {
@@ -287,7 +287,7 @@ export class Match {
       t: performance.now(), killer: name(m.by), victim: name(m.id),
       mine: m.by === this.net.you || m.id === this.net.you,
     })
-    if (this.feed.length > 6) this.feed.shift()
+    if (this.feed.length > 5) this.feed.shift()
     this._drawBoard()
   }
 
@@ -344,11 +344,19 @@ export class Match {
     this.bannerT = secs
   }
 
+  /**
+   * "X killed Y", top right: at most five lines, each held for five seconds and
+   * faded out over the last one. The opacity is rounded so the DOM is rebuilt
+   * a handful of times per fade, not every frame.
+   */
   _drawFeed(now) {
-    const live = this.feed.filter(f => now - f.t < 6000)
+    const live = this.feed.filter(f => now - f.t < 5000)
     const html = live.map(f => {
-      const k = f.killer && f.killer !== f.victim ? `<b>${esc(f.killer)}</b> ⟶ ` : ''
-      return `<div class="${f.mine ? 'mine' : ''}">${k}<span>${esc(f.victim)}</span></div>`
+      const op = Math.min(1, (5000 - (now - f.t)) / 1000).toFixed(1)
+      const line = f.killer && f.killer !== f.victim
+        ? `<b>${esc(f.killer)}</b> killed <span>${esc(f.victim)}</span>`
+        : `<span>${esc(f.victim)}</span> died`
+      return `<div class="${f.mine ? 'mine' : ''}" style="opacity:${op}">${line}</div>`
     }).join('')
     if (html !== this._feedHtml) { this.ui.feed.innerHTML = html; this._feedHtml = html }
   }

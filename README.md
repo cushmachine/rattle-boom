@@ -113,6 +113,15 @@ second and it vents, and a locked-out gun vents faster. The AR locks after 22
 rounds held and is out for about a second. Heat is per gun, so swapping is the
 other way out.
 
+A round through the head (a 0.3 m sphere on the head bone) does double damage:
+the sniper's 60 becomes 120, a one-shot kill, and the AR's 7 becomes 14. No
+sound or icon of its own; it is purely damage. Zoomed in, every shot leaves
+from the eye, so what is under the crosshair is never eaten by a rock lip
+between your eye and your body.
+
+In a room, kills scroll in small at the top right, "X killed Y", at most five
+lines, each fading out after five seconds.
+
 Every round that connects snaps an X out round the crosshair, white for a
 chip and red for a kill, with a tick you can hear over the gunfire. A round
 that lands on a body throws hot sparks back off the armour and dark droplets
@@ -120,7 +129,7 @@ out the far side, which drift (nothing falls in here), and the body jolts.
 
 A kill is its own moment (`src/fx.js`, 2026-10-08). The body does not vanish: a
 frozen copy of it takes the killing shot's momentum and tumbles away, flashing
-white and dimming, then bursts after about 1.5 s with the explosion sound. The
+white, then fades out over about 2.4 s. The
 shooter hears a kill sound of its own (`sfx.kill`: a stapler-sharp transient,
 a metallic ping, a sub thump and a bright ring, never dropped from the mix),
 and hears it on the killing round itself: every body sends its health with its
