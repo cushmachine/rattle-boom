@@ -1,7 +1,8 @@
 // Every number here is meant to be argued with. Press T in game to slide them live.
 export const CFG = {
   // --- movement ---
-  jumpSpeed: 34,          // m/s along the aim line. Flight time = gap / this.
+  jumpSpeed: 25,          // m/s along the aim line. Flight time = gap / this.
+                          // Was 34; 25 from the 2026-10-08 playtest.
   crawlSpeed: 6,          // m/s across a surface
   playerRadius: 0.9,      // how far the body's centre floats off a surface
 
