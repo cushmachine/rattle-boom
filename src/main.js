@@ -10,6 +10,7 @@ import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation } from './lobby.js'
 import { Match } from './match.js'
+import { Fx } from './fx.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -68,6 +69,22 @@ scene.add(rim)
 const lamp = new THREE.PointLight(0xdce8ff, 12, 20, 2)
 lamp.position.set(0, 1.2, 1.4)
 player.mesh.add(lamp)
+
+// --- your own death ------------------------------------------------------------
+// You see your own corpse go, same as anyone else's: thrown away from whatever
+// killed you, while the body itself is hidden until the respawn.
+let wasDown = false
+const _away = new THREE.Vector3()
+function updateOwnDeath() {
+  const down = combat.down
+  if (down && !wasDown) {
+    if (combat.lastFrom) _away.copy(player.pos).sub(combat.lastFrom).normalize()
+    else _away.randomDirection()
+    fx.corpse(player, _away, at => sfx.frag?.(at))
+  }
+  if (down !== wasDown) player.mesh.visible = !down
+  wasDown = down
+}
 
 // --- thruster plume ---------------------------------------------------------
 // The answer to "is it even working?": a short cyan flare on the far side of
@@ -183,6 +200,12 @@ input.onToggleTune = () => {
   else Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {})
 }
 
+// Sprays on every body hit, corpses on every kill. Combat throws the sprays;
+// the corpses are thrown by whoever learns of the death first (below, and in
+// match.js).
+const fx = new Fx(scene, world)
+combat.fx = fx
+
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player.
 combat.onRespawn = () => player.spawn(world.randomStar())
@@ -263,6 +286,8 @@ renderer.setAnimationLoop(now => {
   if (input.firing && !combat.down) combat.fire(player)
   match?.update(dt)
   fadeBody()
+  updateOwnDeath()
+  fx.update(dt)
   updatePlume(dt)
   updateReticle()
   updateHud()
@@ -492,7 +517,9 @@ function flashHit(killed) {
   hitMark.classList.remove('go', 'kill')
   void hitMark.offsetWidth
   hitMark.classList.add(killed ? 'kill' : 'go')
-  sfx.hitMarker?.(!!killed)
+  // A kill is its own sound now, not a heavier tick (see sfx.kill).
+  if (killed) sfx.kill?.()
+  else sfx.hitMarker?.(false)
 }
 
 // --- taking fire ------------------------------------------------------------

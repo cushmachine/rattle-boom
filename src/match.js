@@ -26,6 +26,8 @@ export class Match {
     this.avatars = new Map()  // id -> Avatar (bodies other clients own)
     this.bots = new Map()     // id -> Bot (bodies WE own, because we are host)
     this.feed = []
+    this.corpsed = new Map()   // id -> when its corpse was thrown, so a death throws one
+    this.confirmed = new Map() // id -> when WE predicted killing it (instant confirm)
     this.sendT = 0
     this.bannerT = 0
 
@@ -35,6 +37,7 @@ export class Match {
 
     combat.onFire = (w, o, d) => net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
     combat.onBodyHit = (owner, body, dmg, w, at) => this._bodyHit(owner, body, dmg, w, at)
+    combat.onBodyImpact = (body, dir) => this._flinch(body, dir)
     combat.onDown = by => {
       sfx.playerDown?.()
       net.send({ t: 'died', id: net.you, by })
@@ -72,7 +75,7 @@ export class Match {
       const old = body.last ?? a.player.pos.clone()
       body.vel.copy(a.player.pos).sub(old).divideScalar(Math.max(dt, 1e-3))
       body.last = (body.last ?? new THREE.Vector3()).copy(a.player.pos)
-      body.alive = !a.down && now - a.seen < STALE && a.buf.length > 0
+      body.alive = !a.down && !(a.hideUntil > now) && now - a.seen < STALE && a.buf.length > 0
     }
 
     const bodies = this.combat.bodies
@@ -83,13 +86,22 @@ export class Match {
     }
     this.me.vel.copy(this.player.vel)
 
+    // Every hit jolts the body it lands on, and it springs back. Visual only,
+    // on top of wherever its owner says it is.
+    for (const body of this.combat.bodies) {
+      if (!body.flinch || body.id === this.net.you) continue
+      body.player.mesh.position.add(body.flinch)
+      body.flinch.multiplyScalar(Math.exp(-12 * dt))
+    }
+
     if ((this.sendT -= dt) <= 0) {
       this.sendT = 1 / SEND_HZ
       const list = [pack(this.net.you, this.player, {
         w: this.combat.weaponIndex, f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
+        h: Math.round(this.combat.hp), // so a shooter can tell its round is the lethal one
       })]
       for (const b of this.bots.values()) {
-        list.push(pack(b.id, b.player, { w: b.wi, f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0 }))
+        list.push(pack(b.id, b.player, { w: b.wi, f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0, h: Math.round(b.hp) }))
       }
       this.net.send({ t: 's', b: list })
     }
@@ -162,7 +174,10 @@ export class Match {
     const now = performance.now()
     for (const s of m.b ?? []) {
       if (!s || !s.id || s.id === this.net.you || this.bots.has(s.id)) continue
-      this._avatar(s.id)?.push(s, now)
+      const a = this._avatar(s.id)
+      if (!a) continue
+      a.observeHp(s.h, now)
+      a.push(s, now)
     }
   }
 
@@ -189,31 +204,83 @@ export class Match {
    */
   _bodyHit(owner, body, dmg, w, at) {
     const src = this._posOf(owner) ?? at
-    if (owner === this.net.you) this.ui.onHit?.(false)
+    const mine = owner === this.net.you
+    const dir = this._dir(at, src)
+    let killed = false
     if (body.id === this.net.you) {
       this.combat.hurt(dmg, src, owner)
     } else if (this.bots.has(body.id)) {
-      this.bots.get(body.id).hurt(dmg, owner, src)
+      const bot = this.bots.get(body.id)
+      const was = bot.down
+      bot.hurt(dmg, owner, src)
+      killed = !was && bot.down
     } else {
       this.net.send({ t: 'hit', to: body.id, by: owner, dmg, w: w.name, src: arr(src) })
+      // INSTANT CONFIRM. The victim's client decides it is dead, and its word
+      // takes a round trip to get back here — the reward used to land a beat
+      // after the shot that earned it. Every body sends its health with its
+      // position, so the shooter can tell when this round is the lethal one and
+      // pay out on THIS frame. The victim still decides; see _died.
+      const a = this.avatars.get(body.id)
+      if (a && mine) killed = a.predictHit(dmg, performance.now())
     }
+    if (killed) this._killed(body.id, dir, mine)
+    else if (mine) this.ui.onHit?.(false)
   }
 
   _hit(m) {
     const src = m.src ? v3(m.src) : null
-    if (m.to === this.net.you) this.combat.hurt(m.dmg, src, m.by)
-    else this.bots.get(m.to)?.hurt(m.dmg, m.by, src)
+    if (m.to === this.net.you) { this.combat.hurt(m.dmg, src, m.by); return }
+    const bot = this.bots.get(m.to)
+    if (!bot) return
+    const was = bot.down
+    bot.hurt(m.dmg, m.by, src)
+    if (!was && bot.down) this._corpse(m.to, this._dir(bot.player.pos, src))
+  }
+
+  /** The way a shot from `src` was going when it reached `at`. */
+  _dir(at, src) {
+    const d = src ? at.clone().sub(src) : new THREE.Vector3()
+    return d.lengthSq() > 1e-6 ? d.normalize() : d.randomDirection()
+  }
+
+  /** A body we know is dead before anyone has said so: ours, or a bot we run. */
+  _killed(id, dir, mine) {
+    const now = performance.now()
+    this._corpse(id, dir)
+    const a = this.avatars.get(id)
+    // Hidden for long enough to cover the victim's own word arriving. If it
+    // never does (two shooters, a bad guess), the body comes back.
+    if (a) a.hideUntil = now + 1500
+    if (mine) { this.confirmed.set(id, now); this.ui.onHit?.(true) }
+  }
+
+  /** Throw `id`'s corpse, once per death, whichever message got here first. */
+  _corpse(id, dir) {
+    if (id === this.net.you) return // main.js throws your own
+    const now = performance.now()
+    if ((this.corpsed.get(id) ?? -1e9) > now - 2500) return
+    const p = this.bots.get(id)?.player ?? this.avatars.get(id)?.player
+    if (!p) return
+    this.corpsed.set(id, now)
+    this.combat.fx?.corpse(p, dir, at => sfx.frag?.(at))
+  }
+
+  _flinch(body, dir) {
+    if (body.id === this.net.you) return
+    body.flinch ??= new THREE.Vector3()
+    body.flinch.addScaledVector(dir, 0.22).clampLength(0, 0.45)
   }
 
   _died(m) {
     const at = this._posOf(m.id)
-    if (at && m.id !== this.net.you) {
-      this.combat._pop(at, 0.9)
-      sfx.frag?.(at)
-    }
+    const by = m.by ? this._posOf(m.by) : null
+    if (at && m.id !== this.net.you) this._corpse(m.id, this._dir(at, by))
     if (m.by === this.net.you && m.id !== this.net.you) {
-      this.ui.onHit?.(true)
-      sfx.hit()
+      // Already paid out on the killing shot if we saw it coming (_bodyHit).
+      const now = performance.now()
+      if (!((this.confirmed.get(m.id) ?? -1e9) > now - 3000)) this.ui.onHit?.(true)
+      this.confirmed.delete(m.id)
     }
     const name = id => id ? this.net.nameOf(id) : null
     this.feed.push({

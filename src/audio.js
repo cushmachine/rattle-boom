@@ -952,13 +952,40 @@ export class Sfx {
   }
 
   /**
+   * YOUR KILL (2026-10-08). The one sound in the game built to be wanted: what
+   * the CoD hitmarker and the CS headshot dink have in common is that they are
+   * short, sharp, saturated and the same every time, and that they cut through
+   * a firefight. Four layers, all at once, 2D because it is a message to you:
+   *   - a stapler-sharp transient on top (a few ms of bright noise),
+   *   - a metallic ping (the recorded drone ping, an armour plate giving),
+   *   - a sub thump you feel more than hear,
+   *   - and a bright two-note ring that hangs a moment, the reward.
+   * Never busy-gated and never jittered.
+   */
+  kill() {
+    if (!this._live()) return
+    const t0 = this.ctx.currentTime
+    const v = this._voice('kill')
+    const out = this._out(v, 0.18)
+    this._hiss(v, out, t0, { type: 'highpass', f0: 4200, gain: 0.5, attack: 0.0004, dur: 0.012 })
+    this._hiss(v, out, t0, { f0: 2400, Q: 2.5, gain: 0.3, attack: 0.0005, dur: 0.035 })
+    this._sample(v, 'ping', out, t0, 1.1)
+    this._tone(v, out, t0, { f0: 110, f1: 38, glide: 0.18, gain: 0.85, attack: 0.002, dur: 0.38 })
+    this._tone(v, out, t0, { type: 'square', f0: 220, f1: 90, glide: 0.06, gain: 0.07, attack: 0.001, dur: 0.07, lp: 1800 })
+    this._tone(v, out, t0 + 0.012, { type: 'triangle', f0: 1760, gain: 0.11, attack: 0.002, dur: 0.32 })
+    return this._ends(v, this._tone(v, out, t0 + 0.012, { type: 'triangle', f0: 2637, gain: 0.08, attack: 0.002, dur: 0.42 }))
+  }
+
+  /**
    * Another PLAYER dying, at their position. A drone pop scaled up with more of
    * everything: a crackle, a deep sub, a long bandpass sweep down, and a tail of
    * debris noise — a person coming apart has to be unmistakably bigger than a
    * drone doing the same.
    */
   frag(at) {
-    if (!this._live() || !at || this._busy()) return
+    // Priority since 2026-10-08: a corpse coming apart is the end of a kill,
+    // and it used to be the first thing a busy firefight dropped.
+    if (!this._live() || !at || this._busy(true)) return
     const t0 = this.ctx.currentTime
     const v = this._voice('frag')
     const pan = this._pan(v, at)
@@ -1192,7 +1219,7 @@ export class Sfx {
 // once so a fault is findable without flooding the console.
 for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
   'rifle', 'shotAt', 'overheat', 'swap',
-  'pop', 'hit', 'hitMarker', 'damage', 'warpIn', 'playerDown', 'frag',
+  'pop', 'hit', 'hitMarker', 'kill', 'damage', 'warpIn', 'playerDown', 'frag',
   'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]
   Sfx.prototype[k] = function (...a) {

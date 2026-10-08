@@ -52,9 +52,36 @@ export class Avatar {
     this.firing = false
     this.weapon = 'AR'
     this.seen = 0
+    // What its owner last said its health was, and the rounds WE have landed
+    // since that the owner may not have counted yet. See predictHit.
+    this.hp = 100
+    this.pending = []
+    this.hideUntil = 0 // a kill we predicted: hidden until the owner agrees
     this.tag = nameTag(name)
     scene.add(this.tag)
     this.player.mesh.add(enemyHalo())
+  }
+
+  /** The owner's word on its health. Rounds it has now counted come off pending. */
+  observeHp(h, now) {
+    if (typeof h !== 'number') return
+    let counted = this.hp - h
+    while (counted > 0 && this.pending.length) {
+      const p = this.pending[0]
+      if (p.dmg <= counted) { counted -= p.dmg; this.pending.shift() } else { p.dmg -= counted; counted = 0 }
+    }
+    this.hp = h
+    // Anything older than this has been counted or was never going to be.
+    while (this.pending.length && now - this.pending[0].t > 600) this.pending.shift()
+  }
+
+  /** One of our rounds landed for `dmg`. True if, by our count, it was lethal. */
+  predictHit(dmg, now) {
+    if (this.down || this.hideUntil > now) return false
+    this.pending.push({ dmg, t: now })
+    let left = this.hp
+    for (const p of this.pending) left -= p.dmg
+    return left <= 0
   }
 
   push(s, now) {
@@ -116,8 +143,9 @@ export class Avatar {
     p._pose(dt, { firing: this.firing })
     p.mesh.position.copy(p.pos)
     p.mesh.quaternion.copy(p.orient)
-    p.mesh.visible = !this.down
-    this.tag.visible = !this.down
+    const gone = this.down || this.hideUntil > now
+    p.mesh.visible = !gone
+    this.tag.visible = !gone
     // Over the head along the body's own up — there is no world up to use.
     this.tag.position.copy(p.pos).addScaledVector(_a.set(0, 1, 0).applyQuaternion(_b.copy(p.orient)), 1.0)
   }

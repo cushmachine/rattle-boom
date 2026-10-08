@@ -28,6 +28,14 @@ orientation feel good** — nothing else is worth building until that's answered
   or check `_humans()` first. Rejoining an old link after that gets a fresh
   room with a new seed, which is fine.
 
+- **Classes: Assault and Marksman.** Pinned 2026-10-08. Instead of every
+  player carrying two powerful mains (AR and sniper), pick a class: Assault
+  carries the AR, Marksman the sniper, and both get a pistol as a backup.
+  Touches: `makeWeapons()` in combat.js (one main plus the pistol), a class pick
+  in the lobby (carried in `hello` and on the roster), the HUD weapon readout,
+  bots picking a class each, and a pistol model in guns.js. The 1/2/wheel swap
+  becomes main/pistol.
+
 ## Decided
 
 - **Third person**, not first. Seeing your own body is the stable reference

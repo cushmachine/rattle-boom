@@ -141,6 +141,8 @@ export class Combat {
     this.bodies = []
     this.localId = 'me'
     this.aimPoint = null   // where the centre of the screen points; main.js sets it
+    this.fx = null         // fx.js: sprays and corpses; main.js sets it
+    this.onBodyImpact = null // fn(body, dir): any round landing on a body, cosmetic or not
     this.lastBy = null     // who last hurt you, for the kill credit
     this.onFire = null     // fn(weapon, origin, dir) — a round of OURS left
     this.onBodyHit = null  // fn(ownerId, body, damage, weapon, at) — someone's
@@ -441,6 +443,7 @@ export class Combat {
   hurt(amount, from, by = null) {
     if (this.down) return
     this.lastBy = by
+    this.lastFrom = from ? from.clone() : null // which way a corpse is thrown
     this.hp = Math.max(0, this.hp - amount)
     this.taken += amount
     this.sinceHit = 0
@@ -790,7 +793,8 @@ export class Combat {
     // HIT come out the length of the muzzle's distance from the world origin.
     this._streak(muzzle, shot.point)
     if (shot.body) {
-      this._pop(shot.point, 0.6)
+      this.fx?.spray(shot.point, dir, 1.6)
+      this.onBodyImpact?.(shot.body, dir)
       if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage, w, shot.point)
     } else if (shot.target) {
       if (cosmetic) this._pop(shot.point, 0.45)
@@ -821,7 +825,8 @@ export class Combat {
     this._pop(at, killed ? 1 : 0.45)
     sfx.pop(at, killed ? 1 : 0.45, killed ? 'blast' : 'ping')
     if (killed) {
-      if (mine) { this.kills++; sfx.hit() }
+      this.fx?.burst(t.mesh.position, 0.7)
+      if (mine) this.kills++ // the reward sound is sfx.kill, via onHit(true)
       sfx.cancel(t)   // shot mid-wind-up: kill the tone with the drone
       t.dead = CFG.targetRespawn
       t.charge = 0
@@ -845,9 +850,12 @@ export class Combat {
     // a plasma orb. A short bright cylinder laid along the flight line, blunt
     // nose forward, reads as a round — and +Y is the nose, so the whole mesh is
     // turned onto the direction and the trail hangs off it in local space.
-    const head = new THREE.CylinderGeometry(0.035, 0.075, 0.95, 6, 1)
+    // Slimmed 2026-10-08 (playtest: "too poofy ... they block out a lot of the
+    // actual hit visualization"): a thinner slug, a fainter trail, a smaller
+    // and dimmer halo.
+    const head = new THREE.CylinderGeometry(0.025, 0.05, 0.95, 6, 1)
     head.translate(0, -0.475, 0) // pivot at the nose
-    const tail = new THREE.CylinderGeometry(0.075, 0.006, 1, 6, 1, true)
+    const tail = new THREE.CylinderGeometry(0.045, 0.004, 1, 6, 1, true)
     tail.translate(0, -0.5, 0)  // pivot at the HEAD, body hanging back along -Y
     this.rounds = []
     // 96, not 28: eight shooters at ten rounds a second, each round up to half
@@ -858,7 +866,7 @@ export class Combat {
         blending: THREE.AdditiveBlending, depthWrite: false,
       }))
       const trail = new THREE.Mesh(tail, new THREE.MeshBasicMaterial({
-        color: BEAM, transparent: true, opacity: 0.75, fog: false,
+        color: BEAM, transparent: true, opacity: 0.5, fog: false,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }))
       trail.frustumCulled = false // rescaled every frame; culling misjudges it
@@ -871,8 +879,8 @@ export class Combat {
       // slug alone is under a pixel, and a round you cannot see leave is a round
       // you cannot learn to lead. Halved from the old orb's 2.6 m — big enough to
       // track, small enough that it no longer IS the round up close.
-      halo.scale.setScalar(1.3)
-      halo.material.opacity = 0.6
+      halo.scale.setScalar(0.8)
+      halo.material.opacity = 0.5
       m.add(halo)
       m.visible = false
       this.scene.add(m)
@@ -934,8 +942,11 @@ export class Combat {
 
       if ((best || body) && bestT <= wallT) {
         _hitAt.copy(r.pos).addScaledVector(r.dir, bestT)
-        if (r.cosmetic) this._pop(_hitAt, 0.45)
-        else if (body) { this._pop(_hitAt, 0.5); this.onBodyHit?.(r.owner, body, r.w.playerDamage, r.w, _hitAt) }
+        if (body) {
+          this.fx?.spray(_hitAt, r.dir, 1)
+          this.onBodyImpact?.(body, r.dir)
+          if (!r.cosmetic) this.onBodyHit?.(r.owner, body, r.w.playerDamage, r.w, _hitAt)
+        } else if (r.cosmetic) this._pop(_hitAt, 0.45)
         else this._damage(best, r.w.damage, _hitAt, r.owner)
         this._kill(r)
         continue
@@ -1003,7 +1014,7 @@ export class Combat {
     // see exactly where it starts.
     b.mesh.position.copy(from)
     b.mesh.quaternion.setFromUnitVectors(_up, _mid.copy(to).sub(from).normalize())
-    b.mesh.scale.set(1.3, from.distanceTo(to), 1.3)
+    b.mesh.scale.set(0.6, from.distanceTo(to), 0.6)
     b.mesh.visible = true
     b.life = CFG.beamLife + CFG.sniperLinger
     // Opacity set HERE as well as in _fadeBeams, and this is not redundant: the
@@ -1011,7 +1022,7 @@ export class Combat {
     // frame it was born and the brightest frame of the whole effect rendered at
     // whatever alpha the pool slot was left at — which for a fresh one is 0.
     // Measured: the first frame of every sniper shot was invisible.
-    b.mesh.material.opacity = 1
+    b.mesh.material.opacity = 0.6
   }
 
   // ------------------------------------------------------------------- pops
@@ -1046,8 +1057,12 @@ export class Combat {
       if (p.life <= 0) continue
       p.life -= dt
       const k = Math.max(0, p.life / CFG.popLife)
-      p.mesh.scale.setScalar(CFG.targetRadius * p.size * (1 + (1 - k) * 5))
-      p.mesh.material.opacity = k * 0.9
+      // Grew to six times its size until 2026-10-08, which made a wall chip a
+      // 6 m pink ball that hid whatever you were shooting at. A small impact
+      // now barely swells; a drone going up still blooms.
+      const grow = p.size >= 0.9 ? 4 : 1.2
+      p.mesh.scale.setScalar(CFG.targetRadius * p.size * (p.size >= 0.9 ? 1 : 0.35) * (1 + (1 - k) * grow))
+      p.mesh.material.opacity = k * (p.size >= 0.9 ? 0.9 : 0.55)
       if (p.life <= 0) p.mesh.visible = false
     }
   }
@@ -1069,8 +1084,9 @@ export class Combat {
       b.life -= dt
       const hot = Math.min(1, Math.max(0, (b.life - linger) / Math.max(0.001, CFG.beamLife)))
       const thread = Math.min(1, Math.max(0, b.life / linger))
-      b.mesh.material.opacity = 0.42 * thread + 0.58 * hot
-      b.mesh.scale.x = b.mesh.scale.z = 0.85 + 0.45 * hot
+      // Dimmer and thinner since 2026-10-08, same two stages.
+      b.mesh.material.opacity = 0.2 * thread + 0.4 * hot
+      b.mesh.scale.x = b.mesh.scale.z = 0.45 + 0.25 * hot
       if (b.life <= 0) b.mesh.visible = false
     }
   }

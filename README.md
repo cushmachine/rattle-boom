@@ -114,7 +114,19 @@ rounds held and is out for about a second. Heat is per gun, so swapping is the
 other way out.
 
 Every round that connects snaps an X out round the crosshair, white for a
-chip and red for a kill, with a tick you can hear over the gunfire.
+chip and red for a kill, with a tick you can hear over the gunfire. A round
+that lands on a body throws hot sparks back off the armour and dark droplets
+out the far side, which drift (nothing falls in here), and the body jolts.
+
+A kill is its own moment (`src/fx.js`, 2026-10-08). The body does not vanish: a
+frozen copy of it takes the killing shot's momentum and tumbles away, flashing
+white and dimming, then bursts after about 1.5 s with the explosion sound. The
+shooter hears a kill sound of its own (`sfx.kill`: a stapler-sharp transient,
+a metallic ping, a sub thump and a bright ring, never dropped from the mix),
+and hears it on the killing round itself: every body sends its health with its
+position, so the shooter can tell a round is lethal without waiting a network
+round trip for the victim to say so. The victim's client still decides; a
+wrong guess brings the body back after 1.5 s.
 
 Ten drones drift the room at 12 m/s, bouncing off the walls and the rocks;
 shoot one and it pops and STAYS popped. Clear all ten and the range says so;
