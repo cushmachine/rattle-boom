@@ -57,6 +57,10 @@ orientation feel good** — nothing else is worth building until that's answered
   the end, but nothing on screen during play says who is winning. A small
   always-on score (your kills, the leader's, the limit or the clock; the team
   totals once there are teams), and a proper end-of-round board.
+  Discoverability is the real problem: Charles had not noticed that TAB works
+  or that a round-over banner exists. TAB is only mentioned in the key help,
+  and the banner needs someone to reach 25 kills, which nobody does against the
+  current bots. An on-screen score and a clock would make both visible.
 
 - **Classes: Assault and Marksman.** Pinned 2026-10-08. Instead of every
   player carrying two powerful mains (AR and sniper), pick a class: Assault
