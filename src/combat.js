@@ -443,9 +443,10 @@ export class Combat {
   }
 
   /** Take a hit. `from` is where it came from, for the direction indicator. */
-  hurt(amount, from, by = null) {
+  hurt(amount, from, by = null, head = false) {
     if (this.down) return
     this.lastBy = by
+    this.lastHead = head // was the killing blow a headshot? (the corpse loses its head)
     this.lastFrom = from ? from.clone() : null // which way a corpse is thrown
     this.hp = Math.max(0, this.hp - amount)
     this.taken += amount
@@ -804,7 +805,7 @@ export class Combat {
     if (shot.body) {
       this.fx?.spray(shot.point, dir, 1.6)
       this.onBodyImpact?.(shot.body, dir)
-      if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage * (shot.head ? CFG.headshotMult : 1), w, shot.point)
+      if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage * (shot.head ? CFG.headshotMult : 1), w, shot.point, shot.head)
     } else if (shot.target) {
       if (cosmetic) this._pop(shot.point, 0.45)
       else this._damage(shot.target, w.damage, shot.target.mesh.position, owner)
@@ -954,8 +955,9 @@ export class Combat {
         if (body) {
           this.fx?.spray(_hitAt, r.dir, 1)
           this.onBodyImpact?.(body, r.dir)
-          const dmg = r.w.playerDamage * (headHit(r.pos, r.dir, body) ? CFG.headshotMult : 1)
-          if (!r.cosmetic) this.onBodyHit?.(r.owner, body, dmg, r.w, _hitAt)
+          const head = headHit(r.pos, r.dir, body)
+          const dmg = r.w.playerDamage * (head ? CFG.headshotMult : 1)
+          if (!r.cosmetic) this.onBodyHit?.(r.owner, body, dmg, r.w, _hitAt, head)
         } else if (r.cosmetic) this._pop(_hitAt, 0.45)
         else this._damage(best, r.w.damage, _hitAt, r.owner)
         this._kill(r)

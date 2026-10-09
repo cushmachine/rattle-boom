@@ -26,6 +26,8 @@ const _s = new THREE.Vector3()
 const _v = new THREE.Vector3()
 const _a = new THREE.Vector3()
 const _b = new THREE.Vector3()
+const _np = new THREE.Vector3() // neck position and up, for the headless leak
+const _nu = new THREE.Vector3()
 const _hide = new THREE.Matrix4().makeScale(0, 0, 0)
 
 /** A random unit vector within `spread` radians of `axis`. */
@@ -102,6 +104,15 @@ export class Fx {
     }
   }
 
+  /** A head going: droplets mostly carried on along the shot, sparks every way. */
+  gib(at, dir) {
+    for (let i = 0; i < 44; i++) this._drop(at, cone(_s, dir, 0.95), 2.5 + Math.random() * 9, 1.6 + Math.random() * 1.2, 0.04 + Math.random() * 0.07)
+    for (let i = 0; i < 36; i++) {
+      _v.randomDirection()
+      this._spark(at, _v, 6 + Math.random() * 18, 0.25 + Math.random() * 0.4)
+    }
+  }
+
   _spark(at, dir, speed, life) {
     const s = this.sparks[this.nextSpark = (this.nextSpark + 1) % SPARKS]
     s.p.copy(at)
@@ -121,9 +132,14 @@ export class Fx {
    * The kill. `player` is the body that died, `dir` the way the killing shot
    * was going. The body is CLONED in the pose it died in — the original is
    * hidden by whoever owns it, exactly as before — and the clone is ours to
-   * throw around and dispose. `onBurst(at)` fires when it is gone.
+   * throw around and dispose.
+   *
+   * `headless`: the killing blow was a headshot (2026-10-08, by request). The
+   * clone's head bone is collapsed to nothing, the head goes up in a burst of
+   * droplets and sparks along the shot, and the neck keeps leaking a thin
+   * stream that drifts off in zero-g as the body tumbles.
    */
-  corpse(player, dir, onBurst) {
+  corpse(player, dir, { headless = false } = {}) {
     const src = player.mesh
     if (!src) return
     const m = cloneSkinned(src)
@@ -153,13 +169,25 @@ export class Fx {
     m.position.copy(src.position)
     m.quaternion.copy(src.quaternion)
     this.scene.add(m)
+    let neck = null
+    if (headless) {
+      m.updateMatrixWorld(true)
+      // Found by the SOURCE rig's own bone names, whatever converter named them.
+      const bones = player.model?.bones
+      const head = bones?.head && m.getObjectByName(bones.head.name)
+      neck = (bones?.neck && m.getObjectByName(bones.neck.name)) || head || null
+      const at = new THREE.Vector3()
+      if (head) { head.getWorldPosition(at); head.scale.setScalar(0.001) }
+      else at.copy(m.position).addScaledVector(_s.set(0, 1, 0).applyQuaternion(m.quaternion), 0.65)
+      this.gib(at, dir)
+    }
     // Shoved along the shot, spun about an axis square to it: hit high, turn
     // over backwards. 7 m/s is a third of a second to clear its own length.
     const axis = new THREE.Vector3().crossVectors(dir, _a.randomDirection()).normalize()
     this.corpses.push({
-      mesh: m, mats, onBurst,
+      mesh: m, mats,
       vel: dir.clone().multiplyScalar(7),
-      axis, spin: 6 + Math.random() * 4, life: 2.4, max: 2.4,
+      axis, spin: 6 + Math.random() * 4, life: 2.4, max: 2.4, neck, leak: 0,
     })
   }
 
@@ -211,6 +239,23 @@ export class Fx {
       m.position.addScaledVector(c.vel, dt)
       m.quaternion.premultiply(_q.setFromAxisAngle(c.axis, c.spin * dt))
       c.spin *= Math.exp(-0.5 * dt)
+      // Headless: the neck leaks while the body is still bright, carried along
+      // with the corpse and squirting out along the neck, slowing as it goes.
+      if (c.neck && c.life > 0.7) {
+        c.leak += dt * 28 * Math.min(1, c.life / c.max * 1.6)
+        if (c.leak >= 1) {
+          // Own scratch: cone() overwrites _a and _b.
+          c.neck.getWorldPosition(_np)
+          c.neck.getWorldQuaternion(_q)
+          _nu.set(0, 1, 0).applyQuaternion(_q)
+          for (; c.leak >= 1; c.leak--) {
+            cone(_s, _nu, 0.35)
+            _v.copy(_s).multiplyScalar(1.5 + Math.random() * 1.5).add(c.vel)
+            const sp = _v.length()
+            this._drop(_np, _v.divideScalar(Math.max(sp, 1e-3)), sp, 0.8 + Math.random() * 0.6, 0.025 + Math.random() * 0.025)
+          }
+        }
+      }
       const age = c.max - c.life
       // A white flash that dies in a quarter second, then it tumbles on at
       // full strength and fades out over its last 0.7 s. It used to burst into
@@ -226,7 +271,6 @@ export class Fx {
         mt.opacity = fade
       }
       if (c.life <= 0) {
-        c.onBurst?.(m.position.clone())
         this.scene.remove(m)
         for (const mt of c.mats) mt.dispose()
         this.corpses.splice(i, 1)

@@ -84,7 +84,7 @@ function updateOwnDeath() {
   if (down && !wasDown) {
     if (combat.lastFrom) _away.copy(player.pos).sub(combat.lastFrom).normalize()
     else _away.randomDirection()
-    fx.corpse(player, _away)
+    fx.corpse(player, _away, { headless: combat.lastHead })
   }
   if (down !== wasDown) player.mesh.visible = !down
   wasDown = down

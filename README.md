@@ -142,7 +142,9 @@ other way out.
 
 A round through the head (a 0.3 m sphere on the head bone) does double damage:
 the sniper's 60 becomes 120, a one-shot kill, and the AR's 7 becomes 14. No
-sound or icon of its own; it is purely damage. Zoomed in, every shot leaves
+sound or icon of its own. A headshot KILL takes the head off: the corpse's
+head bone collapses, the head goes up in droplets and sparks along the shot, and
+the neck leaks a thin stream that drifts off as the body tumbles. Zoomed in, every shot leaves
 from the eye, so what is under the crosshair is never eaten by a rock lip
 between your eye and your body.
 

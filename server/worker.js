@@ -129,7 +129,7 @@ export class Room extends DurableObject {
         const winner = by && this.scores[by]?.k >= KILL_LIMIT ? by : null
         if (winner) this.round = { n: this.round.n, over: true, winner }
         await this.ctx.storage.put({ scores: this.scores, round: this.round })
-        this._send(null, { t: 'died', id: victim, by, w: msg.w, scores: this.scores, from: me.id })
+        this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, from: me.id })
         if (winner) {
           this._send(null, { t: 'round', round: this.round, scores: this.scores })
           await this.ctx.storage.setAlarm(Date.now() + INTERMISSION)

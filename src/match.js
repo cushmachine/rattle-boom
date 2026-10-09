@@ -39,11 +39,11 @@ export class Match {
       this.me.lastShot = performance.now() // bots notice whoever just fired
       net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
     }
-    combat.onBodyHit = (owner, body, dmg, w, at) => this._bodyHit(owner, body, dmg, w, at)
+    combat.onBodyHit = (owner, body, dmg, w, at, head) => this._bodyHit(owner, body, dmg, w, at, head)
     combat.onBodyImpact = (body, dir) => this._flinch(body, dir)
     combat.onDown = by => {
       sfx.playerDown?.()
-      net.send({ t: 'died', id: net.you, by })
+      net.send({ t: 'died', id: net.you, by, hs: combat.lastHead ? 1 : 0 })
     }
 
     net.on('s', m => this._states(m))
@@ -164,7 +164,7 @@ export class Match {
           bot.body.lastShot = performance.now()
           net.send({ t: 'fire', id: bot.id, w: w.name, o: arr(o), d: arr(d) })
         }
-        bot.onDied = by => net.send({ t: 'died', id: bot.id, by })
+        bot.onDied = by => net.send({ t: 'died', id: bot.id, by, hs: bot.lastHead ? 1 : 0 })
         this.combat.bodies.push(bot.body)
         this.bots.set(r.id, bot)
       } else if (!r.bot || !net.isHost) {
@@ -209,20 +209,20 @@ export class Match {
    * One of OUR rounds (ours, or a bot's we run) hit a body. The body's owner
    * applies the damage — unless that is also us.
    */
-  _bodyHit(owner, body, dmg, w, at) {
+  _bodyHit(owner, body, dmg, w, at, head = false) {
     const src = this._posOf(owner) ?? at
     const mine = owner === this.net.you
     const dir = this._dir(at, src)
     let killed = false
     if (body.id === this.net.you) {
-      this.combat.hurt(dmg, src, owner)
+      this.combat.hurt(dmg, src, owner, head)
     } else if (this.bots.has(body.id)) {
       const bot = this.bots.get(body.id)
       const was = bot.down
-      bot.hurt(dmg, owner, src)
+      bot.hurt(dmg, owner, src, head)
       killed = !was && bot.down
     } else {
-      this.net.send({ t: 'hit', to: body.id, by: owner, dmg, w: w.name, src: arr(src) })
+      this.net.send({ t: 'hit', to: body.id, by: owner, dmg, w: w.name, src: arr(src), hs: head ? 1 : 0 })
       // INSTANT CONFIRM. The victim's client decides it is dead, and its word
       // takes a round trip to get back here — the reward used to land a beat
       // after the shot that earned it. Every body sends its health with its
@@ -231,18 +231,18 @@ export class Match {
       const a = this.avatars.get(body.id)
       if (a && mine) killed = a.predictHit(dmg, performance.now())
     }
-    if (killed) this._killed(body.id, dir, mine)
+    if (killed) this._killed(body.id, dir, mine, head)
     else if (mine) this.ui.onHit?.(false)
   }
 
   _hit(m) {
     const src = m.src ? v3(m.src) : null
-    if (m.to === this.net.you) { this.combat.hurt(m.dmg, src, m.by); return }
+    if (m.to === this.net.you) { this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
     if (!bot) return
     const was = bot.down
-    bot.hurt(m.dmg, m.by, src)
-    if (!was && bot.down) this._corpse(m.to, this._dir(bot.player.pos, src))
+    bot.hurt(m.dmg, m.by, src, !!m.hs)
+    if (!was && bot.down) this._corpse(m.to, this._dir(bot.player.pos, src), !!m.hs)
   }
 
   /** The way a shot from `src` was going when it reached `at`. */
@@ -252,9 +252,9 @@ export class Match {
   }
 
   /** A body we know is dead before anyone has said so: ours, or a bot we run. */
-  _killed(id, dir, mine) {
+  _killed(id, dir, mine, head = false) {
     const now = performance.now()
-    this._corpse(id, dir)
+    this._corpse(id, dir, head)
     const a = this.avatars.get(id)
     // Hidden for long enough to cover the victim's own word arriving. If it
     // never does (two shooters, a bad guess), the body comes back.
@@ -263,14 +263,14 @@ export class Match {
   }
 
   /** Throw `id`'s corpse, once per death, whichever message got here first. */
-  _corpse(id, dir) {
+  _corpse(id, dir, head = false) {
     if (id === this.net.you) return // main.js throws your own
     const now = performance.now()
     if ((this.corpsed.get(id) ?? -1e9) > now - 2500) return
     const p = this.bots.get(id)?.player ?? this.avatars.get(id)?.player
     if (!p) return
     this.corpsed.set(id, now)
-    this.combat.fx?.corpse(p, dir)
+    this.combat.fx?.corpse(p, dir, { headless: head })
   }
 
   _flinch(body, dir) {
@@ -282,7 +282,7 @@ export class Match {
   _died(m) {
     const at = this._posOf(m.id)
     const by = m.by ? this._posOf(m.by) : null
-    if (at && m.id !== this.net.you) this._corpse(m.id, this._dir(at, by))
+    if (at && m.id !== this.net.you) this._corpse(m.id, this._dir(at, by), !!m.hs)
     if (m.by === this.net.you && m.id !== this.net.you) {
       // Already paid out on the killing shot if we saw it coming (_bodyHit).
       const now = performance.now()

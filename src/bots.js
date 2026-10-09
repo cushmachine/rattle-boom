@@ -100,8 +100,9 @@ export class Bot {
     this.player.mesh.visible = true
   }
 
-  hurt(amount, by, from) {
+  hurt(amount, by, from, head = false) {
     if (this.down) return
+    this.lastHead = head
     this.hp -= amount
     this.sinceHit = 0
     this.lastBy = by
