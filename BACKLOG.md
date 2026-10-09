@@ -28,6 +28,36 @@ orientation feel good** — nothing else is worth building until that's answered
   or check `_humans()` first. Rejoining an old link after that gets a fresh
   room with a new seed, which is fine.
 
+- **Every obstacle a cube, at random alignments.** Pinned 2026-10-09. Blocks
+  showed cubes crawl far better than clipped rocks (big flat faces, no
+  vertices to snag on, the aim stops jumping), so try cubes on every map,
+  rotated at random rather than lined up with the walls. Notes:
+  `projectOnHull` treats the mesh's position as its whole transform
+  ("rotation is baked in"), so a rotation has to be applied to the cube's
+  vertices before `polysGeometry`, not set on the mesh. The placement test can
+  no longer be the axis-aligned box check Blocks uses: fall back to bounding
+  spheres (`r * sqrt 3`) or do a proper oriented-box test. Probably a
+  `rockShape: 'cube'` plus a `rockTilt: true` per map, so Blocks can stay
+  aligned if that turns out to read better.
+
+- **Teams.** Pinned 2026-10-09. Two sides instead of everyone for themselves:
+  a team per body on the roster (server/worker.js), a colour on the tag and
+  halo (friendlies always labelled, even under tagReveal), no friendly fire
+  (or a toggle), bots picking the smaller side, and the score per team. The
+  natural home for the gates later.
+
+- **Game timers.** Pinned 2026-10-09. Rounds end on a clock as well as (or
+  instead of) the 25-kill limit: a timer the server owns and sends with the
+  round, shown on the HUD, and the round's alarm (`alarm()` already runs the
+  intermission) ending it. Needs a decision on what wins a timed round with
+  teams: most kills, presumably.
+
+- **Kill scoreboard.** Pinned 2026-10-09. TAB already shows kills and deaths
+  per player (`_drawBoard` in match.js) and the round-over banner shows it at
+  the end, but nothing on screen during play says who is winning. A small
+  always-on score (your kills, the leader's, the limit or the clock; the team
+  totals once there are teams), and a proper end-of-round board.
+
 - **Classes: Assault and Marksman.** Pinned 2026-10-08. Instead of every
   player carrying two powerful mains (AR and sniper), pick a class: Assault
   carries the AR, Marksman the sniper, and both get a pistol as a backup.
