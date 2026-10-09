@@ -1,8 +1,8 @@
 // One Worker serves the game's static files AND runs the rooms, at
-// afterschoolgames.club/rattle-boom/. Pages cannot host a Durable Object, so
-// multiplayer moved the deploy here; the old battleroom.pages.dev project still
-// serves solo play. The domain is one Worker per game, each on its own path,
-// with the front door (repo `asgc`) owning everything else.
+// rattleboom.com. Pages cannot host a Durable Object, so multiplayer moved the
+// deploy here; the old battleroom.pages.dev project still serves solo play.
+// It lived at afterschoolgames.club/rattle-boom/ until 2026-10-09 and left:
+// that domain is a kids' games site, and this is a shooter with gore in it.
 {
   "name": "rattle-boom",
   "main": "server/worker.js",
@@ -15,16 +15,14 @@
     // the server's own source).
     "directory": ".",
     "binding": "ASSETS",
-    // /room/* is the socket on localhost. The prefix is everything on the
-    // live domain: server/worker.js strips it before asking for a file.
-    "run_worker_first": ["/room/*", "/rattle-boom", "/rattle-boom/*"]
+    // /room/<code> is the socket; everything else is a file.
+    "run_worker_first": ["/room/*"]
   },
-  // Both are needed: /rattle-boom/* does not match the bare /rattle-boom that
-  // people type. Only `wrangler deploy` applies routes; `wrangler dev` ignores
-  // them, and serves the prefixed paths through the Worker all the same.
+  // The domain is the Worker's own: custom domains, so the apex and www belong
+  // to it outright and Cloudflare makes their DNS records on deploy.
   "routes": [
-    { "pattern": "afterschoolgames.club/rattle-boom", "zone_name": "afterschoolgames.club" },
-    { "pattern": "afterschoolgames.club/rattle-boom/*", "zone_name": "afterschoolgames.club" }
+    { "pattern": "rattleboom.com", "custom_domain": true },
+    { "pattern": "www.rattleboom.com", "custom_domain": true }
   ],
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]

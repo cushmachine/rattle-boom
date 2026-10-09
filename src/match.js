@@ -282,13 +282,15 @@ export class Match {
   _died(m) {
     const at = this._posOf(m.id)
     const by = m.by ? this._posOf(m.by) : null
-    if (at && m.id !== this.net.you) this._corpse(m.id, this._dir(at, by), !!m.hs)
-    if (m.by === this.net.you && m.id !== this.net.you) {
-      // Already paid out on the killing shot if we saw it coming (_bodyHit).
-      const now = performance.now()
-      if (!((this.confirmed.get(m.id) ?? -1e9) > now - 3000)) this.ui.onHit?.(true)
-      this.confirmed.delete(m.id)
-    }
+    // A death we predicted (_bodyHit) has had its corpse and its payout
+    // already; this is the victim's word catching up. Consumed here, and good
+    // for 15 s: it was 3 s, and a slow host's word arrived after 4.9 s and paid
+    // the kill out twice.
+    const now = performance.now()
+    const predicted = (this.confirmed.get(m.id) ?? -1e9) > now - 15000
+    this.confirmed.delete(m.id)
+    if (!predicted && at && m.id !== this.net.you) this._corpse(m.id, this._dir(at, by), !!m.hs)
+    if (!predicted && m.by === this.net.you && m.id !== this.net.you) this.ui.onHit?.(true)
     const name = id => id ? this.net.nameOf(id) : null
     this.feed.push({
       t: performance.now(), killer: name(m.by), victim: name(m.id),

@@ -411,32 +411,25 @@ server's own source, `node_modules` — and runs the rooms. `wrangler`'s
 
 ```sh
 npx wrangler login     # once, by hand
-npm run deploy         # → https://afterschoolgames.club/rattle-boom/
+npm run deploy         # → https://rattleboom.com
 ```
 
-Live at **https://afterschoolgames.club/rattle-boom/** since 2026-10-06. The
-domain is one Worker per game, each owning its own path: the front door is the
-`asgc` repo's Worker and On Track Math is its own. This Worker claims
-`/rattle-boom` and `/rattle-boom/*` as route patterns in `wrangler.jsonc`, so a
-deploy here never touches the front door or another game, and a game's path
-route out-ranks the front door on its own path.
+Live at **https://rattleboom.com** (and `www.`) since 2026-10-09, as custom
+domains on this Worker: Cloudflare made the DNS records on the first deploy
+and the domain belongs to the Worker outright. The domain is registered
+through Cloudflare on the same account.
 
-A path route does not strip its prefix, so `server/worker.js` does: the files
-are uploaded from the repo root exactly as localhost serves them, and
-`run_worker_first` sends every `/rattle-boom/*` request through the Worker,
-which takes the prefix off before it asks the assets binding for the file (and
-puts it back on any redirect that comes back). The room socket is resolved
-relative to the page (`src/net.js`), so it is `/room/<code>` on localhost and
-`/rattle-boom/room/<code>` live, with no build step and no config telling the
-client where it is. `npm run dev` serves both: `localhost:8787/` and
-`localhost:8787/rattle-boom/`.
+It was at `afterschoolgames.club/rattle-boom/` from 2026-10-06 and left on
+2026-10-09 with a clean break, no redirect: that domain is a site with a
+children's game on it, and this is a shooter with gore in it. Its card came off
+that front door (the `asgc` repo) the same day.
 
-`workers_dev` is off: one address to send people to. Right after a deploy the
-routes take a few seconds to settle, during which some paths can 404.
-
-Room links are made from whatever URL the page is on, so invites work from any
-domain the Worker is served at. The game is not on the front door's list of
-games yet; that is a line in `asgc`'s `public/index.html` and a deploy there.
+The room socket is resolved relative to the page (`src/net.js`), so the game
+still runs from any directory. Room links are made from whatever URL the page
+is on, so invites work wherever it is served. `workers_dev` is off: one address
+to send people to. A brand new custom domain takes a few minutes to answer
+everywhere: Cloudflare's own nameservers serve it at once, but a resolver that
+already looked it up and got "no such name" holds that until its TTL runs out.
 
 ### The old Pages deploy (solo only)
 

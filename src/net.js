@@ -57,9 +57,9 @@ export class Net {
 
   /** Resolves with the welcome, or rejects with a reason a person can read. */
   connect(name, map = null) {
-    // Relative to the page like every other file, so the same build finds its
-    // rooms at /room/ on localhost and at /rattle-boom/room/ on
-    // afterschoolgames.club, where the Worker owns only its own path.
+    // Relative to the page like every other file, so the build finds its rooms
+    // wherever it is served, at the root (rattleboom.com, localhost) or under a
+    // path (it lived at afterschoolgames.club/rattle-boom/ for three days).
     const u = new URL(`room/${this.code}`, document.baseURI)
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
     const url = u.href
