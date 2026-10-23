@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
+import { WEAPON_NAMES } from './combat.js'
 
 // Someone else's body, drawn from what their client says about it.
 //
@@ -11,7 +12,6 @@ import { attachModel } from './model.js'
 // only thing computed here is the animation that goes with them.
 
 const MODES = ['attached', 'approach', 'crouch', 'flying']
-const WEAPONS = ['AR', 'SNIPER']
 
 // Drawn this far behind the newest snapshot. Two send intervals at 20 Hz plus
 // jitter headroom: late enough that there is nearly always a snapshot either
@@ -31,7 +31,7 @@ export function pack(id, p, extra = {}) {
     v: p.mode === 'flying' ? [r2(p.vel.x), r2(p.vel.y), r2(p.vel.z)] : 0,
     m: Math.max(0, MODES.indexOf(p.mode)),
     c: p.crawling ? (p.running ? 2 : 1) : 0,
-    ...extra, // w: weapon index, f: firing, d: down
+    ...extra, // w: index into WEAPON_NAMES, f: firing, d: down
   }
 }
 
@@ -96,7 +96,7 @@ export class Avatar {
       vel: s.v ? new THREE.Vector3(...s.v) : null,
       mode: MODES[s.m] ?? 'attached',
       crawl: s.c | 0,
-      w: WEAPONS[s.w | 0] ?? 'AR',
+      w: WEAPON_NAMES[s.w | 0] ?? 'AR',
       f: !!s.f,
       d: !!s.d,
     }

@@ -14,7 +14,7 @@
 //
 // Everything a client sends is broadcast to everyone else with `from` stamped
 // on it. The only messages this object reads are the ones that change what it
-// owns: hello, bots, died.
+// owns: hello, cls, bots, died.
 
 import { DurableObject } from 'cloudflare:workers'
 
@@ -22,6 +22,10 @@ const CAP = 8            // bodies in a room, humans and bots together
 const KILL_LIMIT = 25    // first to this wins the round
 const INTERMISSION = 8e3 // ms on the scoreboard before the next round
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
+
+// The two classes (src/combat.js CLASSES). Anything else from a client is Assault.
+const CLASSES = ['assault', 'marksman']
+const validCls = c => CLASSES.includes(c)
 
 const BOT_NAMES = ['Wiggin', 'Bean', 'Petra', 'Alai', 'Dink', 'Crazy Tom', 'Shen', 'Hot Soup',
   'Bonzo', 'Fly Molo', 'Carn', 'Vlad']
@@ -37,7 +41,7 @@ export class Room extends DurableObject {
   async _load() {
     const st = this.ctx.storage
     this.seed = (await st.get('seed')) ?? ((Math.random() * 4294967296) >>> 0)
-    this.bots = (await st.get('bots')) ?? []   // [{id, name}]
+    this.bots = (await st.get('bots')) ?? []   // [{id, name, cls}]
     this.scores = (await st.get('scores')) ?? {} // id -> {k, d, name}
     this.round = (await st.get('round')) ?? { n: 1, over: false, winner: null }
     this.nextId = (await st.get('nextId')) ?? 1
@@ -76,6 +80,7 @@ export class Room extends DurableObject {
     switch (msg.t) {
       case 'hello': {
         me.name = clean(msg.name) || me.name
+        me.cls = validCls(msg.cls) ? msg.cls : 'assault'
         // The first person in picks the arena; it stays with the room, like
         // the seed, so everyone after builds the same one.
         if (!this.map) {
@@ -98,6 +103,17 @@ export class Room extends DurableObject {
         return
       }
 
+      case 'cls': {
+        // A class change. Kept on the roster and not relayed: the change
+        // itself applies at the player's next spawn (main.js), and the roster
+        // is how everyone, including the player, learns of it.
+        if (!validCls(msg.c)) return
+        me.cls = msg.c
+        ws.serializeAttachment(me)
+        this._broadcastRoster()
+        return
+      }
+
       case 'bots': {
         // Only the host decides how many bots there are — it is also the one
         // that has to run them.
@@ -106,7 +122,8 @@ export class Room extends DurableObject {
         while (this.bots.length < want) {
           const used = new Set(this.bots.map(b => b.name))
           const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
-          const bot = { id: 'b' + this.nextId++, name }
+          // A coin flip each, so a room of bots is a mix of both classes.
+          const bot = { id: 'b' + this.nextId++, name, cls: Math.random() < 0.5 ? 'assault' : 'marksman' }
           this.bots.push(bot)
           this.scores[bot.id] = { k: 0, d: 0, name, bot: true }
         }
@@ -220,8 +237,9 @@ export class Room extends DurableObject {
 
   _roster(without = null) {
     return [
-      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false })),
-      ...this.bots.map(b => ({ id: b.id, name: b.name, bot: true })),
+      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false, cls: h.cls ?? 'assault' })),
+      // ?? because a room stored before classes has bots without one.
+      ...this.bots.map(b => ({ id: b.id, name: b.name, bot: true, cls: b.cls ?? 'assault' })),
     ]
   }
 

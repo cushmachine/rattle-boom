@@ -121,8 +121,10 @@
   /* Bottom-left, stacked above the mode readout, because that corner is
      already where you look for state. The bar is wide and short rather than
      tall: 14 hp of chip damage has to be visible as a step, not a nudge. */
+  /* bottom clears the four lines of #hud under it (16 + 4 x 19.5 = 94 px). It
+     was 82, from when #hud had three, and the heat bar sat across ATTACHED. */
   #vitals {
-    position: fixed; left: 16px; bottom: 82px; width: 232px;
+    position: fixed; left: 16px; bottom: 100px; width: 232px;
     pointer-events: none; text-shadow: 0 1px 3px #000;
   }
   #vitals .cap {
@@ -163,13 +165,45 @@
      it tops out — a trigger that has quietly stopped working is indistinguishable
      from a bug, and you will be holding it down when that happens. */
   #weapwrap { margin-top: 6px; }
-  #weapwrap .cap { margin-bottom: 3px; }
-  #weapname { letter-spacing: .1em; }
-  #weapwrap.swap b { color: var(--accent); }
+  /* Both guns, always, the held one lit (2026-10-23). It replaced one dim
+     word in a caption, and the complaint that retired it was that nothing on
+     screen said which gun was out. The held slot is inverted — accent block,
+     dark text, bigger — and takes the wider share of the row, so the answer is
+     a shape you see in peripheral vision, not a word you have to read. The
+     other slot stays on screen, dim, so 1 and 2 are a map and not a memory. */
+  #weapslots { display: flex; gap: 4px; margin-bottom: 4px; }
+  #weapslots span {
+    flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 7px;
+    height: 26px; padding: 0 8px; border: 1px solid #24364c; border-radius: 2px;
+    background: rgba(7, 12, 20, .72); color: var(--dim);
+    font-size: 11px; letter-spacing: .14em; white-space: nowrap;
+    transition: flex-grow .12s ease-out, background-color .2s, box-shadow .2s;
+  }
+  #weapslots kbd {
+    font: inherit; font-size: 10px; letter-spacing: 0; flex: none;
+    width: 15px; height: 15px; display: grid; place-items: center;
+    border: 1px solid #2a4060; border-radius: 2px;
+  }
+  #weapslots b { font-weight: 600; }
+  #weapslots span.held {
+    flex-grow: 1.7; color: #05070c; border-color: var(--accent);
+    /* The same top-lit gradient as the hp fill, in the accent. */
+    background: linear-gradient(180deg, #ffe0b0, var(--accent) 55%, #f39a2a);
+    font-size: 15px; font-weight: 700; text-shadow: none;
+    box-shadow: 0 0 16px rgba(255, 179, 71, .45);
+  }
+  #weapslots span.held b { font-weight: 800; }
+  #weapslots span.held kbd { border-color: rgba(5, 7, 12, .45); font-weight: 700; }
+  /* The swap: the new slot lands white-hot and cools to amber over .2 s. */
+  #weapwrap.swap #weapslots span.held { background: #fff6e6; box-shadow: 0 0 24px rgba(255, 214, 150, .85); transition: none; }
   /* Listed after .swap so a lockout beats the swap flash where both land in the
      same 0.35 s — which they do constantly, since swapping out of a locked gun
-     is exactly what the lockout is for. */
-  #weapwrap.locked b { color: #ff5478; }
+     is exactly what the lockout is for. Blinks with the heat bar. */
+  #weapwrap.locked #weapslots span.held {
+    background: linear-gradient(180deg, #ffc2d2, #ff3d6e 55%); border-color: #ff3d6e;
+    box-shadow: 0 0 16px rgba(255, 61, 110, .6);
+    animation: overheat .28s steps(1) infinite alternate;
+  }
   #heatbar {
     position: relative; height: 6px; border: 1px solid #24364c; border-radius: 2px;
     background: #070c14; overflow: hidden;
@@ -179,7 +213,7 @@
     background: linear-gradient(180deg, #ffe6b0, #ffa42e);
   }
   #heatbar.hot #heatfill { background: linear-gradient(180deg, #ffd0d8, #ff5478); }
-  /* Locked out. Two channels at once — the bar blinks AND the name greys —
+  /* Locked out. Two channels at once — the bar blinks AND the slot goes red —
      because this is the one state in which the gun is not the gun. steps(1), not
      a fade: a blink is read as an alarm and a pulse is read as decoration. */
   #heatbar.locked {
@@ -340,6 +374,9 @@
   #lobby .bots button { padding: 2px 10px; }
   #lobby .bots b { color: var(--ink); min-width: 1.5ch; text-align: center; }
   #lobby .leave { justify-self: start; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; }
+  /* Thinner than the menu panel under it: it is one choice, not a form. */
+  #gate #classes { padding: 9px 14px 11px; gap: 6px; }
+  #classes .when { margin-left: 8px; color: var(--accent); letter-spacing: .08em; text-transform: none; }
   #gatestatus { color: var(--accent); letter-spacing: .12em; }
   #gatestatus:empty { display: none; }
 
@@ -363,6 +400,7 @@
   #board td { padding: 3px 0; text-align: right; }
   #board td:first-child { text-align: left; }
   #board td i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .1em; margin-left: 4px; }
+  #board td i.cls { color: #8fb8d8; }
   #board tr.me td { color: var(--accent); }
   #board p { margin: 10px 0 0; color: var(--dim); font-size: 11px; }
   #banner { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); pointer-events: none;
@@ -399,7 +437,7 @@
          attached, so anything under it walks up and down the corner every time
          you jump, and a readout that moves is one you cannot find in a fight. -->
     <div id="weapwrap">
-      <div class="cap"><span>weapon</span><b id="weapname">AR</b></div>
+      <div id="weapslots"><span><kbd>1</kbd><b>AR</b></span><span><kbd>2</kbd><b>PISTOL</b></span></div>
       <div id="heatbar"><i id="heatfill"></i></div>
     </div>
     <!-- Only drawn while airborne: on a surface the budget is always full, and
@@ -415,8 +453,8 @@
   <div id="down"><div><b>DOWN</b><span>respawning…</span></div></div>
 
   <div id="keys">WASD crawl, or nudge in flight · SHIFT run · mouse aim · LMB fire · RMB zoom
-1 AR — rounds FLY, so lead a crosser past ~75 m · 2 SNIPER — instant
-hold the trigger and it overheats: let go, or swap · wheel swaps
+1 main · 2 pistol · wheel swaps — AR and pistol rounds FLY, the sniper is instant
+hold the trigger and it overheats: let go, or swap
 SPACE jump — crawls to the edge first if it must · Q/E roll
 TAB scores (in a room) · R respawn (a self-destruct in a room)
 T tuning (frees the cursor) · ESC back to the lobby</div>
@@ -438,8 +476,13 @@ T tuning (frees the cursor) · ESC back to the lobby</div>
 
   <div id="gate">
     <h1>RATTLE BOOM</h1>
-    <p>Null-g shooter. Crawl a rock, point at another, jump the gap. 1 is an assault rifle whose
-       rounds take time to arrive, 2 is a sniper that does not.</p>
+    <p>Null-g shooter. Crawl a rock, point at another, jump the gap. Assault carries a rifle whose
+       rounds take time to arrive, Marksman a sniper whose do not. Both have a pistol on 2.</p>
+
+    <div id="classes" class="panel" hidden>
+      <div class="lab">class<span class="when"></span></div>
+      <div class="maps"></div>
+    </div>
 
     <div id="menu" class="panel">
       <input id="namein" maxlength="16" spellcheck="false" autocomplete="off">

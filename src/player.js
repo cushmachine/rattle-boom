@@ -111,7 +111,7 @@ export class Player {
 
 
   /**
-   * Show the named gun ('AR' | 'SNIPER') and move the muzzle to its tip. The
+   * Show the named gun ('AR' | 'SNIPER' | 'PISTOL') and move the muzzle to its tip. The
    * models are swapped, not the hand: gunRoot stays where model.js put it.
    */
   setWeapon(name) {
@@ -959,13 +959,12 @@ function buildBody() {
   }
 
   // Held on the body rather than in the paddling hand, so the bolt leaves the
-  // same place whether you're crawling or falling. Both guns live in here and
-  // setWeapon() shows one; gunRoot is what model.js moves into the right hand.
+  // same place whether you're crawling or falling. All three guns live in here
+  // and setWeapon() shows one; gunRoot is what model.js moves into the right hand.
   const gun = new THREE.Group()
   gun.position.set(0.3, 0.12, -0.3)
-  const guns = { AR: buildGun('AR'), SNIPER: buildGun('SNIPER') }
-  for (const g of Object.values(guns)) gun.add(g.root)
-  guns.SNIPER.root.visible = false
+  const guns = { AR: buildGun('AR'), SNIPER: buildGun('SNIPER'), PISTOL: buildGun('PISTOL') }
+  for (const [k, g] of Object.entries(guns)) { gun.add(g.root); g.root.visible = k === 'AR' }
   pose.add(gun)
 
   const legs = new THREE.Group()

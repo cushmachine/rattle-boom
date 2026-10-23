@@ -1,5 +1,10 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
 import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
+import { CLASSES } from './combat.js'
+import { choice } from './prefs.js'
+
+/** Assault or Marksman: ?class=, else this browser's last pick, else Assault. */
+export const classPref = choice('rattleboom.class', CLASSES, 'assault')
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -26,11 +31,14 @@ function goRoom(code, map = null) {
 /**
  * A segmented picker: one button per entry, the current one lit. Only a click
  * saves — highlighting the current choice on load must not pin it, or a change
- * of default never reaches anyone who has opened the game once. A click
- * reloads with the choice in the URL, because solo is already built from the
- * old one.
+ * of default never reaches anyone who has opened the game once.
+ *
+ * By default a click reloads with the choice in the URL, because solo is
+ * already built from the old one (the map). `reload: false` is for a choice
+ * the running game can take on the spot (the class): the URL is rewritten in
+ * place so a reload keeps it, and `onPick` hands the key over.
  */
-function picker(el, entries, current, save, param) {
+function picker(el, entries, current, save, param, { reload = true, onPick } = {}) {
   const light = k => { for (const b of el.querySelectorAll('button')) b.classList.toggle('on', b.dataset.k === k) }
   for (const [key, e] of Object.entries(entries)) {
     const b = document.createElement('button')
@@ -41,11 +49,28 @@ function picker(el, entries, current, save, param) {
       light(key)
       const u = new URL(location.href)
       u.searchParams.set(param, key)
-      location.href = u
+      if (reload) { location.href = u; return }
+      history.replaceState(history.state, '', u)
+      onPick?.(key)
     })
     el.append(b)
   }
   light(current)
+}
+
+/**
+ * The class row. It sits in the start screen outside both the menu and the
+ * room lobby, so it is there solo and in a room; main.js calls this once
+ * Combat exists, because a pick has to reach it. Each button names the main
+ * gun as well as the class, so nobody has to guess what MARKSMAN carries.
+ * `note` is the room's "from your next spawn".
+ */
+export function wireClasses(current, onPick, note = '') {
+  const row = $('classes')
+  const entries = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, { label: `${c.label} · ${c.main}` }]))
+  picker(row.querySelector('.maps'), entries, current, classPref.save, 'class', { reload: false, onPick })
+  row.querySelector('.when').textContent = note
+  row.hidden = false
 }
 
 function defaultName() {
@@ -55,7 +80,7 @@ function defaultName() {
 /** Wire the solo menu. Returns nothing; its buttons navigate. */
 export function wireMenu() {
   const menu = $('menu')
-  for (const el of [menu, $('lobby'), $('namebox')]) {
+  for (const el of [menu, $('lobby'), $('namebox'), $('classes')]) {
     el.addEventListener('click', e => e.stopPropagation())
     // The game's keys live on window: typing a name with an R in it must not
     // respawn anybody, and a T must not open the tuner.
@@ -124,7 +149,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap())
+    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.fromLocation('class') ?? classPref.saved())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false

@@ -43,13 +43,17 @@ function glowTexture(mid = '255,140,180', edge = '255,60,110') {
 }
 
 /**
- * Two guns that differ in KIND, not in a damage number.
+ * Three guns that differ in KIND, not in a damage number.
  *
  *   SNIPER — a ray. Instant, exact, heavy, slow. It pays you for holding
  *            still, which is what being attached to a rock already is.
  *   AR     — a THING that flies, at arBoltSpeed. Fast, weak, and past about
  *            75 m you have to lead a crossing target (the crossover maths is
  *            in config.js). It pays you for volume and for tumbling.
+ *   PISTOL — the backup, and a projectile on the AR's path: same round, same
+ *            speed, slower and heavier per shot, and it locks in about eight.
+ *            It exists so a Marksman caught at 10 m has an answer and an
+ *            Assault caught in a lockout has a way out.
  *
  * Every number is a GETTER onto CFG rather than a copy. A weapon table that
  * snapshots CFG at boot is a tuning panel that silently stops working for half
@@ -59,35 +63,76 @@ function glowTexture(mid = '255,140,180', edge = '255,60,110') {
  * deliberate and it is the mechanical argument for carrying two: the decision
  * the heat creates is "burn the rest of this magazine or change hands".
  *
- * A free function rather than a Combat method because bots carry a pair too:
- * a bot is just another body with two guns and its own heat.
+ * `zoom` lives on the gun, so the right-click lens never has to ask which one
+ * it is looking down (it used to: a name === 'SNIPER' ternary in main.js).
  */
-export function makeWeapons() {
-  const mk = (name, slot, hitscan, keys) => ({
-    name, slot, hitscan, cooldown: 0, heat: 0, locked: false, sinceShot: 1e3, ...keys,
-  })
-  return [
-    mk('AR', 1, false, {
-      get interval() { return CFG.fireInterval },
-      get damage() { return CFG.arDamage },
-      get heatRate() { return CFG.arHeat },
-      get coolRate() { return CFG.arCool },
-      get coolDelay() { return CFG.arCoolDelay },
-      get playerDamage() { return CFG.arPlayerDamage },
-    }),
-    mk('SNIPER', 2, true, {
-      get interval() { return CFG.sniperInterval },
-      get damage() { return CFG.sniperDamage },
-      get heatRate() { return CFG.sniperHeat },
-      get coolRate() { return CFG.sniperCool },
-      get coolDelay() { return CFG.sniperCoolDelay },
-      get playerDamage() { return CFG.sniperPlayerDamage },
-    }),
-  ]
+const DEFS = {
+  AR: {
+    hitscan: false,
+    get interval() { return CFG.fireInterval },
+    get damage() { return CFG.arDamage },
+    get heatRate() { return CFG.arHeat },
+    get coolRate() { return CFG.arCool },
+    get coolDelay() { return CFG.arCoolDelay },
+    get playerDamage() { return CFG.arPlayerDamage },
+    get zoom() { return CFG.adsZoomAR },
+  },
+  SNIPER: {
+    hitscan: true,
+    get interval() { return CFG.sniperInterval },
+    get damage() { return CFG.sniperDamage },
+    get heatRate() { return CFG.sniperHeat },
+    get coolRate() { return CFG.sniperCool },
+    get coolDelay() { return CFG.sniperCoolDelay },
+    get playerDamage() { return CFG.sniperPlayerDamage },
+    get zoom() { return CFG.adsZoomSniper },
+  },
+  PISTOL: {
+    hitscan: false,
+    get interval() { return CFG.pistolInterval },
+    get damage() { return CFG.pistolDamage },
+    get heatRate() { return CFG.pistolHeat },
+    get coolRate() { return CFG.pistolCool },
+    get coolDelay() { return CFG.pistolCoolDelay },
+    get playerDamage() { return CFG.pistolPlayerDamage },
+    get zoom() { return CFG.adsZoomPistol },
+  },
+}
+
+/**
+ * The wire order. A snapshot's `w` is an index into THIS, never into somebody's
+ * own pair: since classes (2026-10-23) slot 0 is the AR for one player and the
+ * sniper for the next, so a per-class index means a different gun on each end.
+ * AR and SNIPER keep the 0 and 1 they always had.
+ */
+export const WEAPON_NAMES = ['AR', 'SNIPER', 'PISTOL']
+
+/**
+ * Two classes, pinned 2026-10-08 and decided by Charles: nobody carries both
+ * mains. Assault is the AR, Marksman the sniper, and both have the pistol on 2.
+ */
+export const CLASSES = {
+  assault: { label: 'ASSAULT', main: 'AR' },
+  marksman: { label: 'MARKSMAN', main: 'SNIPER' },
+}
+
+/** One live gun: the CFG getters plus its own heat, cooldown and lockout. */
+export function weapon(name) {
+  const w = { name, cooldown: 0, heat: 0, locked: false, sinceShot: 1e3 }
+  return Object.defineProperties(w, Object.getOwnPropertyDescriptors(DEFS[name]))
+}
+
+/**
+ * A class's pair: its main on 1, the pistol on 2. A free function rather than a
+ * Combat method because bots carry a pair too: a bot is just another body with
+ * two guns and its own heat.
+ */
+export function makeWeapons(cls = 'assault') {
+  return [weapon((CLASSES[cls] ?? CLASSES.assault).main), weapon('PISTOL')]
 }
 
 /** The stats for a weapon by name, for shots other clients report. */
-const TABLE = makeWeapons()
+const TABLE = WEAPON_NAMES.map(weapon)
 export const weaponByName = name => TABLE.find(w => w.name === name) ?? TABLE[0]
 
 /**
@@ -134,6 +179,7 @@ export class Combat {
     this.onHit = null  // fn(killed). A callback and not fire()'s return value,
                        // because an AR round lands up to 0.7 s AFTER the trigger
                        // and the flash belongs to the landing
+    this.onWeapon = null   // fn(weapon) — main.js redraws the HUD off this
     this._buildWeapons()
 
     // Every BODY a shot can hit that is not a drone: you, other people, bots.
@@ -186,26 +232,24 @@ export class Combat {
   // ---------------------------------------------------------------- weapons
 
   /**
-   * Two guns that differ in KIND, not in a damage number.
-   *
-   *   SNIPER — a ray. Instant, exact, heavy, slow. It pays you for holding
-   *            still, which is what being attached to a rock already is.
-   *   AR     — a THING that flies, at arBoltSpeed. Fast, weak, and past about
-   *            75 m you have to lead a crossing target (the crossover maths is
-   *            in config.js). It pays you for volume and for tumbling.
-   *
-   * Every number is a GETTER onto CFG rather than a copy. A weapon table that
-   * snapshots CFG at boot is a tuning panel that silently stops working for half
-   * the game, and that failure is invisible — the slider still moves.
-   *
-   * Heat is PER WEAPON, so a swap is the way out of a lockout. That is
-   * deliberate and it is the mechanical argument for carrying two: the decision
-   * the heat creates is "burn the rest of this magazine or change hands".
+   * The class's two guns, index 0 the main and 1 the pistol, so 1/2 and the
+   * wheel are main/pistol without either knowing about classes. The weapon
+   * table and why every number is a getter are at weapon() above.
    */
-  _buildWeapons() {
-    this.weapons = makeWeapons()
+  _buildWeapons(cls = 'assault') {
+    this.cls = Object.hasOwn(CLASSES, cls) ? cls : 'assault'
+    this.weapons = makeWeapons(this.cls)
     this.weaponIndex = 0
-    this.onWeapon = null   // fn(weapon) — main.js redraws the HUD off this
+  }
+
+  /**
+   * Change class: fresh guns, cold, main drawn. Solo calls it the moment you
+   * pick; a room calls it at your next spawn (main.js), so a pick mid-fight
+   * cannot swap the gun out of your hands.
+   */
+  setClass(cls) {
+    this._buildWeapons(cls)
+    this.onWeapon?.(this.weapon)
   }
 
   get weapon() { return this.weapons[this.weaponIndex] }
@@ -220,7 +264,7 @@ export class Combat {
   get cooldown() { return this.weapon.cooldown }
   set cooldown(v) { this.weapon.cooldown = v }
 
-  /** Heat is not reset by a swap — see _buildWeapons. */
+  /** Heat is not reset by a swap — see weapon() and the table above it. */
   selectWeapon(i) {
     const n = this.weapons.length
     const next = ((i % n) + n) % n

@@ -399,6 +399,16 @@ export const CFG = {
   arPlayerDamage: 20,
   tagReveal: 2,           // s an enemy's tag and glow show after it fires; 0 = always
   sniperPlayerDamage: 60,
+  // The pistol (2026-10-23): both classes' backup on 2. A projectile on the
+  // AR's own round (arBoltSpeed, same trail), so it needs no path of its own.
+  // Slower and heavier per shot than the AR: a sidearm, not a third main.
+  pistolInterval: 0.22,   // s between rounds, held. 4.5/s: you hear each one
+  pistolDamage: 34,       // drones: 3 rounds (targetHp 100)
+  pistolPlayerDamage: 25, // 4 body rounds, 0.66 s held; 2 headshots
+  pistolHeat: 0.125,      // 8 rounds held to lock. The plan said 0.12, which is 9
+  pistolCool: 0.6,        // /s shed once pistolCoolDelay has passed
+  pistolCoolDelay: 0.3,   // lockout = 0.3 + 0.7 / (0.6 * ventBoost) = 0.95 s
+  adsZoomPistol: 1.4,     // a sidearm's sight: less than the AR's 1.75
   playerHitRadius: 1.1,   // m. A sphere round the body centre
   // Headshots (2026-10-08), purely a damage thing: no sound or icon of their
   // own. Without them the sniper is always a two-hit kill. A round whose line
@@ -519,6 +529,13 @@ export const TUNABLES = [
   ['ventBoost',      1,   4, 0.1],
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
+  ['pistolInterval', 0.05, 1, 0.01],
+  ['pistolDamage',    5, 150, 1],
+  ['pistolPlayerDamage', 1, 100, 1],
+  ['pistolHeat',      0,  1,   0.005],
+  ['pistolCool',      0,  2,   0.02],
+  ['pistolCoolDelay', 0,  1.5, 0.05],
+  ['adsZoomPistol',   1,  8,   0.05],
   ['hupMix',         0,  2,   0.05],
   ['hupPitch',       0.5, 1.5, 0.01],
   ['hupVerb',        0,  1.5, 0.05],

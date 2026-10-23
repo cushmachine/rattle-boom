@@ -41,7 +41,7 @@ class BotInput {
 }
 
 export class Bot {
-  constructor(id, name, world, scene, combat, pickStar = () => world.randomStar()) {
+  constructor(id, name, world, scene, combat, pickStar = () => world.randomStar(), cls = 'assault') {
     this.id = id
     this.name = name
     this.world = world
@@ -53,8 +53,13 @@ export class Bot {
     scene.add(this.player.mesh)
     attachModel(this.player)
     this.input = new BotInput()
-    this.weapons = makeWeapons()
+    // A class each, chosen by the room server, same as yours: its main on 0,
+    // the pistol on 1. A bot can never draw a gun its class does not carry,
+    // because it has no other gun to draw.
+    this.cls = cls
+    this.weapons = makeWeapons(cls)
     this.wi = 0
+    this.player.setWeapon(this.weapon.name)
     this.tag = nameTag(name)
     scene.add(this.tag)
     this.halo = enemyHalo()
@@ -180,11 +185,13 @@ export class Bot {
     const tgt = this.target?.alive ? this.target : null
     if (tgt) this.seenFor += dt
 
-    // ---- weapon: the sniper for long lines, the AR for everything else, and
-    // swap rather than sit out a lockout — the same call a person makes.
+    // ---- weapon, by class. A Marksman snipes past 30 m and draws the pistol
+    // inside it, where a 0.85 s rifle loses to anything with a trigger. An
+    // Assault keeps the AR. Either swaps rather than sit out a lockout — the
+    // same call a person makes.
     if (tgt) {
       const d = tgt.player.pos.distanceTo(p.pos)
-      const want = d > 95 ? 1 : 0
+      const want = this.weapons[0].name === 'SNIPER' && d < 30 ? 1 : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
     }
