@@ -91,10 +91,10 @@ const LEVEL_EASE = 2.5    // 1/s, proportional term so it eases out at the end
 // was the bigger half of the wait. Measured over 20 scripted landings on Blocks
 // (tools/land.mjs): with the body already settling in 0.27 s the camera still
 // took 1.4 s median, 2.8 p90, to stop turning (now 0.38 and 0.55, the body and
-// this together). Fly in looking down at the face
-// and the level you land in can be 170 deg round the aim from the one you
-// arrived with, and at rollLevel's 92 deg/s that was two seconds of the view
-// slowly turning over while you tried to shoot. Same final horizon as before;
+// this together). Fly in looking down at the face and the level you land in
+// can be 170 deg round the aim from the one you arrived with, and at
+// rollLevel's 92 deg/s that was two seconds of the view slowly turning over
+// while you tried to shoot. Same final horizon as before;
 // it just gets there in landSettle, stretched only so far as keeps the roll
 // under LAND_ROLL at its peak (a smoothstep peaks at 1.5x its average).
 const LAND_ROLL = 540 * Math.PI / 180   // rad/s peak: 9 deg a frame at 60 Hz

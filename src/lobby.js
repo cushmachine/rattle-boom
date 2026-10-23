@@ -8,7 +8,7 @@ import { choice } from './prefs.js'
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
 /** Deathmatch or Team, the same way. It decides solo and any room you create. */
 export const modePref = choice('rattleboom.mode', MODES, 'dm')
-const pickedMode = () => modePref.fromLocation('mode') ?? modePref.saved()
+const pickedMode = () => modePref.picked('mode')
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -157,7 +157,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.fromLocation('class') ?? classPref.saved(), pickedMode())
+    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.picked('class'), pickedMode())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false

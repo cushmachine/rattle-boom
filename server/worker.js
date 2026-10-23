@@ -185,14 +185,9 @@ export class Room extends DurableObject {
           this.scores[by].k++
           if (team && side != null) this.teamKills[side]++
         }
-        let over = false
-        if (team) {
-          over = paid && side != null && this.teamKills[side] >= this._limit()
-          if (over) this.round = { n: this.round.n, over: true, winner: null, team: side }
-        } else {
-          over = paid && this.scores[by].k >= KILL_LIMIT
-          if (over) this.round = { n: this.round.n, over: true, winner: by }
-        }
+        const score = !paid ? 0 : team ? this.teamKills[side] ?? 0 : this.scores[by].k
+        const over = score >= this._limit()
+        if (over) this.round = { n: this.round.n, over: true, ...(team ? { winner: null, team: side } : { winner: by }) }
         await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
         this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
         if (over) {

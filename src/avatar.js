@@ -162,10 +162,7 @@ export class Avatar {
   rename(name) {
     if (name === this.name) return
     this.name = name
-    this.scene.remove(this.tag)
-    this.tag.material.map.dispose()
-    this.tag = nameTag(name, this.tagColor)
-    this.scene.add(this.tag)
+    retag(this)
   }
 
   dispose() {
@@ -259,6 +256,14 @@ export function halo(color = PINK) {
   return s
 }
 
+/** A fresh tag for a new name or colour. */
+function retag(o) {
+  o.scene.remove(o.tag)
+  o.tag.material.map.dispose()
+  o.tag = nameTag(o.name, o.tagColor)
+  o.scene.add(o.tag)
+}
+
 /**
  * Put a body's tag and glow in its side's colour. Shared by Avatar and Bot,
  * which both carry `name`, `scene`, `player`, `tag` and `halo`. `team` is a
@@ -271,10 +276,7 @@ export function dress(o, team, friendly) {
   const color = team?.css ?? PINK
   if ((o.tagColor ?? PINK) === color) return
   o.tagColor = color
-  o.scene.remove(o.tag)
-  o.tag.material.map.dispose()
-  o.tag = nameTag(o.name, color)
-  o.scene.add(o.tag)
+  retag(o)
   o.player.mesh.remove(o.halo)
   o.halo = halo(color)
   o.player.mesh.add(o.halo)

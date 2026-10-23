@@ -409,9 +409,8 @@
   #banner.on { opacity: 1; }
   /* Teams (2026-10-23). The two gate colours, everywhere a side is named:
      the board, the banner, the feed, the lobby and the HUD's score line. */
-  :root { --t0: #2fd8ff; --t1: #ffa42e; }
-  .t0 { --team: var(--t0); --team-glow: rgba(47, 216, 255, .45); }
-  .t1 { --team: var(--t1); --team-glow: rgba(255, 164, 46, .45); }
+  .t0 { --team: #2fd8ff; --team-glow: rgba(47, 216, 255, .45); }
+  .t1 { --team: #ffa42e; --team-glow: rgba(255, 164, 46, .45); }
   #feed div .t0, #feed div .t1 { color: var(--team); }
   #lobby .who span.t0, #lobby .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
   #lobby .who span.me.t0, #lobby .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }

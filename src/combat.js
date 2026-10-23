@@ -738,21 +738,25 @@ export class Combat {
   }
 
   /**
-   * Friendly fire is off (2026-10-23, Charles): in team mode a shot passes
-   * through the shooter's own side as if it were not there, in both body
-   * loops (here and _flyRounds). Through rather than stopped, so a friend
+   * Which bodies `owner`'s shot can hit: live ones, not its own, and not its
+   * side's. Friendly fire is off (2026-10-23, Charles): in team mode a shot
+   * passes through the shooter's own side as if it were not there, in both
+   * body loops (traceRay and _flyRounds). Through rather than stopped, so a friend
    * crossing your line never eats your round or your crosshair. Match puts a
    * `team` on every body in team mode; in a deathmatch and solo there is none,
    * and nothing is skipped.
    */
-  _teamOf(owner) { return this.bodies.find(b => b.id === owner)?.team }
+  _hittable(owner) {
+    const side = this.bodies.find(b => b.id === owner)?.team
+    return b => b.alive && b.id !== owner && (side == null || b.team !== side)
+  }
 
   /**
    * The same question for any ray and any shooter: nearest drone, nearest body
    * that is not `owner` or on its side, or nearest bit of room.
    */
   traceRay(origin, dir, owner, out = _stop) {
-    const side = this._teamOf(owner)
+    const hittable = this._hittable(owner)
     // Nearest target on the line...
     let best = null, bestT = Infinity
     for (const t of this.targets) {
@@ -762,7 +766,7 @@ export class Combat {
     }
     let body = null
     for (const b of this.bodies) {
-      if (!b.alive || b.id === owner || (side != null && b.team === side)) continue
+      if (!hittable(b)) continue
       const d = raySphere(origin, dir, b.player.pos, CFG.playerHitRadius)
       if (d !== null && d < bestT) { bestT = d; best = null; body = b }
     }
@@ -989,14 +993,14 @@ export class Combat {
       if (!r.live) continue
 
       let best = null, bestT = Infinity, body = null
-      const side = this._teamOf(r.owner)
+      const hittable = this._hittable(r.owner)
       for (const t of this.targets) {
         if (t.dead > 0) continue
         const d = raySphere(r.pos, r.dir, t.mesh.position, CFG.targetRadius)
         if (d !== null && d <= step && d < bestT) { bestT = d; best = t }
       }
       for (const b of this.bodies) {
-        if (!b.alive || b.id === r.owner || (side != null && b.team === side)) continue
+        if (!hittable(b)) continue
         const d = raySphere(r.pos, r.dir, b.player.pos, CFG.playerHitRadius)
         if (d !== null && d <= step && d < bestT) { bestT = d; best = null; body = b }
       }

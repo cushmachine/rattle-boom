@@ -49,7 +49,7 @@ export function homeStars(world, team) {
     const d = s.position.distanceToSquared(home)
     return gates.every((g, i) => i === team || s.position.distanceToSquared(g.pos) > d)
   })
-  const cells = world.cells ?? []
+  const cells = world.cells
   if (cells.length > 1) {
     const cell = cells.find(c => c.containsPoint(home))
     const arm = ours.filter(s => cell?.containsPoint(s.position) &&
@@ -195,8 +195,7 @@ export class Match {
     if (!who) return
     const team = TEAMS[t] ?? null
     const friendly = t != null && t === this.net.teamOf(this.net.you)
-    if (who instanceof Bot) who.setTeam(team, friendly, t)
-    else who.setTeam(team, friendly)
+    who.setTeam(team, friendly, t)
   }
 
   _drop(id) {

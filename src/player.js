@@ -118,8 +118,9 @@ export class Player {
 
 
   /**
-   * Show the named gun ('AR' | 'SNIPER' | 'PISTOL') and move the muzzle to its tip. The
-   * models are swapped, not the hand: gunRoot stays where model.js put it.
+   * Show the named gun ('AR' | 'SNIPER' | 'PISTOL') and move the muzzle to its
+   * tip. The models are swapped, not the hand: gunRoot stays where model.js
+   * put it.
    */
   setWeapon(name) {
     const { guns } = this.mesh.userData
@@ -362,9 +363,9 @@ export class Player {
     if (input.held('KeyA')) move.sub(r)
     if (move.lengthSq() === 0) return
 
-    // Running is the default and shift walks. One multiplier on top of the crawl dial rather than a second
-    // speed, so whatever pace the game is tuned to, a sprint stays the same
-    // fraction faster than it. Only claimed once the step actually landed —
+    // Running is the default and shift walks. One multiplier on top of the
+    // crawl dial rather than a second speed, so whatever pace the game is tuned
+    // to, a sprint stays the same fraction faster than it. Only claimed once the step actually landed —
     // "running" while pinned against a ridge is a lie the legs would tell.
     const fast = input.running
     if (!this._step(move.normalize(), CFG.crawlSpeed * (fast ? CFG.runSpeed : 1) * dt)) return

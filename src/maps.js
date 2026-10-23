@@ -1,4 +1,5 @@
 import { CFG } from './config.js'
+import { choice } from './prefs.js'
 
 // Arenas. A map is the handful of numbers the world is built from; the seed
 // still decides where every rock goes inside it, so a (map, seed) pair names
@@ -62,30 +63,16 @@ export const MAPS = {
 }
 export const DEFAULT_MAP = 'blocks'
 
-const KEY = 'rattleboom.map'
-const ALIASES = { classic: 'bigstar' }
-/** A map key, with retired names resolved; null if it names nothing. */
-const resolve = m => {
-  const k = Object.hasOwn(ALIASES, m) ? ALIASES[m] : m
-  return Object.hasOwn(MAPS, k) ? k : null
-}
+const pref = choice('rattleboom.map', MAPS, DEFAULT_MAP, { classic: 'bigstar' })
 
 /** Write a map's numbers into CFG, before the World is built. Returns its key. */
 export function applyMap(name) {
-  const key = resolve(name) ?? DEFAULT_MAP
+  const key = pref.resolve(name)
   const { label, ...nums } = MAPS[key]
   Object.assign(CFG, nums)
   return key
 }
 
-export function mapFromLocation() {
-  return resolve(new URLSearchParams(location.search).get('map'))
-}
-
-export function savedMap() {
-  try { return resolve(localStorage.getItem(KEY)) ?? DEFAULT_MAP } catch { return DEFAULT_MAP }
-}
-
-export function saveMap(m) {
-  try { const k = resolve(m); if (k) localStorage.setItem(KEY, k) } catch {}
-}
+export const mapFromLocation = () => pref.fromLocation('map')
+export const savedMap = pref.saved
+export const saveMap = pref.save

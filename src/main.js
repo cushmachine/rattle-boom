@@ -40,7 +40,7 @@ if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount 
 // from the server, solo's from ?map= or the menu.
 const mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
 // Deathmatch or Team: a room's from the server, solo's from ?mode= or the menu.
-const modeKey = net ? modePref.resolve(net.mode) : modePref.fromLocation('mode') ?? modePref.saved()
+const modeKey = net ? modePref.resolve(net.mode) : modePref.picked('mode')
 const world = new World(scene, net ? net.seed : seedFromLocation())
 // The seed is shared so the ROCKS match; the play stream must not be, or every
 // client draws the same "random" spawn and the whole room materialises on one
@@ -214,8 +214,9 @@ const fx = new Fx(scene, world)
 combat.fx = fx
 
 // Combat owns the health pool but not the body: it asks for a respawn and
-// main.js is the only thing that moves the player.
-combat.onRespawn = () => { applyClass(); player.spawn(startStar()) }
+// main.js is the only thing that moves the player. In a room the match picks
+// the rock; nothing asks before the loop runs, so `match` exists by then.
+combat.onRespawn = () => { applyClass(); player.spawn(match ? match.spawnStar(net.you) : startStar()) }
 combat.onDamage = markThreat
 combat.onHit = flashHit
 // The HUD lights the held slot every frame (updateVitals). This fills in the
@@ -235,7 +236,7 @@ combat.onWeapon = w => {
 // nobody can swap mains mid-fight by opening the menu.
 const myClass = () => net
   ? classPref.resolve(net.roster.find(r => r.id === net.you)?.cls)
-  : classPref.fromLocation('class') ?? classPref.saved()
+  : classPref.picked('class')
 const applyClass = () => { if (combat.cls !== myClass()) combat.setClass(myClass()) }
 combat.setClass(myClass())
 wireClasses(myClass(), c => net ? net.send({ t: 'cls', c }) : combat.setClass(c),
@@ -244,7 +245,7 @@ wireClasses(myClass(), c => net ? net.send({ t: 'cls', c }) : combat.setClass(c)
 // Your side in team mode, else null. Solo Team is CYAN, against the drones:
 // there are no bots solo (only a room's host runs them), so the drones are
 // the other side.
-const myTeam = () => modeKey !== 'team' ? null : net ? net.teamOf(net.you) ?? 0 : 0
+const myTeam = () => modeKey !== 'team' ? null : net?.teamOf(net.you) ?? 0
 // Where you come back outside a match's own pick (match.spawnStar): any rock,
 // or in team mode one round your own gate.
 function startStar() {
@@ -267,10 +268,9 @@ const match = net ? new Match({
     lobby: document.getElementById('lobby'),
     status: document.getElementById('roomstat'),
     onHit: killed => flashHit(killed),
-    respawn: () => { applyClass(); player.spawn(match.spawnStar(net.you)); combat.revive() },
+    respawn: () => { combat.onRespawn(); combat.revive() },
   },
 }) : null
-if (match) combat.onRespawn = () => { applyClass(); player.spawn(match.spawnStar(net.you)) }
 if (match) {
   const lobby = document.getElementById('lobby')
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
