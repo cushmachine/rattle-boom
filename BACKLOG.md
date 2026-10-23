@@ -145,7 +145,8 @@ orientation feel good** — nothing else is worth building until that's answered
 - Crawling off the end of a **wall** just stops you — walls are flat planes
   and still use the ray probe, which simply misses past the edge, so you can't
   crawl around the room's inner corner. Jump instead. Fine for now, wrong
-  eventually.
+  eventually. Corner has a lot more of these: every seam along an arm and the
+  rim round every arm's mouth (see Later, "Crawl round room seams").
 
 - Aim uses whatever the camera's crosshair finds first, so a target can pop
   between rocks as the camera settles. Fine at rest, twitchy while the camera
@@ -166,6 +167,16 @@ orientation feel good** — nothing else is worth building until that's answered
 - **Targets are drifting drones that don't fight back.** Enough to test whether
   shooting at any angle feels right; not enough to test cover, flanking, or
   whether the leg-shield actually works. Those need something that shoots.
+
+- **Crawl round room seams.** Left out of Corner (2026-10-23) on purpose.
+  A concave crawl-over (the floor running into a wall) is a host switch when
+  a step would bring you within `playerRadius` of the other wall, about 20
+  lines, but it is a 90° contact-normal step with no arc: through
+  `surfaceSmooth` 2.5 that is about 225 °/s of camera you did not ask for,
+  over twice the 90-120 °/s comfort line. Pleasant needs a position-driven
+  fillet blend of the normal. The convex wrap round an arm's rim needs a
+  hull-like projection of the solid outside the room. `projectOnHull` must
+  never be pointed at the room: it assumes a convex body.
 
 - Lasers + leg armor + death/respawn
 - Flash-freeze: head/chest kill, limbs impair
@@ -202,7 +213,7 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
   keeps the hard rules: every rock convex (crawl requirement), and built from
   `world.rng` so a seed still names one layout. The list so far:
   - ~~**Compact.**~~ Built 2026-10-08, the first map besides the original
-    (now **Classic**): the same cube at half the side (132 m), 18 smaller
+    (then **Classic**, retired 2026-10-23): the same cube at half the side (132 m), 18 smaller
     rocks, tighter gaps. The plumbing is in: `src/maps.js`, a picker on the
     start screen, and the room keeps the map its first player chose, like the
     seed. New maps are an entry in `MAPS` plus whatever `world.js` needs.
@@ -215,16 +226,28 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
     Measured: 72 m of crawling over cubes with no stalls and no abrupt face
     changes (edges are rolled over on an arc), against 4 abrupt changes on
     the rocks. The default.
-  - **Big rock.** The current room plus a large star dead centre between the
-    two gates and 2–4 more large ones spread out, so there is cover to fight
-    round and the room cannot be read in one glance. Was its own backlog item
-    (raised 2026-10-02). As a separate map it no longer changes every existing
-    seed's room, which it would have done as an edit to the one arena.
-  - **Dog-leg room.** Not a cube: a room that bends, so the two ends cannot
-    see each other and a fight has to come round the corner. Open questions:
-    the walls are what you land on and crawl along, so the inside corner is a
-    huge convex-or-not question (a bent room is two boxes, and the seam where
-    they meet is concave); and the gates want to be at the two ends.
+  - ~~**Big rock.**~~ Built 2026-10-23 as **Big Star**: Compact's 132 m room,
+    one rock of radius 18 dead centre between the gates and 2-4 of 9-12 round
+    it, field rocks capped at 7 so the big ones read as big. Placed first from
+    the build stream, so a seed still names one arena. Original note: the
+    current room plus a large star dead centre between the two gates and 2–4
+    more large ones spread out, so there is cover to fight round and the room
+    cannot be read in one glance.
+  - ~~**Classic.**~~ Retired 2026-10-23, Big Star in its place in the picker.
+    `classic` is an alias for `bigstar` in `src/maps.js`, so old links, a
+    saved choice and rooms the server opened as `classic` (its default) all
+    fall back to Big Star rather than erroring.
+  - ~~**Dog-leg room.**~~ Built 2026-10-23 as **Corner**: three arms, along
+    +X, +Y and +Z, off a junction, gates at the ends of two, the third open.
+    A room is now a union of boxes and the walls are its boundary, one flat
+    mesh per plane, so the cube maps run the same code (pixel- and
+    drone-path-identical to before). The convex-or-not question was answered
+    by not crawling round seams at all: every seam and rim stops a crawl, as
+    the cube's edges always have, and changing walls is a jump. Measured: 600
+    of 600 deep point pairs in different arms blocked by a wall; the deepest
+    two arms see into each other is 22 m past the mouth. Original note: a room
+    that bends, so the two ends cannot see each other and a fight has to come
+    round the corner.
   - **AWP.** Pinned for later 2026-10-23. A sniper's map, after CS's
     awp_map: long stars laid along the walls as perches, and a few scattered
     pieces of cover through the middle for the brave who want to storm the

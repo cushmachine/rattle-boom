@@ -271,6 +271,25 @@ The bar: it should look and feel epic. Not "the test passes".
 33. **The start screen overflows short windows.** At 500 px tall the title is
    cut off; the class row added about 70 px to a column that was already
    most of that height.
+34. **Bots stall round Corner's corners.** `bots.js _relocate` has its own copy
+   of the horizon rule, so a bot on a wall that picks a star in another arm
+   marks it `blocked`, auto-crawls into the rim and sits there for the whole
+   5 s `approachTimeout`. The player's `resolveAim` got the wall-behind rule
+   (2026-10-23); the bot wants the same: skip a star behind a wall's plane.
+
+35. **Corner's gate lamps blow a nearby rock out to white.** The lamp is 30 m
+   out from the gate at the cube's 1400, and in a 28 m tube a star can sit 10 m
+   from it. Scaling the lamp with the gate (tried 2026-10-23, 440) did not fix
+   the hotspot and took the amber arm's colour with it, so it stays. Nearer the
+   gate, or stars kept clear of it, are the next things to try.
+
+36. **The crosshair and the jump can disagree about what is in the way.** The
+   camera sits behind and above the body, so from a wall the crosshair can be
+   on the far wall while a rock is on the body's own straight line to it, and
+   the jump lands on the rock. Seen in Corner's narrow arms; not new.
+
+37. **README still says drones are small "against a 264 m room".** No room is
+   264 m since Classic was retired (2026-10-23).
 
 ## Done
 
