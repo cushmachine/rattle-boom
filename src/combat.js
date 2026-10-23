@@ -293,7 +293,6 @@ export class Combat {
     // The world's PLAY stream, not its build stream — a drone respawning must
     // never touch numbers the room was made from (see World's constructor).
     const rng = this.world.play
-    const H = CFG.roomHalf - 12
     // A comeback lands in a shell round the player (droneSpawnMin..Max), not
     // anywhere in the cube: uniform over 264 m, most of them reappeared behind
     // rock or past the fog and the room read as a field that was emptying out.
@@ -305,9 +304,9 @@ export class Combat {
       if (near) {
         const lo = CFG.droneSpawnMin, hi = Math.max(lo + 1, CFG.droneSpawnMax)
         randomDir(rng, p).multiplyScalar(lo + rng() * (hi - lo)).add(this._player.pos)
-        if (Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) > H) continue
+        if (!this.world.inside(p, 12)) continue
       } else {
-        p.set(rand(rng, H), rand(rng, H), rand(rng, H))
+        p.copy(this.world.randomInside(rng, 12))
       }
       if (this.world.stars.some(s => p.distanceTo(s.position) < s.userData.radius + 8)) continue
       t.mesh.position.copy(p)
@@ -346,7 +345,6 @@ export class Combat {
   }
 
   update(dt, player = null) {
-    const H = CFG.roomHalf - CFG.targetRadius
     for (const t of this.targets) {
       if (t.dead > 0) {
         if (CFG.droneRespawn && (t.dead -= dt) <= 0) this._respawn(t)
@@ -367,12 +365,7 @@ export class Combat {
       p.addScaledVector(t.vel, dt)
 
       // Walls.
-      for (const axis of ['x', 'y', 'z']) {
-        if (Math.abs(p[axis]) > H) {
-          p[axis] = Math.sign(p[axis]) * H
-          t.vel[axis] *= -1
-        }
-      }
+      this.world.keepInside(p, t.vel, CFG.targetRadius)
 
       // Rocks, as spheres. Loose — they turn a little early — but it costs one
       // distance check per rock and never lets a target sink into geometry.

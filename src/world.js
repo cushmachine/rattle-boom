@@ -452,6 +452,53 @@ export class World {
       .map(e => e[1])
   }
 
+  // Containment. The room is any shape of boxes now, so "inside" is asked of
+  // the world rather than worked out from roomHalf.
+
+  /** Is p inside the room, with every box shrunk by `margin` (negative grows it)? */
+  inside(p, margin = 0) {
+    return this.cells.some(c =>
+      p.x >= c.min.x + margin && p.x <= c.max.x - margin &&
+      p.y >= c.min.y + margin && p.y <= c.max.y - margin &&
+      p.z >= c.min.z + margin && p.z <= c.max.z - margin)
+  }
+
+  /**
+   * Bounce: if p has left every box (shrunk by `margin`), put it back into the
+   * nearest one and reverse vel on the axes it had to be moved along. For the
+   * one-box cube this is exactly the per-axis bounce it replaces.
+   */
+  keepInside(p, vel, margin = 0) {
+    if (this.inside(p, margin)) return
+    let best = null, bestD = Infinity
+    for (const c of this.cells) {
+      _lo.copy(c.min).addScalar(margin)
+      _hi.copy(c.max).subScalar(margin)
+      _cl.copy(p).clamp(_lo, _hi)
+      const d = _cl.distanceToSquared(p)
+      if (d < bestD) { bestD = d; best = _bk.copy(_cl) }
+    }
+    for (const k of AXES) {
+      if (best[k] !== p[k]) { p[k] = best[k]; vel[k] *= -1 }
+    }
+  }
+
+  /** A uniform point inside the room shrunk by `margin`: a box by volume, then in it. */
+  randomInside(rng, margin = 0) {
+    let c = this.cells[0]
+    if (this.cells.length > 1) {
+      const vol = b => Math.max(0, b.max.x - b.min.x - 2 * margin) *
+                       Math.max(0, b.max.y - b.min.y - 2 * margin) *
+                       Math.max(0, b.max.z - b.min.z - 2 * margin)
+      let pick = rng() * this.cells.reduce((s, b) => s + vol(b), 0)
+      for (const b of this.cells) if ((pick -= vol(b)) <= 0) { c = b; break }
+    }
+    // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
+    // used, so a one-box room draws the very same points from the same stream.
+    const at = k => (c.min[k] + c.max[k]) / 2 + (rng() * 2 - 1) * ((c.max[k] - c.min[k]) / 2 - margin)
+    return new THREE.Vector3(at('x'), at('y'), at('z'))
+  }
+
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
   randomStar() {
     return this.stars[(this.play() * this.stars.length) | 0]
@@ -459,6 +506,10 @@ export class World {
 }
 
 const CENTER = new THREE.Vector2(0, 0)
+const _lo = new THREE.Vector3()
+const _hi = new THREE.Vector3()
+const _cl = new THREE.Vector3()
+const _bk = new THREE.Vector3()
 const _nm = new THREE.Matrix3()
 const _q = new THREE.Vector3()
 const _cp = new THREE.Vector3()

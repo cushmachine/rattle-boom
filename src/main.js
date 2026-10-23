@@ -716,8 +716,7 @@ function updateHud() {
     `<span class="dim">${MAPS[mapKey].label.toLowerCase()} · seed ${world.seedText}</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.
-  const out = Math.max(Math.abs(player.pos.x), Math.abs(player.pos.y), Math.abs(player.pos.z))
-  if (out > CFG.roomHalf + 6) player.spawn(world.randomStar())
+  if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())
 }
 
 /**
