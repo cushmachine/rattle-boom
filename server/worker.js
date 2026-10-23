@@ -14,7 +14,8 @@
 //
 // Everything a client sends is broadcast to everyone else with `from` stamped
 // on it. The only messages this object reads are the ones that change what it
-// owns: hello, cls, bots, died.
+// owns: hello, cls, bots, died. A hello from another build (PROTOCOL in
+// src/net.js) gets `reload` and a closed socket instead of a welcome.
 //
 // Two modes, picked by the room's first hello and kept with it like the map:
 // 'dm', everybody for themselves, and 'team', two sides named after the gates
@@ -23,6 +24,7 @@
 // and are the only bodies that ever move (_balance).
 
 import { DurableObject } from 'cloudflare:workers'
+import { PROTOCOL } from '../src/net.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
 const KILL_LIMIT = 25    // first to this wins the round
@@ -93,6 +95,13 @@ export class Room extends DurableObject {
 
     switch (msg.t) {
       case 'hello': {
+        // Another build, or one from before there was a number: turned away
+        // rather than let in to build its own arena. Its page says reload.
+        if (msg.v !== PROTOCOL) {
+          ws.send(JSON.stringify({ t: 'reload' }))
+          ws.close(4000, 'new version, reload')
+          return
+        }
         me.name = clean(msg.name) || me.name
         me.cls = validCls(msg.cls) ? msg.cls : 'assault'
         // The first person in picks the arena; it stays with the room, like

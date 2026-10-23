@@ -508,6 +508,11 @@ npx wrangler login     # once, by hand
 npm run deploy         # → https://rattleboom.com
 ```
 
+A tab still open from before a deploy is turned away from rooms rather than
+let in to build its own arena: `hello` carries `PROTOCOL` (`src/net.js`, which
+the Worker imports), and any other number, or none, gets "a new version is
+out, reload the page". Bump it whenever a room would build differently.
+
 Live at **https://rattleboom.com** (and `www.`) since 2026-10-09, as custom
 domains on this Worker: Cloudflare made the DNS records on the first deploy
 and the domain belongs to the Worker outright. The domain is registered

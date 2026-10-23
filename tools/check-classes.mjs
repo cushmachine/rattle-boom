@@ -8,6 +8,8 @@
 // Node 22+ for the global WebSocket. No dependencies. Lives in tools/, which
 // .assetsignore keeps off the public site.
 
+import { PROTOCOL } from '../src/net.js'
+
 const base = new URL(process.argv[2] ?? 'http://localhost:8787')
 base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
 const room = 'CLS' + Math.random().toString(36).slice(2, 7).toUpperCase()
@@ -39,13 +41,17 @@ function client(hello) {
     ws, next,
     drain: () => { inbox.length = 0 },
     send: m => ws.send(JSON.stringify(m)),
-    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', ...hello })); return next(m => m.t === 'welcome') },
+    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, ...hello })); return next(m => m.t === 'welcome' || m.t === 'reload') },
   }
 }
 
 let failed = 0
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failed++ }
 const entry = (roster, id) => roster.find(r => r.id === id)
+
+// A tab from before the version check sends no `v` and must not get in.
+check((await client({ name: 'Old', v: undefined }).hello()).t === 'reload', 'hello with no v -> reload')
+check((await client({ name: 'Odd', v: PROTOCOL + 1 }).hello()).t === 'reload', 'hello with another v -> reload')
 
 const a = client({ name: 'A', map: 'blocks', cls: 'marksman' })
 const wa = await a.hello()

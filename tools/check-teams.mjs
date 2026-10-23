@@ -12,6 +12,8 @@
 // global WebSocket. No dependencies. Lives in tools/, which .assetsignore
 // keeps off the public site.
 
+import { PROTOCOL } from '../src/net.js'
+
 const base = new URL(process.argv[2] ?? 'http://localhost:8787')
 base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
 const code = tag => tag + Math.random().toString(36).slice(2, 7).toUpperCase()
@@ -43,7 +45,7 @@ function client(room, hello) {
     ws, next,
     drain: () => { inbox.length = 0 },
     send: m => ws.send(JSON.stringify(m)),
-    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', ...hello })); return next(m => m.t === 'welcome') },
+    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, ...hello })); return next(m => m.t === 'welcome') },
   }
 }
 

@@ -6,6 +6,12 @@
 
 const NAME_KEY = 'rattleboom.name'
 
+// What the room and this page agree a hello and a welcome mean. A tab loaded
+// before a deploy reads the room's map by the old table and builds another
+// arena in the same room, so the server (which imports this) turns away any
+// other number. Bump it whenever a room would build differently.
+export const PROTOCOL = 2
+
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ' // no I or O
@@ -71,7 +77,7 @@ export class Net {
       const fail = setTimeout(() => { reject('the room did not answer'); try { ws.close() } catch {} }, 8000)
       // `map` and `mode` are only proposals: the room keeps whatever its first
       // player chose. `cls` is yours alone; the room puts it on the roster.
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, map, mode, cls }))
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, map, mode, cls }))
       ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
       ws.onclose = e => {
         clearTimeout(fail)
@@ -82,6 +88,7 @@ export class Net {
       ws.onmessage = e => {
         let msg
         try { msg = JSON.parse(e.data) } catch { return }
+        if (msg.t === 'reload') { clearTimeout(fail); reject('a new version is out, reload the page'); return }
         if (msg.t === 'welcome') {
           clearTimeout(fail)
           Object.assign(this, {
