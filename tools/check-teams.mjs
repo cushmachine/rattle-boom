@@ -12,12 +12,16 @@
 // after its welcome unless the test says otherwise. Since protocol 5: nothing
 // scores until the host sends `start`, and the game and map are the host's
 // (`settings`): at once before the start, at the next round after it.
+// Since protocol 6: rounds are timed, not to a kill limit; the host can end
+// one early (`end`) or switch the arena now (`settings` with `now`), and the
+// result is VICTORY/DEFEAT/DRAW on the score as it stands.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
 //
-// Run the server with `--var TEAM_LIMIT:5` to keep the push to the limit
-// short; it reads the limit from the welcome either way. Node 22+ for the
+// Run the server with `--var ROUND_SECONDS:8` for the timed-round section
+// (skipped when a round is longer than 20 s) and `--var RETIRE_MS:3000` with
+// RETIRE_MS=3000 here for the retirement ones. Node 22+ for the
 // global WebSocket. No dependencies. Lives in tools/, which .assetsignore
 // keeps off the public site.
 
@@ -77,10 +81,9 @@ const roster = (c, test, ms) => c.next(m => m.t === 'roster' && test(m.roster), 
 const T = code('TM')
 const a = client(T, { name: 'A', map: 'blocks', mode: 'team' })
 const wa = await a.hello()
-const limit = wa.limit
 check(wa.mode === 'team', `first hello { mode: team } -> welcome.mode = ${wa.mode}`)
 check(Array.isArray(wa.teams) && wa.teams.join() === '0,0', `welcome.teams = ${JSON.stringify(wa.teams)}`)
-check(Number.isInteger(limit) && limit > 1, `welcome.limit = ${limit} (TEAM_LIMIT, or the TEAM_LIMIT var)`)
+check(!('limit' in wa) && !wa.round.ends && Number.isFinite(wa.now), 'welcome: no kill limit, no clock before START, the room\'s time')
 check(entry(wa.roster, wa.you)?.team === 0, 'first human -> CYAN (0)')
 
 a.drain()
@@ -146,17 +149,18 @@ d = await b.next(m => m.t === 'died' && m.id === v.id)
 const want = [0, 0]; want[foe.team] = 1
 check(d.teams?.join() === want.join(), `an enemy's kill -> teams ${JSON.stringify(d.teams)} (${foe.id} is ${foe.team})`)
 
-// Push the killer's side to the limit, alternating victims on the other side.
-const victims = r.filter(x => x.bot && x.team !== foe.team)
-let round = null
-for (let i = 1; i < limit && !round; i++) {
-  a.send({ t: 'died', id: victims[i % victims.length].id, by: foe.id })
-  round = await a.next(m => m.t === 'round', i === limit - 1 ? 3000 : 60).catch(() => null)
-}
-check(round?.round?.over && round.round.team === foe.team && round.teams?.[foe.team] === limit,
-  `team ${foe.team} at ${limit} -> round over, round.team = ${round?.round?.team}, teams ${JSON.stringify(round?.teams)}`)
-const nextRound = await a.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
-check(nextRound?.teams?.join() === '0,0' && nextRound.round.n === 2, `after the intermission: round ${nextRound?.round?.n}, teams ${JSON.stringify(nextRound?.teams)}`)
+// END ROUND: a guest's is ignored; the host's ends it now on the score as it
+// stands (foe's side 1, the other 0), and the next round starts from 0.
+check(go?.round?.ends > go?.now, `START arms the clock: ${Math.round((go?.round?.ends - go?.now) / 1e3)} s`)
+b.send({ t: 'end' })
+check(!(await a.next(m => m.t === 'round', 800).catch(() => null)), "a guest's END ROUND is refused")
+a.send({ t: 'end' })
+const round = await b.next(m => m.t === 'round' && m.round.over).catch(() => null)
+check(round?.round?.reason === 'host' && round.round.team === foe.team && !round.round.draw,
+  `the host's END ROUND -> over now, ${foe.team === 0 ? 'CYAN' : 'AMBER'} wins ${JSON.stringify(round?.teams)}`)
+const nextRound = await b.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+check(nextRound?.teams?.join() === '0,0' && nextRound.round.n === 2 && nextRound.round.ends > nextRound.now,
+  `after the intermission: round ${nextRound?.round?.n}, teams ${JSON.stringify(nextRound?.teams)}, clock armed`)
 const wd = client(T, { name: 'D' })
 const wdw = await wd.hello()
 check(wdw.teams?.join() === '0,0', 'a joiner after the reset sees teams 0,0')
@@ -265,18 +269,28 @@ ga.send({ t: 'settings', map: 'blocks', mode: 'dm' })
 const s2 = await gb.next(m => m.t === 'settings').catch(() => null)
 check(s2?.map === 'bigstar' && s2.seed === s1b.seed && s2.pending?.map === 'blocks' && s2.pending?.mode === 'dm',
   `the host's, after START: pending ${JSON.stringify(s2?.pending)}, arena unchanged`)
-// To the end of the round: the host's bots trade kills across the sides.
+// SWITCH NOW: a guest's is refused; the host's ends the round at once (a
+// kill on the board, so CYAN wins it), an END straight after does nothing,
+// and the short intermission ends in round 2 on the new arena from 0.
 const gr = s1b.roster
 const gk = gr.find(x => x.bot && x.team === 0), gv = gr.find(x => x.bot && x.team === 1)
-let gover = null
-for (let i = 0; i < s1b.limit && !gover; i++) {
-  ga.send({ t: 'died', id: gv.id, by: gk.id })
-  gover = await gb.next(m => m.t === 'round' && m.round.over, i === s1b.limit - 1 ? 3000 : 60).catch(() => null)
-}
+ga.send({ t: 'died', id: gv.id, by: gk.id })
+await gb.next(m => m.t === 'died')
+gb.send({ t: 'settings', map: 'compact', mode: 'team', now: true })
+check(!(await ga.next(m => (m.t === 'round' && m.round.over) || (m.t === 'settings' && m.pending?.map === 'compact'), 800).catch(() => null)),
+  "a guest's SWITCH NOW is refused")
+ga.send({ t: 'settings', map: 'blocks', mode: 'dm', now: true })
+ga.send({ t: 'end' })
+const gover = await gb.next(m => m.t === 'round' && m.round.over).catch(() => null)
+check(gover?.round?.reason === 'switch' && gover.round.next?.map === 'blocks' && gover.round.team === 0 && gover.pending?.mode === 'dm',
+  `the host's SWITCH NOW -> over at once, CYAN wins it, next ${JSON.stringify(gover?.round?.next)}`)
+check(!(await gb.next(m => m.t === 'round' && m.round.over, 600).catch(() => null)), 'an END ROUND right after it does nothing')
+const t0 = Date.now()
 const gnext = await gb.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
-check(gover && gnext?.map === 'blocks' && gnext.mode === 'dm' && gnext.seed !== s1b.seed && !gnext.pending &&
-  gnext.roster.every(x => !('team' in x)) && gnext.round.n === 2,
-  `the next round brings it: ${gnext?.map}/${gnext?.mode}, round ${gnext?.round?.n}, no sides`)
+check(gnext?.map === 'blocks' && gnext.mode === 'dm' && gnext.seed !== s1b.seed && !gnext.pending &&
+  gnext.roster.every(x => !('team' in x)) && gnext.round.n === 2 && Object.values(gnext.scores).every(x => !x.k && !x.d) &&
+  Date.now() - t0 < 7000,
+  `round 2 on the new arena after ${((Date.now() - t0) / 1e3).toFixed(1)} s: ${gnext?.map}/${gnext?.mode}, scores 0, no sides`)
 ga.ws.close()
 await gb.next(m => m.t === 'roster' && m.host === gwb.you)
 gb.send({ t: 'settings', map: 'corner', mode: 'dm' })
@@ -316,11 +330,13 @@ if (retire > 0) {
   const rwb = await rb.hello()
   rb.send({ t: 'bots', n: 1 })
   rb.send({ t: 'start' })
+  await rb.next(m => m.t === 'round' && m.started)
   const ro = await roster(rb, x => x.some(y => y.bot))
   const foe = ro.find(x => x.bot && x.team !== entry(ro, rwb.you)?.team)
   rb.send({ t: 'died', id: rwb.you, by: foe.id })
   await rb.next(m => m.t === 'died')
-  const stray = await rb.next(m => m.t === 'round', retire + 2000).catch(() => null)
+  // Shorter than the round: it is the RETIREMENT alarm being checked here.
+  const stray = await rb.next(m => m.t === 'round', Math.min(retire + 2000, 6000)).catch(() => null)
   rb.send({ t: 'died', id: rwb.you, by: foe.id })
   const d2 = await rb.next(m => m.t === 'died')
   check(!stray && d2.teams?.[foe.team] === 2,
@@ -328,11 +344,64 @@ if (retire > 0) {
   rb.ws.close()
 } else console.log('SKIP  retirement alarm (set RETIRE_MS, and the same --var on the room)')
 
+// ---- Timed rounds ----------------------------------------------------------
+// The clock ends the round and the most kills win: a side's total in Team, a
+// player's in Deathmatch, level at the top a DRAW. Then: a joiner mid-round
+// gets the same end time (it is stored, so it survives the object sleeping),
+// and a room that empties mid-round goes back to setup with no clock — its
+// old round's alarm does not come back to end anything.
+async function timed(mode) {
+  const R = code('TT')
+  const h = client(R, { name: 'H', map: 'blocks', mode })
+  await h.hello()
+  h.send({ t: 'bots', n: 2 })
+  const ro = await roster(h, x => x.filter(y => y.bot).length === 2)
+  const [b1, b2] = ro.filter(x => x.bot)
+  h.send({ t: 'start' })
+  const st = await h.next(m => m.t === 'round' && m.started)
+  const dur = st.round.ends - st.now
+  if (dur > 20e3) { h.ws.close(); return dur }
+  h.send({ t: 'died', id: b2.id, by: b1.id })
+  h.send({ t: 'died', id: b2.id, by: b1.id })
+  h.send({ t: 'died', id: b1.id, by: b2.id })
+  const j = client(R, { name: 'J' })
+  const wj = await j.hello()
+  check(wj.round.ends === st.round.ends, `${mode}: a joiner mid-round has the same end time`)
+  const end = await h.next(m => m.t === 'round' && m.round.over, dur + 3000).catch(() => null)
+  const won = mode === 'team' ? end?.round?.team === b1.team && !end.round.draw : end?.round?.winner === b1.id && !end.round.draw
+  check(end?.round?.reason === 'time' && won, `${mode}: the clock ends it, ${mode === 'team' ? 'the side' : 'the player'} with more kills wins (${JSON.stringify(end?.round)})`)
+  const next = await h.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+  check(next?.round?.n === 2 && next.round.ends > next.now, `${mode}: round 2, clock armed again`)
+  h.send({ t: 'died', id: b2.id, by: b1.id })
+  h.send({ t: 'died', id: b1.id, by: b2.id })
+  const draw = await h.next(m => m.t === 'round' && m.round.over, dur + 3000).catch(() => null)
+  check(draw?.round?.draw === true && draw.round.reason === 'time', `${mode}: level at the top -> DRAW`)
+  for (const x of [h, j]) x.ws.close()
+  return dur
+}
+const dur = await timed('team')
+if (dur <= 20e3) {
+  await timed('dm')
+  // Emptied mid-round: back to setup, and no stray end.
+  const E = code('EM')
+  const e1 = client(E, { name: 'A', map: 'blocks', mode: 'dm' })
+  await e1.hello()
+  e1.send({ t: 'start' })
+  await e1.next(m => m.t === 'round' && m.started)
+  e1.ws.close()
+  await new Promise(res => setTimeout(res, 300))
+  const e2 = client(E, { name: 'B' })
+  const we2 = await e2.hello()
+  const stray = await e2.next(m => m.t === 'round', dur + 2000).catch(() => null)
+  check(!we2.started && !stray, `a room emptied mid-round is back in setup and its clock never fires (${stray ? JSON.stringify(stray.round) : 'nothing'})`)
+  e2.ws.close()
+} else console.log(`SKIP  timed rounds (a round is ${Math.round(dur / 1e3)} s; run the room with --var ROUND_SECONDS:8)`)
+
 // ---- Deathmatch room -------------------------------------------------------
 const D = code('DM')
 const p = client(D, { name: 'P', map: 'blocks', mode: 'dm' })
 const wp = await p.hello()
-check(wp.mode === 'dm' && wp.limit === 25 && !wp.teams, `dm room: mode ${wp.mode}, limit ${wp.limit}, no teams`)
+check(wp.mode === 'dm' && !wp.teams, `dm room: mode ${wp.mode}, no teams`)
 p.send({ t: 'bots', n: 2 })
 r = await roster(p, ro => ro.filter(x => x.bot).length === 2)
 check(r && r.every(x => !('team' in x)), 'dm roster has no team field')

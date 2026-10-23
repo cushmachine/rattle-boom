@@ -450,16 +450,16 @@
   #gatestatus { color: var(--accent); letter-spacing: .12em; }
   #menuerr:empty, #gatestatus:empty { display: none; }
 
-  #lobby .code { color: var(--accent); font-size: 18px; letter-spacing: .16em; line-height: 1; }
-  #lobby .count { margin-left: 12px; color: var(--dim); font-size: 11px; }
-  #lobby .link { color: var(--dim); font-size: 11px; }
-  #lobby .who { display: flex; flex-wrap: wrap; gap: 6px; }
-  #lobby .who span { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
-  #lobby .who span.me { border-color: var(--accent); color: var(--accent); }
-  #lobby .who span.bot { color: var(--dim); border-style: dashed; }
-  #lobby .bots > div { display: flex; align-items: center; gap: 8px; }
-  #lobby .bots button { height: 26px; padding: 0 10px; }
-  #lobby .bots b { min-width: 2ch; text-align: center; font-weight: 400; }
+  #gate .code { color: var(--accent); font-size: 18px; letter-spacing: .16em; line-height: 1; }
+  #gate .count { margin-left: 12px; color: var(--dim); font-size: 11px; }
+  #gate .link { color: var(--dim); font-size: 11px; }
+  #gate .who { display: flex; flex-wrap: wrap; gap: 6px; }
+  #gate .who span { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
+  #gate .who span.me { border-color: var(--accent); color: var(--accent); }
+  #gate .who span.bot { color: var(--dim); border-style: dashed; }
+  #gate .bots > div { display: flex; align-items: center; gap: 8px; }
+  #gate .bots button { height: 26px; padding: 0 10px; }
+  #gate .bots b { min-width: 2ch; text-align: center; font-weight: 400; }
   #gate .leave { justify-self: start; height: auto; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; letter-spacing: .06em; }
   #gate .leave:hover { background: none; color: var(--ink); }
 
@@ -478,6 +478,53 @@
   #gate .seg button:disabled:hover { color: var(--dim); background: #0b1422; }
   #gate .seg button.on:disabled, #gate .seg button.on:disabled:hover { color: var(--accent); background: #18273d; }
   #gate button.primary:disabled { cursor: default; color: var(--dim); background: #0b1422; border-color: #2a4060; font-weight: 400; }
+
+  /* --- in-game menu ---
+     ESC in a room you have been in. It cannot pause, so RESUME leads and a
+     quiet LIVE tag with a breathing dot says the room is still going, in place
+     of the red box that used to shout it. Two panels side by side: this room
+     on the left, changing it (game and map for the host, another room, out)
+     on the right. Same panels, rows, labels and type as the setup screen. */
+  body.room.started #front, body:not(.room.started) #ingame { display: none; }
+  body.loadout #ingame { display: none; }
+  #gate #ingame { width: min(920px, 100%); }
+  #ingame .resume { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  #ingame #resume { width: 220px; height: 40px; font-size: 14px; letter-spacing: .24em; }
+  #ingame .live { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+  #ingame .live i { width: 7px; height: 7px; border-radius: 50%; background: #ff5478; box-shadow: 0 0 8px #ff5478; animation: live 1.6s ease-in-out infinite; }
+  #ingame .live span:not(:empty)::before { content: '·'; margin: 0 8px; }
+  @keyframes live { 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { #ingame .live i { animation: none; } }
+  #ingame .igcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 980px) { #ingame .igcols { grid-template-columns: 1fr; } #gate #ingame { width: min(452px, 100%); } }
+  #ingame .panel { gap: 7px; }
+  body:not(.host) #ingame .hostonly { display: none; }
+  #ingame .bots .note { display: none; } /* the explainer is for the setup screen */
+  @media (max-height: 640px) {
+    #ingame h1 { font-size: 26px; }
+    #ingame .gatebar { margin-top: 8px; }
+    #ingame #resume { height: 34px; }
+  }
+  #gate button.quiet { color: var(--dim); background: none; }
+  #gate button.quiet:hover { color: var(--ink); background: #0f1a2b; }
+  #gate .err { color: #ff7a8a; font-size: 12px; }
+  #gate .err:empty { display: none; }
+  #gate .pair > button:disabled { cursor: default; color: #4d5d72; background: #0b1422; border-color: #1d2c40; font-weight: 400; }
+
+  /* --- the round clock ---
+     Top middle, small, for the whole of a timed round; in the last 30 s it
+     grows, goes amber and ticks, so the end of a round is never a surprise. */
+  #clock {
+    position: fixed; left: 50%; top: 14px; transform: translateX(-50%); pointer-events: none;
+    font-size: 15px; letter-spacing: .18em; color: var(--ink); text-shadow: 0 1px 3px #000; opacity: .8;
+  }
+  #clock:empty, body.menu #clock { display: none; }
+  #clock.low { top: 10px; font-size: 26px; color: var(--accent); opacity: 1; text-shadow: 0 0 14px rgba(255, 179, 71, .55), 0 1px 3px #000; }
+  #banner { text-align: center; }
+  #banner.victory, #banner.defeat, #banner.draw { font-size: 30px; letter-spacing: .3em; font-weight: 700; }
+  #banner.defeat { color: #ff5478; text-shadow: 0 0 16px rgba(255, 61, 110, .55), 0 1px 3px #000; }
+  #banner.draw { color: var(--ink); text-shadow: 0 0 14px rgba(140, 210, 255, .35), 0 1px 3px #000; }
+  #banner small { display: block; margin-top: 8px; font-size: 12px; letter-spacing: .16em; color: var(--ink); text-shadow: 0 1px 3px #000; font-weight: 400; }
 
   /* --- loadout ---
      The last screen before your first spawn, and the one moment the menu is
@@ -531,7 +578,7 @@
     #gate .acts { margin-top: 2px; padding-top: 10px; }
     /* A room's setup is the tallest panel: the tagline and the AI pilots'
        explainer go before anything you would have to scroll to. */
-    body.room #front .tag, #lobby .bots .note { display: none; }
+    body.room #front .tag, #gate .bots .note { display: none; }
   }
 
   /* --- match --- */
@@ -566,8 +613,8 @@
   .t0 { --team: #2fd8ff; --team-glow: rgba(47, 216, 255, .45); }
   .t1 { --team: #ffa42e; --team-glow: rgba(255, 164, 46, .45); }
   #feed div .t0, #feed div .t1 { color: var(--team); }
-  #lobby .who span.t0, #lobby .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
-  #lobby .who span.me.t0, #lobby .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
+  #gate .who span.t0, #gate .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
+  #gate .who span.me.t0, #gate .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
   #hud b.t0, #hud b.t1 { color: color-mix(in srgb, var(--team) 40%, var(--dim)); font-weight: 600; letter-spacing: .06em; }
   #hud b.mine { color: var(--team); text-shadow: 0 0 10px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
   /* A side on the board: a rule down its edge in the colour, its name and its
@@ -684,12 +731,12 @@ ESC back to the room — it does not pause</div>
 
         <!-- In a room: the host sets it up, everybody else sees it read-only. -->
         <div id="lobby" class="rows" hidden>
-          <div class="row"><span class="lab">room</span><div><span class="code"></span><span class="count"></span></div></div>
-          <div class="row"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
-          <div class="row"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
-          <div class="row"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
-          <div class="row"><span class="lab">pilots</span><div class="who"></div></div>
-          <div class="row bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
+          <div class="row" id="r-room"><span class="lab">room</span><div><span class="code"></span><span class="count"></span></div></div>
+          <div class="row" id="r-invite"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
+          <div class="row" id="r-game"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
+          <div class="row" id="r-map"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
+          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div></div>
+          <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
         </div>
 
         <div id="soloacts" class="rows acts">
@@ -717,6 +764,43 @@ ESC back to the room — it does not pause</div>
       </p>
     </div>
 
+    <!-- ESC in a room you have been in: the room carries on behind this. The
+         room's own rows (code, invite, pilots, AI pilots, game, map) move in
+         here from the setup panel (lobby.js layoutRoom), so they are the same
+         elements and match.js and the pickers never know which screen it is. -->
+    <div class="sheet" id="ingame">
+      <header>
+        <h1>RATTLE BOOM</h1>
+        <div class="gatebar" aria-hidden="true"></div>
+      </header>
+      <div class="resume">
+        <button id="resume" class="primary">RESUME</button>
+        <p class="live"><i aria-hidden="true"></i>LIVE · the room keeps playing<span id="igclock"></span></p>
+      </div>
+      <div class="igcols">
+        <div class="panel"><div class="rows" id="igRoom"></div></div>
+        <div class="panel">
+          <div class="rows" id="igMap"></div>
+          <div class="rows hostonly" id="igApply">
+            <div class="row"><span class="lab"></span><div class="pair">
+              <button id="switchnow" class="primary">SWITCH NOW</button>
+              <button id="nextround">NEXT ROUND</button>
+            </div></div>
+            <div class="row"><span class="lab">round</span><button id="endround">END ROUND</button></div>
+          </div>
+          <div class="rows acts">
+            <div class="row"><span class="lab">join</span><div class="pair wide">
+              <input id="igcode" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
+              <button id="igjoin">JOIN</button>
+            </div></div>
+            <div class="row"><span class="lab">new</span><button id="ignew">CREATE NEW ROOM</button></div>
+            <div class="row"><span class="lab"></span><button id="igleave" class="quiet">LEAVE ROOM</button></div>
+            <div id="igerr" class="err"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Your loadout, once, right before your first spawn. -->
     <div class="sheet" id="loadout">
       <header>
@@ -741,6 +825,7 @@ ESC back to the room — it does not pause</div>
   <div id="feed"></div>
   <div id="board"></div>
   <div id="banner"></div>
+  <div id="clock"></div>
   <div id="roomstat"></div>
 
 <!-- Still an import map, because that is the only thing that makes the bare

@@ -66,13 +66,23 @@ orientation feel good** — nothing else is worth building until that's answered
   picking the smaller side, and the score per team. The natural home for the
   gates later.
 
-- **Game timers.** Pinned 2026-10-09. Rounds end on a clock as well as (or
+- ~~**Game timers.**~~ Done 2026-10-23. Charles decided it: five-minute
+  rounds, no kill limit, the most kills win (a side's total in Team), a level
+  top is a DRAW. The room owns the clock (`ROUND_SECONDS`), sends the end time
+  with the welcome and every round, and its one alarm now ends rounds as well
+  as intermissions and retirement. HUD countdown top middle, loud in the last
+  30 s; VICTORY / DEFEAT / DRAW banner per player. The host can also END
+  ROUND or SWITCH NOW from the in-game menu. See "Timed rounds" in README.md.
+  Original note, pinned 2026-10-09: rounds end on a clock as well as (or
   instead of) the 25-kill limit: a timer the server owns and sends with the
-  round, shown on the HUD, and the round's alarm (`alarm()` already runs the
-  intermission) ending it. Needs a decision on what wins a timed round with
-  teams: most kills, presumably.
+  round, shown on the HUD, and the round's alarm ending it.
 
-- **Kill scoreboard.** Pinned 2026-10-09. TAB already shows kills and deaths
+- **Kill scoreboard.** Pinned 2026-10-09. Partly covered 2026-10-23: the
+  round clock is on screen all round, the team totals were already in the
+  HUD's score line, and every round now ends (on time) in a VICTORY / DEFEAT /
+  DRAW banner with the final board, so the end of a round is no longer
+  something nobody sees. Still open: the leader's score in a deathmatch, and
+  a proper end-of-round board. TAB already shows kills and deaths
   per player (`_drawBoard` in match.js) and the round-over banner shows it at
   the end, but nothing on screen during play says who is winning. A small
   always-on score (your kills, the leader's, the limit or the clock; the team

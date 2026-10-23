@@ -8,8 +8,8 @@ import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
-import { wireMenu, joinFromLocation, wireLoadout, wireRoom, enter, classPref, modePref } from './lobby.js'
-import { Match, TEAMS, homeStars } from './match.js'
+import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
+import { Match, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
 
@@ -31,7 +31,8 @@ const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.
 // not be reached, this is the solo drone range and nothing below changes.
 // PLAY SOLO only exists behind ?solo: the loadout the first time, then a resume.
 wireMenu(() => started ? enter() : loadout.show())
-const net = await joinFromLocation()
+// `let`: the in-game menu can switch rooms in place (switchRoom, below).
+let net = await joinFromLocation()
 // A deathmatch is people shooting people. Drones stay home unless asked for.
 if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount = 0
 
@@ -315,6 +316,8 @@ function deploy() {
   if (match) match.deployed = true
   // The room counts you as a body from now on (server/worker.js, `in`).
   net?.send({ t: 'in' })
+  // From now on ESC is the in-game menu, and the room's rows move into it.
+  if (net) layoutRoom(true)
   combat.onRespawn()
   combat.revive()
 }
@@ -336,19 +339,25 @@ buildTuner()
 buildSeedRow()
 player.spawn(startStar())
 
-const match = net ? new Match({
+/** The match for the room this page is in now. */
+const makeMatch = () => new Match({
   net, world, scene, combat, player,
   ui: {
     feed: document.getElementById('feed'),
     board: document.getElementById('board'),
     banner: document.getElementById('banner'),
-    lobby: document.getElementById('lobby'),
+    // The whole start screen, not the setup panel: the room's rows move
+    // between it and the in-game menu (lobby.js layoutRoom).
+    lobby: document.getElementById('gate'),
     status: document.getElementById('roomstat'),
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
     arena: () => setArena(net.map, net.seed, net.mode),
   },
-}) : null
+})
+let match = net ? makeMatch() : null
+let roomUi = null
+let ingameUi = null
 if (match) {
   const lobby = document.getElementById('lobby')
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
@@ -356,11 +365,49 @@ if (match) {
   // START (host, before the round) or ENTER: the loadout the first time, then
   // just back in. START is sent first, so the room has started by the time
   // the `in` from deploy() arrives.
-  wireRoom(net, () => {
+  roomUi = wireRoom(() => net, () => {
     if (!net.started && net.isHost) net.send({ t: 'start' })
     if (started) enter()
     else loadout.show()
   })
+  ingameUi = wireInGame({
+    onResume: enter,
+    onSwitch: code => switchRoom(code),
+    onCreate: () => switchRoom(newRoomCode()),
+  })
+}
+
+/**
+ * Leave this room for room `code`, in place: no reload, no landing. The new
+ * room is joined FIRST, so a code that goes nowhere leaves you where you
+ * were with the reason (lobby.js wireInGame). Then the old one is closed
+ * cleanly (its roster drops you), every body of it goes (Match.dispose), the
+ * arena is rebuilt from the new room's seed (setArena, which frees the old
+ * one) and you are a newcomer there: its setup, or ENTER THE FIGHT and the
+ * loadout if it is already playing.
+ */
+async function switchRoom(code) {
+  if (code === net.code) return
+  const next = await connectRoom(code)
+  match.dispose()
+  net.close()
+  net = next
+  match = null
+  started = false
+  document.body.classList.remove('started')
+  layoutRoom(false)
+  const u = new URL(location.href)
+  u.search = ''
+  u.searchParams.set('room', net.code)
+  history.replaceState(history.state, '', u)
+  setArena(net.map, net.seed, net.mode)
+  combat.revive()
+  match = makeMatch()
+  BR.net = net
+  BR.match = match
+  roomUi.attach(net)
+  ingameUi.clear()
+  drawClassNote()
 }
 
 /**
@@ -396,7 +443,7 @@ function setArena(map, seed, mode) {
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
   BR.modeKey = modeKey
-  match.setWorld(world)
+  match?.setWorld(world) // none mid-switchRoom: the next room's Match is built after
   // Out of the old arena. In the game the round's respawn follows at once
   // (match._round); in the lobby this is the backdrop's new rock.
   player.spawn(startStar())
@@ -446,6 +493,7 @@ renderer.setAnimationLoop(now => {
   if (!started) backdrop(dt)
   else if (nowIn || net) play(dt)
   // else: solo, in the menu. Paused — nothing steps, the last frame is redrawn.
+  updateClock() // the HUD's and the in-game menu's, whichever is up
   pauseSound(started && !nowIn && !net)
 
   if (composer) composer.render()
@@ -974,7 +1022,24 @@ function scoreLine() {
   if (modeKey !== 'team') return `<span class="dim">${me}   ${combat.accuracy}% hits</span>\n`
   const t = myTeam()
   const side = i => `<b class="t${i}${i === t ? ' mine' : ''}">${TEAMS[i].name} ${net.teams?.[i] ?? 0}</b>`
-  return `${side(0)} <span class="dim">·</span> ${side(1)} <span class="dim">· first to ${net.limit}   ${me}</span>\n`
+  return `${side(0)} <span class="dim">·</span> ${side(1)} <span class="dim">·   ${me}</span>\n`
+}
+
+/**
+ * The round clock, top middle (index.html #clock), and the same time in the
+ * in-game menu's LIVE line. Written only when the second changes.
+ */
+const clockEl = document.getElementById('clock')
+const igClock = document.getElementById('igclock')
+let clockText = null
+function updateClock() {
+  const left = net?.timeLeft ?? null
+  const text = left == null ? '' : clock(left)
+  if (text === clockText) return
+  clockText = text
+  clockEl.textContent = text
+  clockEl.classList.toggle('low', left != null && left <= 30)
+  igClock.textContent = text ? `${text} left` : ''
 }
 
 function updateHud() {

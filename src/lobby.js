@@ -211,9 +211,9 @@ export async function joinFromLocation() {
   const name = savedName() || await askName()
   const status = $('gatestatus')
   status.textContent = `joining room ${code}…`
-  const net = new Net(code)
+  let net
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.picked('class'), pickedMode())
+    net = await connectRoom(code, name, mapFromLocation() ?? savedMap(), pickedMode())
   } catch (why) {
     status.textContent = ''
     $('landing').hidden = false
@@ -226,37 +226,82 @@ export async function joinFromLocation() {
   lobby.hidden = false
   const acts = $('roomacts')
   acts.hidden = false
-  lobby.querySelector('.copy').addEventListener('click', async () => {
-    const link = inviteLink(code)
-    try { await navigator.clipboard.writeText(link) } catch {
-      lobby.querySelector('.link').select()
+  // The link is whatever room this page is in now (match.js draws it), so the
+  // button keeps working across a room switch.
+  const copy = lobby.querySelector('.copy')
+  copy.addEventListener('click', async () => {
+    const link = $('r-invite').querySelector('.link')
+    try { await navigator.clipboard.writeText(link.value) } catch {
+      link.select()
       document.execCommand?.('copy')
     }
-    lobby.querySelector('.copy').textContent = 'COPIED'
-    setTimeout(() => { lobby.querySelector('.copy').textContent = 'COPY INVITE' }, 1500)
+    copy.textContent = 'COPIED'
+    setTimeout(() => { copy.textContent = 'COPY INVITE' }, 1500)
   })
-  acts.querySelector('.leave').addEventListener('click', () => {
-    const u = new URL(location.href)
-    u.search = ''
-    location.href = u
-  })
+  acts.querySelector('.leave').addEventListener('click', leaveRoom)
   return net
 }
 
+/** Out of rooms altogether: the landing. */
+export function leaveRoom() {
+  const u = new URL(location.href)
+  u.search = ''
+  location.href = u
+}
+
 /**
- * The room's setup rows: game and map, which only the host can change, and
- * the one button. A host's click is a `settings` message, not a change: the
- * room answers (before the start, a new arena for everybody at once; after
- * it, a change for the next round) and the rows are drawn from that answer.
- *
- *   before the start — host: START.  Guest: WAITING FOR THE HOST, disabled.
- *   after it         — ENTER THE FIGHT, then (body.started) BACK TO THE FIGHT.
- *
- * `onEnter` is main.js's: START and ENTER both lead to the loadout the first
- * time, and straight back in after that.
+ * Connect to room `code`. `map` and `mode` only matter to a room nobody is in
+ * yet (they seed its settings). Resolves with the connected Net, or rejects
+ * with a reason a person can read.
  */
-export function wireRoom(net, onEnter) {
-  const want = () => net.pending ?? { map: resolveMap(net.map), mode: net.mode }
+export async function connectRoom(code, name = savedName() || defaultName(), map = savedMap(), mode = pickedMode()) {
+  const net = new Net(code.toUpperCase())
+  await net.connect(name, map, classPref.picked('class'), mode)
+  return net
+}
+
+/** A fresh room code, for CREATE NEW ROOM in the game's menu. */
+export { newRoomCode }
+
+/**
+ * Where the room's own rows live: the setup panel (before you have been in,
+ * in any room) or the in-game menu's two panels (after). They are MOVED, not
+ * copied, so every listener and every query (match.js _drawLobby) still finds
+ * them wherever they are.
+ */
+export function layoutRoom(ingame) {
+  const rows = id => $(id)
+  if (ingame) {
+    $('igRoom').append(...['r-room', 'r-invite', 'r-pilots', 'r-bots'].map(rows))
+    $('igMap').append(...['r-game', 'r-map'].map(rows))
+  } else {
+    $('lobby').append(...['r-room', 'r-invite', 'r-game', 'r-map', 'r-pilots', 'r-bots'].map(rows))
+  }
+}
+
+/**
+ * The room's game and map rows and its buttons, for whichever room this page
+ * is in: `getNet()` is asked every time, so a room switch (main.js) only has
+ * to call `attach(net)` to bring them along.
+ *
+ * Before the start a host's pick is a `settings` message straight away: the
+ * room answers with a new arena for everybody (lobby rows are drawn from that
+ * answer). Once the round is running a pick is only a DRAFT, lit here and
+ * nowhere else, until the host says when:
+ *
+ *   SWITCH NOW  — `settings` with `now`: the round ends on its score and the
+ *                 next one, a few seconds later, is the new arena.
+ *   NEXT ROUND  — `settings`: it waits for the round's clock (net.pending).
+ *   END ROUND   — `end`: the round ends now, same arena.
+ *
+ * The setup screen's one button: host START, guest WAITING FOR THE HOST, then
+ * ENTER THE FIGHT. `onEnter` is main.js's.
+ */
+export function wireRoom(getNet, onEnter) {
+  let draft = null // the host's in-game pick, not yet sent
+  const current = () => ({ map: resolveMap(getNet().map), mode: getNet().mode })
+  const want = () => draft ?? getNet().pending ?? current()
+  const same = (a, b) => !!a && !!b && resolveMap(a.map) === resolveMap(b.map) && a.mode === b.mode
   // Held back to the last of a burst: before the start every settings change
   // rebuilds everybody's arena, and the room takes at most one per 250 ms
   // (server/worker.js SETTINGS_GAP). 300 here, so the last click always lands.
@@ -264,24 +309,51 @@ export function wireRoom(net, onEnter) {
   const send = change => {
     Object.assign(held, change)
     clearTimeout(timer)
-    timer = setTimeout(() => { net.send({ t: 'settings', ...want(), ...held }); held = {} }, 300)
+    timer = setTimeout(() => { getNet().send({ t: 'settings', ...want(), ...held }); held = {} }, 300)
   }
-  const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => send({ mode }) })
-  const maps = picker($('roommaps'), MAPS, want().map, saveMap, 'map', { reload: false, onPick: map => send({ map }) })
+  const pick = change => {
+    if (!getNet().started) send(change)
+    else { draft = { ...want(), ...change }; draw() }
+  }
+  const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => pick({ mode }) })
+  const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', { reload: false, onPick: map => pick({ map }) })
   const note = $('setupnote')
   const btn = $('enter')
   btn.addEventListener('click', onEnter)
+  const label = x => `${MAPS[resolveMap(x.map)].label} · ${MODES[x.mode]?.label ?? ''}`
+  $('switchnow').addEventListener('click', () => {
+    const to = draft ?? getNet().pending
+    if (to) getNet().send({ t: 'settings', ...to, now: true })
+    draft = null
+    draw()
+  })
+  $('nextround').addEventListener('click', () => {
+    if (draft) getNet().send({ t: 'settings', ...draft })
+    draft = null
+    draw()
+  })
+  $('endround').addEventListener('click', () => getNet().send({ t: 'end' }))
 
   const draw = () => {
+    const net = getNet()
     const host = net.isHost
+    if (!host) draft = null
+    document.body.classList.toggle('host', host)
     const w = want()
     modes.light(w.mode)
     maps.light(resolveMap(w.map))
     for (const b of [...modes.buttons, ...maps.buttons]) b.disabled = !host
     const hostName = net.nameOf(net.host)
-    note.textContent = net.pending
-      ? `${MAPS[resolveMap(net.pending.map)].label} · ${MODES[net.pending.mode]?.label ?? ''} from the next round.`
-      : host ? '' : `${hostName} is the host and sets the game and map.`
+    const over = !!net.round?.over
+    // SWITCH NOW takes the draft, or the pending change if there is no draft.
+    const target = draft ?? net.pending
+    $('switchnow').disabled = !target || same(target, current()) || over
+    $('nextround').disabled = !draft || same(draft, net.pending ?? current())
+    $('endround').disabled = !net.started || over
+    note.textContent = draft && !same(draft, current())
+      ? `${label(draft)}: switch now, or at the end of this round.`
+      : net.pending ? `${label(net.pending)} from the next round.`
+        : host ? '' : `${hostName} is the host and sets the game and map.`
     btn.querySelector('.pre').textContent = net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
     btn.disabled = !net.started && !host
     $('foothint').textContent = net.started
@@ -289,7 +361,32 @@ export function wireRoom(net, onEnter) {
       : host ? 'Set the game and map, add AI pilots if you want company, then START.'
         : `Waiting for ${hostName} to start. You pick your loadout when it does.`
   }
-  for (const t of ['roster', 'settings', 'round']) net.on(t, draw)
-  draw()
-  return draw
+  const attach = net => { for (const t of ['roster', 'settings', 'round']) net.on(t, draw); draft = null; draw() }
+  attach(getNet())
+  return { draw, attach }
+}
+
+/**
+ * The in-game menu's own buttons. `onSwitch(code)` and `onCreate()` are
+ * main.js's (a room switch in place); a failure comes back as a message for
+ * under the buttons.
+ */
+export function wireInGame({ onResume, onSwitch, onCreate }) {
+  const err = $('igerr')
+  const code = $('igcode')
+  const go = async fn => {
+    err.textContent = ''
+    try { await fn() } catch (why) { err.textContent = String(why) }
+  }
+  $('resume').addEventListener('click', onResume)
+  const join = () => {
+    const c = code.value.trim()
+    if (!/^[A-Za-z0-9]{3,12}$/.test(c)) { err.textContent = 'a room code is 3–12 letters or digits'; return }
+    go(() => onSwitch(c.toUpperCase()))
+  }
+  $('igjoin').addEventListener('click', join)
+  code.addEventListener('keydown', e => { if (e.key === 'Enter') join() })
+  $('ignew').addEventListener('click', () => go(onCreate))
+  $('igleave').addEventListener('click', leaveRoom)
+  return { clear: () => { err.textContent = ''; code.value = '' } }
 }

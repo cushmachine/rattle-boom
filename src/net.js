@@ -10,7 +10,7 @@ const NAME_KEY = 'rattleboom.name'
 // before a deploy reads the room's map by the old table and builds another
 // arena in the same room, so the server (which imports this) turns away any
 // other number. Bump it whenever a room would build differently.
-export const PROTOCOL = 5 // 4: `in`, bodies only once in. 5: host-owned settings, start
+export const PROTOCOL = 6 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, settings `now`
 
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {
@@ -57,7 +57,7 @@ export class Net {
     this.started = false // the host has pressed START (server, `start`)
     this.pending = null  // { map, mode } the host has set for the next round
     this.teams = null // [CYAN, AMBER] kills, in team mode
-    this.limit = 25
+    this.skew = 0        // the room's clock minus ours, ms (rounds end on ITS clock)
     this.cap = 8
     this.handlers = new Map()
     this.open = false
@@ -96,6 +96,7 @@ export class Net {
         if (msg.t === 'welcome') {
           clearTimeout(fail)
           Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, cap: msg.cap })
+          this._clock(msg)
           this._arena(msg)
           this.open = true
           resolve(msg)
@@ -109,6 +110,8 @@ export class Net {
         if (msg.t === 'round') {
           this.round = msg.round
           if (msg.started) this.started = true
+          if ('pending' in msg) this.pending = msg.pending
+          this._clock(msg)
         }
         // A settings change, or a round that brings the host's pending one:
         // the arena itself. Match compares the seed to what it built.
@@ -121,10 +124,26 @@ export class Net {
   /** The room's arena and setup, from a welcome, a settings or a round. */
   _arena(m) {
     Object.assign(this, {
-      seed: m.seed >>> 0, map: m.map, mode: m.mode ?? 'dm', limit: m.limit,
+      seed: m.seed >>> 0, map: m.map, mode: m.mode ?? 'dm',
       started: !!m.started, pending: m.pending ?? null, host: m.host, roster: m.roster,
       teams: m.teams ?? null,
     })
+  }
+
+  _clock(m) { if (m.now) this.skew = m.now - Date.now() }
+
+  /** Seconds left in the running round, or null (setup, intermission). */
+  get timeLeft() {
+    const r = this.round
+    if (!this.started || !r || r.over || !r.ends) return null
+    return Math.max(0, (r.ends - (Date.now() + this.skew)) / 1e3)
+  }
+
+  /** Leave this room: no more messages to anyone, and a clean close. */
+  close() {
+    this.handlers.clear()
+    this.open = false
+    try { this.ws?.close(1000, 'switching room') } catch {}
   }
 
   on(type, fn) {

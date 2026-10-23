@@ -6,9 +6,11 @@ import { weaponByName, WEAPON_NAMES } from './combat.js'
 import { sfx } from './audio.js'
 import { inviteLink } from './net.js'
 import { CYAN, AMBER } from './world.js'
+import { MAPS, resolveMap } from './maps.js'
 
-// A match in a room: a deathmatch, everybody for themselves and first to the
-// kill limit, or a team game, two sides and first SIDE to the team limit.
+// A match in a room: a deathmatch, everybody for themselves, or a team game,
+// two sides. Rounds are timed (server/worker.js ROUND_SECONDS): at the end the
+// most kills win, and a level top is a draw.
 //
 // This file is the only place that knows the game is networked. It turns
 // messages into bodies, shots and damage, and turns the local game's events
@@ -114,12 +116,11 @@ export class Match {
     this.built = world.seed >>> 0
     net.on('close', () => this._banner('DISCONNECTED — reload to rejoin', 1e9))
 
-    addEventListener('keydown', e => {
-      if (e.code === 'Tab') { e.preventDefault(); this.ui.board.classList.add('on') }
-    })
-    addEventListener('keyup', e => {
-      if (e.code === 'Tab' && !net.round?.over) this.ui.board.classList.remove('on')
-    })
+    // Named, so dispose() can take them off again when you switch rooms.
+    this._tabDown = e => { if (e.code === 'Tab') { e.preventDefault(); this.ui.board.classList.add('on') } }
+    this._tabUp = e => { if (e.code === 'Tab' && !net.round?.over) this.ui.board.classList.remove('on') }
+    addEventListener('keydown', this._tabDown)
+    addEventListener('keyup', this._tabUp)
 
     this._sync()
     if (net.round?.over) this._round({ round: net.round })
@@ -421,19 +422,66 @@ export class Match {
     }
   }
 
+  /**
+   * Leave the room (main.js switchRoom): every body we drew or ran goes, our
+   * hooks come off Combat and the window, and the room's DOM is cleared. The
+   * Net is closed by the caller, which also drops every handler on it.
+   */
+  dispose() {
+    for (const id of [...this.avatars.keys(), ...this.bots.keys()]) this._drop(id)
+    this.combat.bodies.length = 0
+    for (const k of ['onFire', 'onBodyHit', 'onBodyImpact', 'onDown']) this.combat[k] = null
+    removeEventListener('keydown', this._tabDown)
+    removeEventListener('keyup', this._tabUp)
+    this.ui.board.classList.remove('on')
+    this.ui.board.innerHTML = ''
+    this.ui.banner.classList.remove('on')
+    this.ui.feed.innerHTML = ''
+    this.ui.status.textContent = ''
+  }
+
+  /**
+   * The end of a round, as YOUR result: VICTORY, DEFEAT or DRAW, with who won
+   * and the score under it, and why it ended if the host ended it. Everybody
+   * in the room gets their own, lobby or not.
+   */
+  _result(r) {
+    const net = this.net
+    let head, sub, team = null
+    if (r.team != null || (r.draw && this.teamMode)) {
+      const [c, a] = net.teams ?? [0, 0]
+      const score = `${TEAMS[0].name} ${c} – ${a} ${TEAMS[1].name}`
+      const mine = net.teamOf(net.you)
+      head = r.draw ? 'DRAW' : r.team === mine ? 'VICTORY' : 'DEFEAT'
+      sub = r.draw ? score : `${TEAMS[r.team].name} WINS ${Math.max(c, a)} – ${Math.min(c, a)}`
+      team = r.draw ? null : r.team
+    } else {
+      const k = id => net.scores[id]?.k ?? 0
+      const top = Math.max(0, ...net.roster.map(x => k(x.id)))
+      head = r.draw ? 'DRAW' : r.winner === net.you ? 'VICTORY' : 'DEFEAT'
+      sub = r.draw ? (top ? `level at ${top} kills` : 'nobody scored')
+        : r.winner === net.you ? `${k(net.you)} kills, the most in the room`
+          : `${net.nameOf(r.winner)} wins with ${k(r.winner)} · you ${k(net.you)}`
+    }
+    const why = r.reason === 'host' ? ' · the host ended the round'
+      : r.reason === 'switch' && r.next ? ` · next: ${MAPS[resolveMap(r.next.map)].label} ${MODES[r.next.mode]?.label ?? ''}` : ''
+    return { head, sub: sub + why, team }
+  }
+
   _round(m) {
     // A round that brings the host's pending change brings the arena with it,
     // and its roster: rebuilt and re-sided before anybody respawns into it.
     if (m.seed != null) { this._arenaCheck(); this._sync() }
     const r = m.round
     if (r.over) {
-      const side = TEAMS[r.team]
-      const who = side ? `${side.name} WINS`
-        : r.winner === this.net.you ? 'YOU WIN' : `${this.net.nameOf(r.winner)} WINS`
-      this._banner(`${who} — next round in a moment`, 8, side ? r.team : null)
+      // VICTORY in your side's colour (amber in a deathmatch), DEFEAT in the
+      // damage red, DRAW plain: the word is the result, the colour agrees.
+      const { head, sub, team } = this._result(r)
+      this._banner(head, 8, head === 'VICTORY' ? team : null, sub, head.toLowerCase())
       this.ui.board.classList.add('on')
     } else {
-      this._banner(`ROUND ${r.n} — FIRST TO ${this.net.limit}`, 3)
+      const left = this.net.timeLeft
+      this._banner(`ROUND ${r.n}`, 3, null, left != null ? `${clock(left)} on the clock · most kills wins` : '')
       this.ui.board.classList.remove('on')
       this.ui.respawn()
       for (const b of this.bots.values()) b.spawn()
@@ -478,8 +526,10 @@ export class Match {
   // -------------------------------------------------------------------- UI
 
   /** `team` colours it: the winning side's, on a team round's end. */
-  _banner(text, secs, team = null) {
+  _banner(text, secs, team = null, sub = '', kind = '') {
     this.ui.banner.textContent = text
+    for (const k of ['victory', 'defeat', 'draw']) this.ui.banner.classList.toggle(k, k === kind)
+    if (sub) this.ui.banner.append(Object.assign(document.createElement('small'), { textContent: sub }))
     this.ui.banner.classList.toggle('t0', team === 0)
     this.ui.banner.classList.toggle('t1', team === 1)
     this.ui.banner.classList.add('on')
@@ -526,7 +576,7 @@ export class Match {
       body = `<table>${head}${rows.map(row).join('')}</table>`
     }
     this.ui.board.innerHTML =
-      `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}first to ${net.limit}</span></h3>` +
+      `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}round ${net.round?.n ?? 1}${net.round?.over ? ' · final' : ''}</span></h3>` +
       body + '<p>hold TAB for this</p>'
   }
 
@@ -547,6 +597,12 @@ export class Match {
     l.querySelector('.botn').textContent = this.botCount
     this.ui.status.textContent = `ROOM ${net.code} · ${mode} · ${bodies}/${net.cap}`
   }
+}
+
+/** 4:07 */
+export const clock = secs => {
+  const t = Math.ceil(secs)
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])

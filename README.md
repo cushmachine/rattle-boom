@@ -13,7 +13,8 @@ every decision here:
 What exists now: the movement, a rigged character, two weapons (a projectile AR
 and a hitscan sniper), ten drones that drift and shoot back, regenerating
 health, fully procedural spatial audio, and **online deathmatch**: rooms of up
-to eight, humans and AI pilots, first to 25. The gates are still scenery.
+to eight, humans and AI pilots, in five-minute rounds. The gates are still
+scenery.
 
 ## Run it
 
@@ -149,7 +150,7 @@ the rock table rather than the seed.
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
 | `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
 | `T` | tuning panel — frees the cursor so you can reach it |
-| `ESC` | back to the room screen — a room carries on without you (`?solo` pauses) |
+| `ESC` | the in-game menu — RESUME, the room, the host's map and round controls, switch room; the room carries on without you (`?solo` pauses) |
 
 ## The start screen
 
@@ -177,9 +178,26 @@ then the room.
 camera circles your body on its rock and anything in the room moves, but
 Combat is not given a player, so nothing aims at you or hits you; your body
 is not sent until you go in, so nobody can see or shoot it. Going in is a
-spawn like any other: a fresh rock and the class you picked. ESC brings the
-room screen back, and a room cannot pause for one person, so it says so in
-red over BACK TO THE FIGHT and your body stays where it was.
+spawn like any other: a fresh rock and the class you picked.
+
+**ESC in the game** is the in-game menu (2026-10-23), not the setup screen.
+A room cannot pause for one person, so **RESUME** leads, beside a quiet
+LIVE · the room keeps playing tag with the round's time left. Under it, two
+panels. *This room*: the code and COPY INVITE, the pilots, AI pilots for the
+host. *Changing it*: the game and map — the host picks, then **SWITCH NOW**
+(the round ends on its score, a four-second intermission, and the next round
+is the new arena, everyone respawned into it with the class they had) or
+**NEXT ROUND** (it waits for the clock); **END ROUND** ends the round now on
+the same arena. Guests see the game and map read-only, with any change the
+host has queued. Then **JOIN** with a code or **CREATE NEW ROOM**: either
+takes you straight into that room, in place — the new room is joined first
+(a bad code leaves you where you are, with the reason), then the old socket
+closes cleanly, its bodies and bots go (`Match.dispose`), the arena is
+rebuilt from the new room's seed and the old one freed. You arrive as a
+newcomer: its setup, or ENTER THE FIGHT and the loadout if it is playing.
+**LEAVE ROOM** goes back to the landing. The room's own rows are the same
+elements on both screens; they move between the setup panel and the in-game
+menu (`layoutRoom` in `lobby.js`).
 
 **The old solo range** is still there, off the menu: `?solo` puts its game
 and map rows and PLAY SOLO back on the landing. It is the drone range as it
@@ -314,7 +332,7 @@ slot and leaves no side a pilot short until going in sends `in`. Every
 body's class is on the roster and on the TAB board; bots get theirs from a
 coin flip when they are added.
 
-**The host runs the room** (protocol 5). The game and the map are the host's:
+**The host runs the room** (protocol 5, and 6 for the clock). The game and the map are the host's:
 the first hello proposes them (a `?map=` / `?mode=` link, or the creator's
 last pick), and after that only the host's `settings` message changes them —
 anybody else's is dropped. Before the host's `start` a change applies at
@@ -324,16 +342,35 @@ empty the room for a moment, and an empty room forgets its bots and its
 host). Nothing scores before `start`, so bots can fight in the backdrop
 without it counting. After `start` a change is held as `pending`, shown in
 the room screen as "CORNER · TEAM from the next round", and arrives with the
-next round's `round` message: everyone rebuilds, then respawns into it. The
+next round's `round` message: everyone rebuilds, then respawns into it.
+SWITCH NOW is the same `settings` with `now`: the room ends the round there
+and then and the short intermission brings it; END ROUND is `end`. Both are
+the host's only, and at most one per two seconds. The
 host is the oldest human in the room, so when the host leaves the next
 oldest gets the controls, pending change and all; when the room empties it
 goes back to setup.
 
+**Timed rounds** (2026-10-23, Charles: "5 min matches with win/loss/tie will
+be better than 25 kill limit"). There is no kill limit. A round runs five
+minutes from START or from the last intermission, on the room's clock
+(`ROUND_SECONDS` in `server/worker.js`; `--var ROUND_SECONDS:8` under
+`wrangler dev`). The end time goes out with the welcome and every round, the
+client corrects for its own clock off the room's `now`, and the HUD shows
+the time left top middle — bigger, amber and ticking in the last 30 s. At
+time the most kills win: a side's total in Team, a player's in Deathmatch;
+level at the top (or nobody scoring) is a DRAW. Everyone gets their own
+banner — VICTORY in their colour, DEFEAT in red, DRAW plain — with who won
+and the score, the final board, eight seconds, and the next round. The
+room's one alarm does three jobs and its state says which: retirement when
+nobody is there, the end of an intermission when the round is over, and
+the round's clock when it is running; the end time is stored with the
+round, so the clock survives the room hibernating.
+
 **Two modes**, the host's pick in the room (or seeded by `?mode=dm`,
 `?mode=team`). A later joiner gets the room's whatever their own link says.
 
-- **Deathmatch**: everybody for themselves, first to 25, eight seconds on the
-  scoreboard, go again, as it always was.
+- **Deathmatch**: everybody for themselves; the most kills when the clock
+  runs out wins.
 - **Team**: two sides named after the gates, CYAN and AMBER. Each body is
   dealt a side when it arrives: a human joins the side with fewer humans and
   keeps it for as long as it stays, and bots join the smaller side and are
@@ -343,9 +380,7 @@ goes back to setup.
   the room pays no kill for a teammate's death even if a client claims one.
   Each side **spawns near its own gate**: on the stars nearest it, of the ones
   nearer it than the other gate (in Corner, the ones down its own arm). The
-  score is the side's total, first side to 25 (`TEAM_LIMIT` in
-  `server/worker.js`; `--var TEAM_LIMIT:5` shortens it under `wrangler dev`,
-  and `KILL_LIMIT` a deathmatch's),
+  score is the side's total, the bigger one when the clock runs out wins,
   shown in the HUD's score line, on the TAB board in two blocks with the totals
   big, and in the round-over banner in the winner's colour. Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and

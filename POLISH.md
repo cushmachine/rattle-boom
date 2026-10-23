@@ -300,6 +300,14 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **ESC mid-game was the setup screen with a red warning** (2026-10-23,
+  Charles: "This feels hacky, how do you switch rooms … or maps anyway"). ESC
+  in a room you have been in is now its own menu: RESUME first, a LIVE tag
+  with the time left, the room on the left, changing it on the right (host:
+  SWITCH NOW / NEXT ROUND / END ROUND; anyone: JOIN a code or CREATE NEW ROOM,
+  in place, no reload; LEAVE ROOM). Switching maps used to mean waiting for 25
+  kills, which nobody reached. Rounds are five minutes now, VICTORY / DEFEAT /
+  DRAW at the end.
 - **Zoomed, your own tracers were invisible** (2026-10-23, after the tip glow
   went). A zoomed round leaves the eye straight down the view: trail end-on,
   slug under a pixel. Now drawn from a point low and right of the lens

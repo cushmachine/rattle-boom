@@ -31,6 +31,13 @@
 // in place (main.js setArena). Once started it waits for the next round and
 // arrives on the `round` message, so nobody's arena changes under a fight.
 // Until `start`, nothing scores: bots may already be fighting in the backdrop.
+// Once started, the host can also cut a round short: `end` (END ROUND, same
+// arena) or `settings` with `now` (SWITCH NOW: end it, and the next round is
+// the new arena). Either way it is the normal result and a short intermission.
+//
+// The alarm has three jobs and the room's state says which: nobody here, it
+// is the retirement the last departure set; a round over, it ends the
+// intermission; a round running, it is that round's clock running out.
 //
 // Two modes: 'dm', everybody for themselves, and 'team', two sides named after
 // the gates (0 CYAN, 1 AMBER). In team mode this object deals the sides: a human joins
@@ -41,13 +48,16 @@ import { DurableObject } from 'cloudflare:workers'
 import { PROTOCOL } from '../src/net.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
-const KILL_LIMIT = 25    // first to this wins the round
-// The same for a side's total. Was 50 (a 4v4 round as long as a deathmatch to
-// 25); Charles 2026-10-23: games to 25, teams too.
-// A dial: `--var TEAM_LIMIT:5` (wrangler dev) shortens it to test the banner.
-const TEAM_LIMIT = 25
-const INTERMISSION = 8e3 // ms on the scoreboard before the next round
+// Rounds are timed (2026-10-23, Charles: "5 min matches with win/loss/tie will
+// be better than 25 kill limit"). There is no kill limit any more: the round
+// runs ROUND_SECONDS from START or from the last intermission, and then the
+// most kills win — a side's total in Team, a player's in Deathmatch — and a
+// level top is a DRAW. A dial: `--var ROUND_SECONDS:6` under wrangler dev.
+const ROUND_SECONDS = 300
+const INTERMISSION = 8e3      // ms on the scoreboard after a round that ran its clock
+const HOST_INTERMISSION = 4e3 // ...after the host ended it (END ROUND, SWITCH NOW): they asked for quick
 const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see `settings`)
+const END_GAP = 2e3      // ms between two rounds a host can end early (`end`, `settings` now)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
 // The two classes (src/combat.js CLASSES). Anything else from a client is Assault.
@@ -149,7 +159,7 @@ export class Room extends DurableObject {
         this.scores[me.id].name = me.name
         await this.ctx.storage.put('scores', this.scores)
         ws.send(JSON.stringify({
-          t: 'welcome', you: me.id, cap: CAP, scores: this.scores, round: this.round,
+          t: 'welcome', you: me.id, cap: CAP, scores: this.scores, round: this.round, now: Date.now(),
           ...this._arena(), host: this._host()?.id ?? me.id,
         }))
         this._broadcastRoster()
@@ -184,6 +194,14 @@ export class Room extends DurableObject {
           if (now - (this.lastApply ?? 0) < SETTINGS_GAP) return
           this.lastApply = now
           await this._apply(map, mode)
+        } else if (msg.now && !same && !this.round.over) {
+          // SWITCH NOW: the change is pending for exactly as long as the short
+          // intermission the end of this round starts; the alarm applies it.
+          if (!this._endGap()) return
+          this.pending = { map, mode }
+          await this.ctx.storage.put('pending', this.pending)
+          await this._endRound('switch', HOST_INTERMISSION)
+          return
         } else {
           const pending = same ? null : { map, mode }
           if (JSON.stringify(pending) === JSON.stringify(this.pending)) return
@@ -194,16 +212,24 @@ export class Room extends DurableObject {
         return
       }
 
+      case 'end': {
+        // END ROUND: the host stops this round where it stands, on this map.
+        if (this._host()?.id !== me.id || !this.started || this.round.over || !this._endGap()) return
+        await this._endRound('host', HOST_INTERMISSION)
+        return
+      }
+
       case 'start': {
         // The first round, from scratch: whatever the bots did in the backdrop
         // before this never counted (died, below) and the board starts at 0.
         if (this._host()?.id !== me.id || this.started) return
         this.started = true
-        this.round = { n: 1, over: false, winner: null }
+        this.round = this._newRound(1)
         for (const sc of Object.values(this.scores)) { sc.k = 0; sc.d = 0 }
         this.teamKills = [0, 0]
         await this.ctx.storage.put({ started: true, round: this.round, scores: this.scores, teamKills: this.teamKills })
-        this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), started: true })
+        await this.ctx.storage.setAlarm(this.round.ends)
+        this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), started: true, now: Date.now() })
         return
       }
 
@@ -266,15 +292,9 @@ export class Room extends DurableObject {
           this.scores[by].k++
           if (team && side != null) this.teamKills[side]++
         }
-        const score = !paid ? 0 : team ? this.teamKills[side] ?? 0 : this.scores[by].k
-        const over = score >= this._limit()
-        if (over) this.round = { n: this.round.n, over: true, ...(team ? { winner: null, team: side } : { winner: by }) }
-        await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
+        // No limit to reach: the clock ends the round (alarm, _endRound).
+        await this.ctx.storage.put({ scores: this.scores, teamKills: this.teamKills })
         this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
-        if (over) {
-          this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams() })
-          await this.ctx.storage.setAlarm(Date.now() + INTERMISSION)
-        }
         return
       }
 
@@ -323,11 +343,20 @@ export class Room extends DurableObject {
   }
 
   /**
-   * One alarm, two jobs. With nobody here it is the retirement the last
-   * departure set up: every key goes, so the rooms anyone ever opened do not
-   * pile up forever, and the object starts over in memory. Opening the link
-   * again after that is a fresh room with a new seed. With people here it is
-   * the end of an intermission: next round, scores to zero, same people.
+   * One alarm, three jobs, and the room's own state says which.
+   *
+   *   nobody here  — the retirement the last departure set up: every key goes,
+   *                  so the rooms anyone ever opened do not pile up forever,
+   *                  and the object starts over in memory. Opening the link
+   *                  again after that is a fresh room with a new seed.
+   *   round over   — the end of an intermission: next round, scores to zero,
+   *                  same people, and that round's clock armed.
+   *   round on     — its clock, if it has run out: the round ends on the
+   *                  score as it stands. Early (a retirement alarm in a room
+   *                  that emptied and filled again) it re-arms the clock.
+   *
+   * There is only ever one alarm, so each job sets the next one. The clock
+   * survives hibernation because it is the stored round's `ends`, not memory.
    */
   async alarm() {
     // Any socket at all counts, not just ones that have said hello: someone
@@ -337,19 +366,66 @@ export class Room extends DurableObject {
       await this._load()
       return
     }
-    // People, and no round to end: the retirement alarm of a room that
-    // emptied and filled again before it went off. Nothing to do.
-    if (!this.round.over) return
+    if (!this.started) return // a refilled room in setup: no clock yet
+    if (!this.round.over) {
+      if (!this.round.ends) return
+      if (Date.now() < this.round.ends - 50) { await this.ctx.storage.setAlarm(this.round.ends); return }
+      await this._endRound('time', INTERMISSION)
+      return
+    }
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
     this.teamKills = [0, 0]
-    this.round = { n: this.round.n + 1, over: false, winner: null }
+    this.round = this._newRound(this.round.n + 1)
     // The host's change waiting since mid-round lands now, with the new round:
     // the round message carries the arena, and every client rebuilds before
     // it respawns anybody.
     const change = this.pending
     if (change) await this._apply(change.map, change.mode)
     await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
-    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), ...(change ? this._arena() : {}) })
+    await this.ctx.storage.setAlarm(this.round.ends)
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), ...(change ? this._arena() : {}), now: Date.now() })
+  }
+
+  /** A fresh round `n`, its clock running from now. */
+  _newRound(n) {
+    const secs = Number(this.env.ROUND_SECONDS) || ROUND_SECONDS
+    return { n, over: false, winner: null, ends: Date.now() + secs * 1e3 }
+  }
+
+  /** May the host end a round early now? At most one per END_GAP. */
+  _endGap() {
+    const now = Date.now()
+    if (now - (this.lastEnd ?? 0) < END_GAP) return false
+    this.lastEnd = now
+    return true
+  }
+
+  /**
+   * End the running round on the score as it stands — the clock (`time`),
+   * END ROUND (`host`) or SWITCH NOW (`switch`, with the host's change in
+   * `pending`) — and arm the intermission. The most kills win: a side's total
+   * in Team, a player's in Deathmatch. Level at the top is a draw, and so is
+   * a round nobody scored in. `winner` is a player id, `team` a side.
+   */
+  async _endRound(reason, wait) {
+    const r = { n: this.round.n, over: true, winner: null, reason }
+    if (this.mode === 'team') {
+      const [c, a] = this.teamKills
+      if (c === a) r.draw = true
+      else r.team = c > a ? 0 : 1
+    } else {
+      const here = new Set(this._roster().map(x => x.id))
+      const rows = Object.entries(this.scores).filter(([id]) => here.has(id)).map(([id, sc]) => [id, sc.k])
+      const top = Math.max(0, ...rows.map(([, k]) => k))
+      const leaders = rows.filter(([, k]) => k === top)
+      if (top === 0 || leaders.length !== 1) r.draw = true
+      else r.winner = leaders[0][0]
+    }
+    if (reason === 'switch') r.next = this.pending
+    this.round = r
+    await this.ctx.storage.put({ round: this.round, pending: this.pending })
+    await this.ctx.storage.setAlarm(Date.now() + wait)
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), pending: this.pending, now: Date.now() })
   }
 
   // ------------------------------------------------------------------ helpers
@@ -385,14 +461,10 @@ export class Room extends DurableObject {
     if (changed) await this.ctx.storage.put({ bots: this.bots, scores: this.scores })
   }
 
-  _limit() {
-    return this.mode === 'team' ? Number(this.env.TEAM_LIMIT) || TEAM_LIMIT : Number(this.env.KILL_LIMIT) || KILL_LIMIT
-  }
-
   /** Everything a client builds its arena and its lobby from. */
   _arena() {
     return {
-      map: this.map, mode: this.mode, seed: this.seed, limit: this._limit(),
+      map: this.map, mode: this.mode, seed: this.seed,
       started: this.started, pending: this.pending,
       host: this._host()?.id ?? null, roster: this._roster(), ...this._teams(),
     }
