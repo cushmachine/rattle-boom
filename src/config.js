@@ -131,13 +131,21 @@ export const CFG = {
   // --- world ---
   starCount: 26,
   fieldRadius: 95,
-  roomHalf: 132,          // the Battle Room is a cube; this is half its side
+  roomHalf: 132,          // m, half the side of a cube room
   rockMin: 5,             // m, smallest rock radius
   rockMax: 18,            // m, largest
   rockGap: 11,            // m of clear space kept between two rocks
   rockShape: 'rock',      // 'rock' (clipped stone) or 'cube' (axis-aligned stars)
-  // (These four and the drone spawn shell are overwritten by the map in play:
-  // src/maps.js. The values here are CLASSIC's.)
+  // Big stars (Big Star): one of radius bigCentre at the origin, between the
+  // gates, then bigCountMin..Max more of bigMin..bigMax. 0 is none.
+  bigCentre: 0,
+  bigMin: 0,
+  bigMax: 0,
+  bigCountMin: 0,
+  bigCountMax: 0,
+  // (Every map in src/maps.js overwrites these and the drone spawn shell, and a
+  // key a map leaves out keeps the value here, which for the newer keys means
+  // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
 
   // --- your health ---
   // Normal regenerating health, reversed onto this 2026-09-28 (BACKLOG.md):

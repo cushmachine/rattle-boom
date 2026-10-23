@@ -28,6 +28,7 @@ export class World {
 
     this.stars = []        // the floating rocks — what you can spawn on
     this.surfaces = []     // everything the body and the camera collide with
+    this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
     this._environment()
     this._room()
@@ -220,7 +221,16 @@ export class World {
     }
 
     this._neon(H)
-    this._gates(H)
+    // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
+    // not a cube can put them anywhere, and teams (spawns near your own gate,
+    // via starsNear) read them from here rather than from the room's shape.
+    this.gates = [-1, 1].map(face => ({
+      pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
+      normal: new THREE.Vector3(0, 0, -face), // into the room
+      color: face < 0 ? CYAN : AMBER,
+      w: 58, h: 36,
+    }))
+    this._gates(this.gates)
   }
 
   /** Light strips down all twelve edges of the cube. Pure glow, unlit. */
@@ -248,12 +258,12 @@ export class World {
    * because "the enemy's gate is down" is the one orientation cue the book
    * actually gives you, and two unmistakable poles beat a compass.
    */
-  _gates(H) {
-    const W = 58, T = 36
-    for (const [face, color] of [[-1, CYAN], [1, AMBER]]) {
+  _gates(gates) {
+    const Z = new THREE.Vector3(0, 0, 1)
+    for (const { pos, normal, color, w: W, h: T } of gates) {
       const g = new THREE.Group()
-      g.position.set(0, 0, face * (H - 0.8))
-      g.rotation.y = face < 0 ? 0 : Math.PI
+      g.position.copy(pos)
+      g.quaternion.setFromUnitVectors(Z, normal)
 
       g.add(new THREE.Mesh(
         new THREE.PlaneGeometry(W, T),
@@ -308,7 +318,6 @@ export class World {
     })
 
     const placed = []
-    let guard = 0
 
     // Cubes or rocks, by map (src/maps.js). For a cube `r` is its HALF-SIDE,
     // and two cubes are kept apart by an exact box test rather than their
@@ -320,12 +329,7 @@ export class World {
         Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
       : p.distanceTo(o.p) < r + o.r + CFG.rockGap
 
-    while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
-      const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
-      const p = randomInBall(CFG.fieldRadius, rng)
-
-      // Leave a real gap between stars — the gaps are the game.
-      if (placed.some(o => overlaps(p, r, o))) continue
+    const place = (p, r) => {
       placed.push({ p, r })
 
       const tint = TINTS[(rng() * TINTS.length) | 0]
@@ -347,6 +351,33 @@ export class World {
       this.scene.add(mesh)
       this.stars.push(mesh)
       this.surfaces.push(mesh)
+    }
+
+    // Big Star (2026-10-23): one big rock dead centre, on the line between the
+    // gates, and a few more big ones round it. Placed first, from the same
+    // build stream, so the field below packs round them and a (map, seed) pair
+    // still names one arena.
+    if (CFG.bigCentre > 0) {
+      place(new THREE.Vector3(), CFG.bigCentre)
+      const n = CFG.bigCountMin + Math.floor(rng() * (CFG.bigCountMax - CFG.bigCountMin + 1))
+      for (let made = 0, tries = 0; made < n && tries < n * 60; tries++) {
+        const r = CFG.bigMin + rng() * (CFG.bigMax - CFG.bigMin)
+        const p = randomInBall(CFG.fieldRadius - r, rng)
+        if (placed.some(o => overlaps(p, r, o))) continue
+        place(p, r)
+        made++
+      }
+    }
+
+    let field = 0, guard = 0
+    while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
+      const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
+      const p = randomInBall(CFG.fieldRadius, rng)
+
+      // Leave a real gap between stars — the gaps are the game.
+      if (placed.some(o => overlaps(p, r, o))) continue
+      place(p, r)
+      field++
     }
   }
 
@@ -417,6 +448,18 @@ export class World {
       pos: h.point.clone().addScaledVector(h.normal, CFG.playerRadius),
       normal: h.normal,
     }
+  }
+
+  /**
+   * The k stars whose centres are nearest `point`, nearest first. Team spawns
+   * narrow the spawn pick to the stars round their own gate with this.
+   */
+  starsNear(point, k = 1) {
+    return this.stars
+      .map(s => [s.position.distanceToSquared(point), s])
+      .sort((a, b) => a[0] - b[0])
+      .slice(0, k)
+      .map(e => e[1])
   }
 
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
