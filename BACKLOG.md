@@ -62,7 +62,14 @@ orientation feel good** — nothing else is worth building until that's answered
   and the banner needs someone to reach 25 kills, which nobody does against the
   current bots. An on-screen score and a clock would make both visible.
 
-- **Classes: Assault and Marksman.** Pinned 2026-10-08. Instead of every
+- ~~**Classes: Assault and Marksman.**~~ Done 2026-10-23. Assault carries
+  the AR, Marksman the sniper, both the pistol on 2 (34 a drone, 25 a player,
+  4.5/s, locks in 8). Picked on the start screen and in a room's lobby,
+  carried in `hello` and on the roster, applied at your next spawn in a room;
+  bots flip a coin for theirs and a Marksman bot draws the pistol inside 30 m.
+  The HUD weapon caption became a two-slot strip with the held gun lit, and
+  snapshots now send `w` as an index into `WEAPON_NAMES`. See "Shooting and
+  being shot" in README.md. Original note, pinned 2026-10-08: Instead of every
   player carrying two powerful mains (AR and sniper), pick a class: Assault
   carries the AR, Marksman the sniper, and both get a pistol as a backup.
   Touches: `makeWeapons()` in combat.js (one main plus the pistol), a class pick

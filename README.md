@@ -96,8 +96,8 @@ the rock table rather than the seed.
 | `SHIFT` | run — `runSpeed` times the crawl, legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |
-| `RMB` | hold to zoom: first person, 3.5x on the AR, 8x on the sniper |
-| `1` / `2` / wheel | AR / sniper |
+| `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol |
+| `1` / `2` / wheel | your main / the pistol (the class picker on the start screen decides the main) |
 | `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
@@ -122,20 +122,41 @@ the HUD still gives the jump's range and flight time.
   crosshair, nearly always on the lip of your own rock. Firing does nothing useful.
 
 Hold `RMB` to zoom: the camera eases into your head and the lens narrows to the
-gun's magnification (`adsZoomAR`, `adsZoomSniper`), your body fades out, and the
+gun's magnification (`adsZoomAR`, `adsZoomSniper`, `adsZoomPistol`), your body fades out, and the
 mouse slows by the same factor so the crosshair moves the same distance across
 the screen. No scope overlay and no viewmodel — the crosshair is the sight.
 
 ## Shooting and being shot
 
-Two guns, and they differ in kind (see the weapons block in `config.js`):
+**Classes** (2026-10-23). You pick one on the start screen, and you carry its
+main on `1` and a pistol on `2`. Nobody carries both mains.
 
-- **AR** — a round that flies at 375 m/s, 10 a second. 4 rounds kill a drone,
-  15 kill a player. Past about 75 m you lead a crossing target.
+- **Assault** — the AR and the pistol.
+- **Marksman** — the sniper and the pistol.
+
+Solo, a pick swaps your guns at once. In a room it goes on the roster and
+lands at your next spawn, so opening the menu mid-fight cannot change what is
+in your hands. `?class=marksman` picks from the URL; the last pick is
+remembered (`rattleboom.class`).
+
+The three guns differ in kind (see the weapons block in `config.js`):
+
+- **AR** — a round that flies at 490 m/s, 10 a second. 4 rounds kill a drone,
+  5 kill a player. Past about 75 m you lead a crossing target.
 - **Sniper** — hitscan, one round every 0.85 s. One drone, or 60 of a
   player's 100.
+- **Pistol** — the AR's round on the AR's path, 4.5 a second and heavier per
+  shot: 3 rounds a drone, 4 a player (2 to the head). It locks after 8 rounds
+  held and is out for just under a second. Small and slab-sided in the hand,
+  with a little smart-link scope on top.
 
-Both overheat. Nothing cools while the trigger is live; let go for a third of a
+**What you are holding** is the strip above the heat bar, bottom left: both
+slots, always, `1` and `2` with the gun's name. The held one is a lit amber
+block, bigger and wider than the dim one beside it, so the answer is a shape
+you catch in peripheral vision rather than a word you read. It flashes white
+on the swap, and goes red and blinks with the heat bar when that gun locks.
+
+All three overheat. Nothing cools while the trigger is live; let go for a third of a
 second and it vents, and a locked-out gun vents faster. The AR locks after 22
 rounds held and is out for about a second. Heat is per gun, so swapping is the
 other way out.
@@ -199,7 +220,8 @@ who opens it is in the same arena — the room's seed builds the rocks. Up to
 eight bodies, humans and AI pilots together; the room's host (whoever has been
 there longest) adds bots with the **AI pilots − / +** control, and a human
 arriving at a full room bumps a bot. Deathmatch, first to 25, eight seconds on
-the scoreboard, go again.
+the scoreboard, go again. Every body's class is on the roster and on the TAB
+board; bots get theirs from a coin flip when they are added.
 
 **Who decides what.** `server/worker.js` is one Durable Object per room and it
 is a relay with a scoreboard, nothing more — no physics runs on it. Each client
@@ -215,9 +237,16 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 
 **Bots** are ordinary `Player`s driven by a fake `Input` (`src/bots.js`): the
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
-anything you cannot. They react late, aim with a wobble, fire in bursts, swap
-to the sniper past 95 m, lead AR rounds, relocate every few seconds, and run
-when they are losing.
+anything you cannot. They carry their class's two guns and no other: an
+Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
+inside it, and either swaps when the gun in its hands locks. They react late,
+aim with a wobble, fire in bursts, lead AR and pistol rounds, relocate every
+few seconds, and run when they are losing.
+
+A snapshot's weapon `w` is an index into `WEAPON_NAMES` (`AR`, `SNIPER`,
+`PISTOL`, in `combat.js`), not into anybody's own pair: slot 1 is the AR for
+one player and the sniper for the next. `tools/check-classes.mjs` checks the
+class half of the protocol against a running `npm run dev`.
 
 **Remote bodies** (`src/avatar.js`) are Players too, minus the physics: drawn
 110 ms behind the newest snapshot, blended between the two either side, and

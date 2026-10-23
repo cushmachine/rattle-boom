@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 /**
- * The two guns, built from primitives. No assets, same as the sound.
+ * The three guns, built from primitives. No assets, same as the sound.
  *
  * Both share one frame, because model.js parents the whole thing onto a hand
  * bone and points -Z down the fingers: the GRIP is at the origin, the barrel
@@ -11,14 +11,16 @@ import * as THREE from 'three'
  * They are meant to differ at a glance from behind and at 40 m, which is where
  * you actually see them: the sniper is LONG — a metre and a half, most of it
  * barrel, with a scope you can see over the character's shoulder — and the AR
- * is a short fat box with a handle on top. Silhouette first, detail second.
+ * is a short fat box with a handle on top. The pistol (2026-10-23) is a slab
+ * a third of a metre long, so held up next to either it reads as SMALL before
+ * it reads as anything else. Silhouette first, detail second.
  *
  * Materials are made per call, never shared across guns or with the world.
  * main.js fades every material under the player's mesh when the boom closes in,
  * and a material shared with anything outside it would fade that too.
  */
 export function buildGun(kind) {
-  return kind === 'SNIPER' ? sniper() : rifle()
+  return kind === 'SNIPER' ? sniper() : kind === 'PISTOL' ? pistol() : rifle()
 }
 
 const CYAN = 0xa8f6ff
@@ -182,5 +184,47 @@ function rifle() {
   tube(g, M.black, 0.017, 0.017, -0.47, -0.53, BORE, 8)
 
   const tip = muzzleTip(g, -0.54, BORE)
+  return { root: g, tip }
+}
+
+/**
+ * M6D-ish. A deep slab of a slide over a lighter frame, a raked grip, a stub of
+ * barrel, and the little smart-link scope on top that makes a Halo magnum a
+ * magnum and not a generic pistol. Cyan strips down both flanks of the slide,
+ * the same accent as the AR's counter and the sniper's forend. 0.31 m.
+ */
+function pistol() {
+  const g = new THREE.Group()
+  g.name = 'pistol'
+  const M = palette()
+  const BORE = 0.075
+
+  // Slide: a side profile, square at the back, chamfered down at the nose.
+  profile(g, M.metal, [
+    [0.075, 0.108], [0.075, 0.045], [-0.205, 0.045], [-0.205, 0.088], [-0.185, 0.108],
+  ], 0.044)
+  // Serrations at the back of the slide, where a thumb racks it.
+  for (const z of [0.035, 0.05, 0.065]) box(g, M.black, 0.046, 0.04, z - 0.004, z + 0.004, 0.08)
+  // Frame under it, lighter, with the dust cover running out under the barrel.
+  box(g, M.panel, 0.04, 0.034, -0.19, 0.06, 0.03)
+  // Grip, raked back like the rifles', and a trigger guard in front of it.
+  const grip = box(g, M.black, 0.04, 0.135, -0.025, 0.04, -0.052)
+  grip.rotation.x = -0.3
+  box(g, M.black, 0.016, 0.01, -0.085, -0.005, -0.008)
+  box(g, M.black, 0.016, 0.035, -0.092, -0.08, 0.008)
+  // Glow strips down both flanks of the slide.
+  for (const s of [-1, 1]) box(g, M.glow, 0.003, 0.009, -0.18, 0.02, 0.064, s * 0.0225)
+
+  // Barrel stub out of the nose.
+  tube(g, M.black, 0.013, 0.013, -0.2, -0.228, BORE, 10)
+
+  // Smart-link scope on a short mount; the front lens glows.
+  const SY = 0.13
+  box(g, M.metal, 0.018, 0.02, -0.09, -0.03, 0.115)
+  tube(g, M.black, 0.016, 0.016, -0.12, 0.0, SY, 10)
+  tube(g, M.metal, 0.016, 0.021, -0.12, -0.14, SY, 10)
+  tube(g, M.glow, 0.019, 0.019, -0.14, -0.143, SY, 10)
+
+  const tip = muzzleTip(g, -0.235, BORE)
   return { root: g, tip }
 }

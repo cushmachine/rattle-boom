@@ -8,7 +8,7 @@ import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
-import { wireMenu, joinFromLocation } from './lobby.js'
+import { wireMenu, joinFromLocation, wireClasses, classPref } from './lobby.js'
 import { Match } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
@@ -158,7 +158,7 @@ const thrustWrap = document.getElementById('thrustwrap')
 const thrustBar = document.getElementById('thrustbar')
 const thrustFill = document.getElementById('thrustfill')
 const weapWrap = document.getElementById('weapwrap')
-const weapName = document.getElementById('weapname')
+const weapSlots = [...document.querySelectorAll('#weapslots > span')]
 const heatBar = document.getElementById('heatbar')
 const heatFill = document.getElementById('heatfill')
 const hpBar = document.getElementById('hpbar')
@@ -212,13 +212,31 @@ combat.fx = fx
 
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player.
-combat.onRespawn = () => player.spawn(world.randomStar())
+combat.onRespawn = () => { applyClass(); player.spawn(world.randomStar()) }
 combat.onDamage = markThreat
 combat.onHit = flashHit
-// The HUD already reads the weapon every frame, so this exists only to flash the
-// readout on the swap itself: the name changing by one word in the corner is not
-// something you notice while someone is shooting at you.
-combat.onWeapon = w => { weapFlash = 0.35; player.setWeapon(w.name) }
+// The HUD lights the held slot every frame (updateVitals). This fills in the
+// two names, which only change with the class, and flashes the strip on the
+// swap itself: a highlight moving one slot over is not something you notice
+// while someone is shooting at you, a flash is.
+let weapFlash = 0 // up here, not with hitFlash: setClass below fires onWeapon at boot
+combat.onWeapon = w => {
+  weapFlash = 0.35
+  player.setWeapon(w.name)
+  combat.weapons.forEach((g, i) => { weapSlots[i].querySelector('b').textContent = g.name })
+}
+
+// Your class. Solo it is the picker's, and a pick swaps your guns on the spot.
+// In a room it is your roster entry's: a pick only tells the room, and the
+// change lands at your next spawn (applyClass, from both respawn paths), so
+// nobody can swap mains mid-fight by opening the menu.
+const myClass = () => net
+  ? classPref.resolve(net.roster.find(r => r.id === net.you)?.cls)
+  : classPref.fromLocation('class') ?? classPref.saved()
+const applyClass = () => { if (combat.cls !== myClass()) combat.setClass(myClass()) }
+combat.setClass(myClass())
+wireClasses(myClass(), c => net ? net.send({ t: 'cls', c }) : combat.setClass(c),
+  net ? 'from your next spawn' : '')
 
 buildTuner()
 buildSeedRow()
@@ -233,10 +251,10 @@ const match = net ? new Match({
     lobby: document.getElementById('lobby'),
     status: document.getElementById('roomstat'),
     onHit: killed => flashHit(killed),
-    respawn: () => { player.spawn(match.spawnStar(net.you)); combat.revive() },
+    respawn: () => { applyClass(); player.spawn(match.spawnStar(net.you)); combat.revive() },
   },
 }) : null
-if (match) combat.onRespawn = () => player.spawn(match.spawnStar(net.you))
+if (match) combat.onRespawn = () => { applyClass(); player.spawn(match.spawnStar(net.you)) }
 if (match) {
   const lobby = document.getElementById('lobby')
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
@@ -487,9 +505,10 @@ function updateReticle() {
 
 // --- right-click zoom ---------------------------------------------------------
 // Hold RMB: the camera eases into the eye and the lens narrows to the gun's
-// magnification (camera.js does the optics). Your own body fades out with it —
-// there is no viewmodel; a gun drawn into the view would have to look like a
-// real FPS gun, and a crosshair over the world is all a zoom needs.
+// own magnification, weapon.zoom (camera.js does the optics). Your own body
+// fades out with it — there is no viewmodel; a gun drawn into the view would
+// have to look like a real FPS gun, and a crosshair over the world is all a
+// zoom needs.
 let adsT = 0
 let adsMag = CFG.adsZoomAR
 const zoom = { ads: 0, mag: 1 }
@@ -497,7 +516,7 @@ function updateZoom(dt) {
   const want = input.ads && !combat.down
   const step = CFG.adsTime > 0 ? dt / CFG.adsTime : 1
   adsT = want ? Math.min(1, adsT + step) : Math.max(0, adsT - step)
-  const target = combat.weapon.name === 'SNIPER' ? CFG.adsZoomSniper : CFG.adsZoomAR
+  const target = combat.weapon.zoom
   adsMag += (target - adsMag) * (1 - Math.exp(-14 * dt))
   zoom.ads = adsT * adsT * (3 - 2 * adsT)
   zoom.mag = adsMag
@@ -509,7 +528,6 @@ function updateZoom(dt) {
 }
 
 let hitFlash = 0
-let weapFlash = 0
 let rangeClear = false
 const banner = document.getElementById('banner')
 
@@ -590,14 +608,15 @@ function updateVitals(dt) {
   }
 
   // Weapon and heat, read off combat every frame rather than pushed on a swap:
-  // one source of truth, and the heat is moving on most frames anyway.
+  // one source of truth, and the heat is moving on most frames anyway. The
+  // held slot is lit from the index HERE, so a swap shows on its own frame.
   const w = combat.weapon
-  weapName.textContent = w.name
+  for (let i = 0; i < weapSlots.length; i++) weapSlots[i].classList.toggle('held', i === combat.weaponIndex)
   heatFill.style.width = `${Math.min(1, w.heat) * 100}%`
   heatBar.classList.toggle('hot', !w.locked && w.heat > 0.6)
   heatBar.classList.toggle('locked', w.locked)
-  // Also on the wrapper: the NAME greys on a lockout, and CSS has no way to
-  // reach backwards from the bar to the caption above it.
+  // Also on the wrapper: the held SLOT goes red on a lockout, and CSS has no
+  // way to reach backwards from the bar to the strip above it.
   weapWrap.classList.toggle('locked', w.locked)
   weapFlash = Math.max(0, weapFlash - dt)
   weapWrap.classList.toggle('swap', weapFlash > 0)

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Avatar, pack } from './avatar.js'
 import { Bot } from './bots.js'
-import { weaponByName } from './combat.js'
+import { weaponByName, WEAPON_NAMES } from './combat.js'
 import { sfx } from './audio.js'
 import { inviteLink } from './net.js'
 
@@ -99,12 +99,15 @@ export class Match {
 
     if ((this.sendT -= dt) <= 0) {
       this.sendT = 1 / SEND_HZ
+      // `w` names the GUN, not the slot: slot 0 is the AR for an Assault and
+      // the sniper for a Marksman, so a slot index means a different gun on
+      // every client that does not know your class.
       const list = [pack(this.net.you, this.player, {
-        w: this.combat.weaponIndex, f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
+        w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
         h: Math.round(this.combat.hp), // so a shooter can tell its round is the lethal one
       })]
       for (const b of this.bots.values()) {
-        list.push(pack(b.id, b.player, { w: b.wi, f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0, h: Math.round(b.hp) }))
+        list.push(pack(b.id, b.player, { w: WEAPON_NAMES.indexOf(b.weapon.name), f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0, h: Math.round(b.hp) }))
       }
       this.net.send({ t: 's', b: list })
     }
@@ -158,7 +161,7 @@ export class Match {
         if (this.bots.has(r.id)) continue
         // A bot we just inherited was an avatar a moment ago.
         if (this.avatars.has(r.id)) this._drop(r.id)
-        const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id))
+        const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id), r.cls)
         bot.body = { id: r.id, player: bot.player, alive: true, vel: new THREE.Vector3() }
         bot.onFire = (w, o, d) => {
           bot.body.lastShot = performance.now()
@@ -377,7 +380,7 @@ export class Match {
     this.ui.board.innerHTML =
       `<h3>ROOM ${net.code} <span>first to ${net.limit}</span></h3>` +
       '<table><tr><th></th><th>kills</th><th>deaths</th></tr>' +
-      rows.map(r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('') +
+      rows.map(r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.cls ? ` <i class="cls">${r.cls}</i>` : ''}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('') +
       '</table><p>hold TAB for this</p>'
   }
 

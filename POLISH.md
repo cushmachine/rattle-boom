@@ -255,6 +255,22 @@ The bar: it should look and feel epic. Not "the test passes".
 29. **Headless, the real render loop stalls after about 8 frames.** Same on
    `main` before WP1, swiftshader, no page error. Measure with the stepped
    driver (`tools/step.js`), never against `BR.onFrame` timing.
+30. **The pistol is held like a rifle.** It sits in the right hand at the
+   rifle's shoulder pose, so from behind it reads as a small dark block at
+   the cheek. A one-handed or two-handed pistol pose, or just pushing
+   gunRoot forward for it, would sell it. Found 2026-10-23 with classes.
+
+31. **The pistol sounds like the AR.** It takes the AR's projectile path and
+   so the AR's sample (by design, no new bank). A playback-rate multiplier on
+   `sfx.laser`/`shotAt` for the pistol would tell them apart by ear.
+
+32. **Stale player-damage numbers in config.js.** The player-vs-player block
+   says the AR is "a 15-round kill, 1.4 s held"; at arPlayerDamage 20 it is
+   5 rounds, 0.4 s. README said 15 too (fixed there 2026-10-23).
+
+33. **The start screen overflows short windows.** At 500 px tall the title is
+   cut off; the class row added about 70 px to a column that was already
+   most of that height.
 
 ## Done
 
