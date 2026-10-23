@@ -80,11 +80,24 @@ export const DEFAULT_MAP = 'blocks'
 
 const pref = choice('rattleboom.map', MAPS, DEFAULT_MAP, { classic: 'bigstar' })
 
-/** Write a map's numbers into CFG, before the World is built. Returns its key. */
+// What CFG says for every number ANY map sets, before a map has touched it.
+// A room can change map in place now (main.js setArena), and a key only some
+// maps set (room, rockTilt, the Corner arms, the big stars) used to survive
+// into the next: CORNER then BLOCKS built the tube again for everyone already
+// in the room, and real Blocks for anybody who joined after. Each apply goes
+// back to these first. Taken at import, before any applyMap.
+const DEFAULTS = Object.fromEntries(
+  [...new Set(Object.values(MAPS).flatMap(m => Object.keys(m)))].filter(k => k !== 'label').map(k => [k, CFG[k]]))
+
+/**
+ * Write a map's numbers into CFG, before the World is built. Returns its key.
+ * Applying B after A leaves CFG exactly as applying B on a fresh boot would
+ * (tools/maps-check.mjs, pairs).
+ */
 export function applyMap(name) {
   const key = pref.resolve(name)
   const { label, ...nums } = MAPS[key]
-  Object.assign(CFG, nums)
+  Object.assign(CFG, DEFAULTS, nums)
   return key
 }
 

@@ -423,6 +423,11 @@ const BR = globalThis.BR = {
   dt: () => lastDt,
   onFrame: null, // set to fn(dt) to sample at the real frame rate
 }
+// A settings change that arrived while this file was still awaiting the room
+// and the bloom import: the room's seed has moved on from the one the world
+// above was built from. Here and not straight after `const match`, because a
+// rebuild writes BR.world and BR is only declared just above.
+match?._arenaCheck()
 
 // --- loop -------------------------------------------------------------------
 // What a downed player's body is driven by: no keys, no mouse.

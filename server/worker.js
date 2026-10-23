@@ -47,6 +47,7 @@ const KILL_LIMIT = 25    // first to this wins the round
 // A dial: `--var TEAM_LIMIT:5` (wrangler dev) shortens it to test the banner.
 const TEAM_LIMIT = 25
 const INTERMISSION = 8e3 // ms on the scoreboard before the next round
+const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see `settings`)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
 // The two classes (src/combat.js CLASSES). Anything else from a client is Assault.
@@ -172,9 +173,21 @@ export class Room extends DurableObject {
         if (this._host()?.id !== me.id) return
         const map = validMap(msg.map) ? msg.map : this.map
         const mode = MODES.includes(msg.mode) ? msg.mode : this.mode
-        if (!this.started) await this._apply(map, mode)
-        else {
-          this.pending = map === this.map && mode === this.mode ? null : { map, mode }
+        const same = map === this.map && mode === this.mode
+        if (!this.started) {
+          // A no-op re-rolls nothing. And a rebuild is everybody's whole arena,
+          // so at most one per SETTINGS_GAP: the host's client already holds a
+          // burst of clicks back to its last one (lobby.js), and anything
+          // faster than that is not a person.
+          if (same) return
+          const now = Date.now()
+          if (now - (this.lastApply ?? 0) < SETTINGS_GAP) return
+          this.lastApply = now
+          await this._apply(map, mode)
+        } else {
+          const pending = same ? null : { map, mode }
+          if (JSON.stringify(pending) === JSON.stringify(this.pending)) return
+          this.pending = pending
           await this.ctx.storage.put('pending', this.pending)
         }
         this._send(null, { t: 'settings', ...this._arena() })
@@ -230,10 +243,17 @@ export class Room extends DurableObject {
       case 'died': {
         // The victim's owner reports its own death; `by` is whoever it says
         // killed it. Scores only move while a round is live.
-        if (this.round.over || !this.started) return
+        if (this.round.over) return
         const victim = String(msg.id ?? me.id)
         const by = msg.by ? String(msg.by) : null
         if (!this._owns(me, victim)) return
+        // Before START the death still goes out — it is what throws a bot's
+        // corpse and fills the feed on everybody else's backdrop — but it
+        // pays and counts nothing.
+        if (!this.started) {
+          this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
+          return
+        }
         const sv = this.scores[victim] ??= { k: 0, d: 0 }
         sv.d++
         // In team mode a teammate's kill counts the death and pays nobody.

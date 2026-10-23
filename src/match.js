@@ -106,7 +106,12 @@ export class Match {
     net.on('round', m => this._round(m))
     // The host changed the game or the map before the start: a new arena now.
     net.on('settings', () => { this._arenaCheck(); this._sync() })
-    this.built = net.seed // the seed the arena on screen was built from
+    // The seed the arena on screen was built from: the WORLD's, not the room's.
+    // A settings change can land while main.js is still awaiting the bloom
+    // import, before this exists; net.seed has moved on by then, and taking it
+    // here would have hidden the change from _arenaCheck for good. main.js
+    // runs one check once it can rebuild.
+    this.built = world.seed >>> 0
     net.on('close', () => this._banner('DISCONNECTED — reload to rejoin', 1e9))
 
     addEventListener('keydown', e => {

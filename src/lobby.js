@@ -257,7 +257,15 @@ export async function joinFromLocation() {
  */
 export function wireRoom(net, onEnter) {
   const want = () => net.pending ?? { map: resolveMap(net.map), mode: net.mode }
-  const send = change => net.send({ t: 'settings', ...want(), ...change })
+  // Held back to the last of a burst: before the start every settings change
+  // rebuilds everybody's arena, and the room takes at most one per 250 ms
+  // (server/worker.js SETTINGS_GAP). 300 here, so the last click always lands.
+  let held = {}, timer = null
+  const send = change => {
+    Object.assign(held, change)
+    clearTimeout(timer)
+    timer = setTimeout(() => { net.send({ t: 'settings', ...want(), ...held }); held = {} }, 300)
+  }
   const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => send({ mode }) })
   const maps = picker($('roommaps'), MAPS, want().map, saveMap, 'map', { reload: false, onPick: map => send({ map }) })
   const note = $('setupnote')

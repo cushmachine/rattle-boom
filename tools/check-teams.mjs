@@ -117,8 +117,8 @@ check(r && fair(r), `C leaves -> bots rebalance: ${r && show(r)}`)
 // A death before the start counts for nothing; the host starts the round.
 a.drain(); b.drain()
 a.send({ t: 'died', id: r.find(x => x.bot).id, by: wa.you })
-const early = await b.next(m => m.t === 'died', 600).catch(() => null)
-check(!early, 'a death before START is not scored or relayed')
+const early = await b.next(m => m.t === 'died', 2000).catch(() => null)
+check(early && !(early.scores[early.id]?.d) && !(early.scores[wa.you]?.k), 'a death before START is relayed (corpses, feed) but scores nothing')
 b.send({ t: 'start' })
 const notHost = await a.next(m => m.t === 'round', 600).catch(() => null)
 check(!notHost, 'START from a guest is ignored')
@@ -245,22 +245,36 @@ ga.send({ t: 'settings', map: 'bigstar', mode: 'team' })
 const s1 = await gb.next(m => m.t === 'settings').catch(() => null)
 check(s1?.map === 'bigstar' && s1.mode === 'team' && s1.seed !== gwa.seed && !s1.pending && fair(s1.roster),
   `the host's, before START: at once, new seed, sides dealt: ${s1 && show(s1.roster)}`)
+const nap = ms => new Promise(r => setTimeout(r, ms))
+await nap(300)
+gb.drain()
+ga.send({ t: 'settings', map: 'bigstar', mode: 'team' })
+check(!(await gb.next(m => m.t === 'settings', 800).catch(() => null)), 'the same map and game again before START: no new seed, no rebuild')
+ga.send({ t: 'settings', map: 'compact', mode: 'team' })
+ga.send({ t: 'settings', map: 'corner', mode: 'team' })
+const burst = await gb.next(m => m.t === 'settings').catch(() => null)
+const second = await gb.next(m => m.t === 'settings', 800).catch(() => null)
+check(burst?.map === 'compact' && !second, `two changes inside 250 ms: one rebuild (${burst?.map}), the second dropped`)
+await nap(300)
+ga.send({ t: 'settings', map: 'bigstar', mode: 'team' })
+const s1b = await gb.next(m => m.t === 'settings').catch(() => null)
+check(s1b?.map === 'bigstar' && s1b.seed !== burst?.seed, 'after the gap a change goes through again')
 ga.send({ t: 'start' })
 await gb.next(m => m.t === 'round' && m.started)
 ga.send({ t: 'settings', map: 'blocks', mode: 'dm' })
 const s2 = await gb.next(m => m.t === 'settings').catch(() => null)
-check(s2?.map === 'bigstar' && s2.seed === s1.seed && s2.pending?.map === 'blocks' && s2.pending?.mode === 'dm',
+check(s2?.map === 'bigstar' && s2.seed === s1b.seed && s2.pending?.map === 'blocks' && s2.pending?.mode === 'dm',
   `the host's, after START: pending ${JSON.stringify(s2?.pending)}, arena unchanged`)
 // To the end of the round: the host's bots trade kills across the sides.
-const gr = s1.roster
+const gr = s1b.roster
 const gk = gr.find(x => x.bot && x.team === 0), gv = gr.find(x => x.bot && x.team === 1)
 let gover = null
-for (let i = 0; i < s1.limit && !gover; i++) {
+for (let i = 0; i < s1b.limit && !gover; i++) {
   ga.send({ t: 'died', id: gv.id, by: gk.id })
-  gover = await gb.next(m => m.t === 'round' && m.round.over, i === s1.limit - 1 ? 3000 : 60).catch(() => null)
+  gover = await gb.next(m => m.t === 'round' && m.round.over, i === s1b.limit - 1 ? 3000 : 60).catch(() => null)
 }
 const gnext = await gb.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
-check(gover && gnext?.map === 'blocks' && gnext.mode === 'dm' && gnext.seed !== s1.seed && !gnext.pending &&
+check(gover && gnext?.map === 'blocks' && gnext.mode === 'dm' && gnext.seed !== s1b.seed && !gnext.pending &&
   gnext.roster.every(x => !('team' in x)) && gnext.round.n === 2,
   `the next round brings it: ${gnext?.map}/${gnext?.mode}, round ${gnext?.round?.n}, no sides`)
 ga.ws.close()

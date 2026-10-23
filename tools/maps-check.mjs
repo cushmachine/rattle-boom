@@ -18,6 +18,11 @@
 //   sight    Corner only: 200 point pairs per pair of arms, each more than
 //            2*armHalf + junctionHalf out, walls only: every one blocked
 //   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates
+//   pairs    every ordered pair of maps, A then B in one page (a room's host
+//            changing map in place, main.js setArena), builds exactly the
+//            world a fresh boot of B builds from the same seed: walls, quads,
+//            stars and where each one is. CORNER then BLOCKS used to build
+//            the tube again, from Corner's keys left in CFG (maps.js applyMap)
 //
 // Written 2026-10-23 for the room refactor (world.cells). Playwright is not a
 // dependency of the game: install it in a scratch directory and name that
@@ -195,6 +200,45 @@ for (const map of maps) {
   for (const m of r.bad.slice(0, 8)) console.log('   ' + m)
   await page.close()
 }
+
+// --- pairs
+// A world's fingerprint: its shape and every star, rounded past float noise.
+const print = async (page, how) => page.evaluate(async how => {
+  const fp = W => JSON.stringify({
+    room: BR.CFG.room ?? null, half: BR.CFG.roomHalf,
+    walls: W.surfaces.filter(s => !s.userData.convex).length, quads: W.roomQuads.length, gates: W.gates.length,
+    stars: W.stars.map(s => [...s.position.toArray(), s.userData.radius].map(v => +v.toFixed(3))),
+  })
+  if (!how) return fp(BR.world)
+  const [{ applyMap }, { World }, THREE] = await Promise.all([import('./src/maps.js'), import('./src/world.js'), import('three')])
+  const out = {}
+  for (const [a, to] of how.pairs) {
+    applyMap(a)
+    new World(new THREE.Scene(), how.seed) // built, so anything A leaves behind is left
+    applyMap(to)
+    out[`${a}>${to}`] = fp(new World(new THREE.Scene(), how.seed))
+  }
+  return out
+}, how)
+const fresh = {}
+for (const map of maps) {
+  const page = await b.newPage({ viewport: { width: 160, height: 90 } })
+  await page.goto(`${base}/?map=${map}&seed=${seed}`)
+  await page.waitForFunction(() => globalThis.BR && BR.world)
+  fresh[map] = await print(page)
+  await page.close()
+}
+const page = await b.newPage({ viewport: { width: 160, height: 90 } })
+await page.goto(`${base}/?seed=${seed}`)
+await page.waitForFunction(() => globalThis.BR && BR.world)
+const n = await page.evaluate(() => BR.world.seed)
+const pairs = maps.flatMap(a => maps.map(to => [a, to]))
+const got = await print(page, { pairs, seed: n })
+await page.close()
+const wrong = pairs.filter(([a, to]) => got[`${a}>${to}`] !== fresh[to]).map(([a, to]) => `${a} then ${to}`)
+failed ||= wrong.length > 0
+console.log(`${wrong.length ? 'FAIL' : 'PASS'} pairs: ${pairs.length - wrong.length}/${pairs.length} ordered map pairs build what a fresh boot builds` +
+  (wrong.length ? `; wrong: ${wrong.join(', ')}` : ''))
 
 await b.close()
 process.exit(failed ? 1 : 0)
