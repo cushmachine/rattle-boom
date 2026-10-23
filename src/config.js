@@ -132,6 +132,13 @@ export const CFG = {
   rockMax: 18,            // m, largest
   rockGap: 11,            // m of clear space kept between two rocks
   rockShape: 'rock',      // 'rock' (clipped stone) or 'cube' (axis-aligned stars)
+  // The room's shape: 'cube' (±roomHalf) or 'corner', a junction cube of
+  // ±junctionHalf with three square arms of half-width armHalf and armLen long
+  // running out along +X, +Y and +Z (world.js roomCells).
+  room: 'cube',
+  junctionHalf: 0,
+  armHalf: 0,
+  armLen: 0,
   // Big stars (Big Star): one of radius bigCentre at the origin, between the
   // gates, then bigCountMin..Max more of bigMin..bigMax. 0 is none.
   bigCentre: 0,

@@ -180,6 +180,7 @@ let tuneOpen = false
 const input = new Input(renderer.domElement, document.getElementById('gate'))
 input.onJump = () => {
   if (combat.down) return
+  if (aim?.unreachable && player.mode === 'attached') return // round a corner: see resolveAim
   player.requestJump(aim)
 }
 // In a match R is a self-destruct rather than a free teleport: it costs you a
@@ -463,9 +464,16 @@ function resolveAim() {
   // edge first. Grounded only: in flight there is no rock under your feet.
   const toward = hit.point.clone().sub(player.pos).normalize()
   const blocked = player.grounded && toward.dot(player.normal) < -0.1
+  // Behind a WALL's plane is not over a horizon: a wall is flat, there is no
+  // edge to crawl to, and the point is round a corner in another arm (Corner,
+  // 2026-10-23). Auto-crawling for it ran into the rim and sat there for the
+  // whole approachTimeout. A cube room never gets here: nothing in it is
+  // behind a wall.
+  const unreachable = blocked && !player.host.userData.convex
   return {
-    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false,
-    reason: blocked ? 'over the horizon — SPACE crawls you there' : undefined,
+    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, unreachable, open: false,
+    reason: unreachable ? 'round the corner — jump to a nearer wall'
+      : blocked ? 'over the horizon — SPACE crawls you there' : undefined,
   }
 }
 

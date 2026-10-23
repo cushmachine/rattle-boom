@@ -209,10 +209,14 @@ export class World {
     // is several quads (a junction wall round an arm's mouth) never stops at
     // a quad seam.
     const { planes, outline } = roomBoundary(this.cells)
+    const corner = CFG.room === 'corner'
     const H = CFG.roomHalf
-    const panel = H * 2 / 5 // five plating panels across a cube wall, as ever
+    // Five plating panels across a cube wall, as ever. Corner's are measured
+    // from the origin, two to an arm's width, so a panel seam runs down the
+    // middle of every arm wall and the rims land on seams.
+    const panel = corner ? CFG.armHalf : H * 2 / 5
     for (const quads of planes) {
-      const wall = new THREE.Mesh(wallGeometry(quads, panel, -H), mat)
+      const wall = new THREE.Mesh(wallGeometry(quads, panel, corner ? 0 : -H), mat)
       wall.userData.convex = false // flat: straight-down probe only
       this.scene.add(wall)
       this.surfaces.push(wall)
@@ -222,18 +226,34 @@ export class World {
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
-    this.gates = [-1, 1].map(face => ({
-      pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
-      normal: new THREE.Vector3(0, 0, -face), // into the room
-      color: face < 0 ? CYAN : AMBER,
-      w: 58, h: 36,
-    }))
+    if (corner) {
+      // On the end walls of the +X and +Z arms; +Y is open. Sized to the arm.
+      const E = CFG.junctionHalf + CFG.armLen - 0.8, A = CFG.armHalf
+      this.gates = [
+        { pos: new THREE.Vector3(E, 0, 0), normal: new THREE.Vector3(-1, 0, 0), color: CYAN },
+        { pos: new THREE.Vector3(0, 0, E), normal: new THREE.Vector3(0, 0, -1), color: AMBER },
+      ].map(g => ({ ...g, w: 1.3 * A, h: 0.85 * A }))
+    } else {
+      this.gates = [-1, 1].map(face => ({
+        pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
+        normal: new THREE.Vector3(0, 0, -face), // into the room
+        color: face < 0 ? CYAN : AMBER,
+        w: 58, h: 36,
+      }))
+    }
     this._gates(this.gates)
   }
 
-  /** Light strips down every edge of the room. Pure glow, unlit. */
+  /**
+   * Light strips down every edge of the room. Pure glow, unlit. Corner's are
+   * half the cube's 1.4 m: in a 28 m tube that read as beams, not edges, and
+   * on an arm mouth's rim three quarters of the bar stands out in the open, so
+   * a body crawled up to the rim had a slab of glow across the bottom of the
+   * view. One size per room, because where a thick seam bar met a thinner
+   * rim bar its end stuck out past the rim as a tick.
+   */
   _neon(edges) {
-    const T = 1.4
+    const T = CFG.room === 'corner' ? 0.7 : 1.4
     const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
     for (const [a, b] of edges) {
       const size = b.clone().sub(a)
@@ -359,10 +379,16 @@ export class World {
       }
     }
 
+    // Corner deals its stars round the three arms in turn, so each gated arm
+    // gets its share and a team spawn always has rock near its gate. Each sits
+    // at least 3 m off the arm's walls, room to crawl past it.
+    const arms = CFG.room === 'corner' ? this.cells.slice(1) : null
     let field = 0, guard = 0
     while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
       const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
-      const p = randomInBall(CFG.fieldRadius, rng)
+      const p = arms
+        ? randomInBox(arms[field % arms.length], r + 3, rng)
+        : randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
       if (placed.some(o => overlaps(p, r, o))) continue
@@ -493,10 +519,7 @@ export class World {
       let pick = rng() * this.cells.reduce((s, b) => s + vol(b), 0)
       for (const b of this.cells) if ((pick -= vol(b)) <= 0) { c = b; break }
     }
-    // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
-    // used, so a one-box room draws the very same points from the same stream.
-    const at = k => (c.min[k] + c.max[k]) / 2 + (rng() * 2 - 1) * ((c.max[k] - c.min[k]) / 2 - margin)
-    return new THREE.Vector3(at('x'), at('y'), at('z'))
+    return randomInBox(c, margin, rng)
   }
 
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
@@ -605,10 +628,37 @@ function randomInBall(radius, rng) {
 
 // ------------------------------------------------------------------ the room
 
-/** The room's free space, as axis-aligned boxes that may overlap. */
+/**
+ * The room's free space, as axis-aligned boxes that may overlap.
+ *
+ *   cube    one box, ±roomHalf
+ *   corner  a junction cube, ±junctionHalf, and three square arms of half-width
+ *           armHalf running out along +X, +Y and +Z to junctionHalf + armLen.
+ *           The arms start at 0, inside the junction, so a point moving from
+ *           the junction into an arm is always in some box.
+ */
 function roomCells() {
+  const box = (x0, y0, z0, x1, y1, z1) =>
+    new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1))
+  if (CFG.room === 'corner') {
+    const J = CFG.junctionHalf, A = CFG.armHalf, E = J + CFG.armLen
+    return [
+      box(-J, -J, -J, J, J, J),
+      box(0, -A, -A, E, A, A),   // +X: the cyan gate's
+      box(-A, 0, -A, A, E, A),   // +Y: open
+      box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
+    ]
+  }
   const H = CFG.roomHalf
-  return [new THREE.Box3(new THREE.Vector3(-H, -H, -H), new THREE.Vector3(H, H, H))]
+  return [box(-H, -H, -H, H, H, H)]
+}
+
+/** Uniform in a box shrunk by `margin`. */
+function randomInBox(c, margin, rng) {
+  // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
+  // used, so a one-box room draws the very same points from the same stream.
+  const at = k => (c.min[k] + c.max[k]) / 2 + (rng() * 2 - 1) * ((c.max[k] - c.min[k]) / 2 - margin)
+  return new THREE.Vector3(at('x'), at('y'), at('z'))
 }
 
 const AXES = ['x', 'y', 'z']

@@ -299,14 +299,18 @@ export class Combat {
     // The very first placement at boot is uniform — there is no player yet.
     const near = !fresh && this._player
     const p = new THREE.Vector3()
+    // 12 m off the walls. Corner's arms are only 28 m across, and 12 left them
+    // a 4 m core: two thirds of the drones came up in the junction. There it
+    // is a quarter of an arm's width, which leaves them the middle half.
+    const M = CFG.room === 'corner' ? CFG.armHalf / 2 : 12
     // Keep them out of the rocks at spawn; they'll bounce off after that.
     for (let tries = 0; tries < 60; tries++) {
       if (near) {
         const lo = CFG.droneSpawnMin, hi = Math.max(lo + 1, CFG.droneSpawnMax)
         randomDir(rng, p).multiplyScalar(lo + rng() * (hi - lo)).add(this._player.pos)
-        if (!this.world.inside(p, 12)) continue
+        if (!this.world.inside(p, M)) continue
       } else {
-        p.copy(this.world.randomInside(rng, 12))
+        p.copy(this.world.randomInside(rng, M))
       }
       if (this.world.stars.some(s => p.distanceTo(s.position) < s.userData.radius + 8)) continue
       t.mesh.position.copy(p)
