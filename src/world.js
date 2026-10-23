@@ -222,11 +222,20 @@ export class World {
     // from the origin, two to an arm's width, so a panel seam runs down the
     // middle of every arm wall and the rims land on seams.
     const panel = corner ? CFG.armHalf : H * 2 / 5
+    // Every quad, with the mesh it belongs to, is what a crawl is seated on:
+    // the walls are one surface to crawl over, not one per mesh (_seatInRoom).
+    this.roomQuads = []
     for (const piece of walls) {
       const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : -H), mat)
-      wall.userData.convex = false // flat: straight-down probe only
+      wall.userData.convex = false // seated by _seatInRoom, never projectOnHull
       this.scene.add(wall)
       this.surfaces.push(wall)
+      const n = new THREE.Vector3().setComponent(piece.a, piece.sign)
+      for (const q of piece.quads) {
+        const lo = q.reduce((m, v) => m.min(v), q[0].clone())
+        const hi = q.reduce((m, v) => m.max(v), q[0].clone())
+        this.roomQuads.push({ lo, hi, n, wall })
+      }
     }
 
     this._neon(outline)
@@ -459,8 +468,10 @@ export class World {
 
   /**
    * Pull a crawling player back down onto the surface they are gripping.
+   * Returns { pos, normal, object }: `object` is what you are now on, which on
+   * the walls is not always the host you came in with.
    *
-   * A rock is projected, not probed. Ray-probing is discontinuous across an
+   * A star is projected, not probed. Ray-probing is discontinuous across an
    * edge — the ray down the old normal and the fallback aimed at the rock's
    * centre find different faces, metres apart, so a crawl frame moved up to
    * seven times the step it asked for, then ping-ponged back. Closest
@@ -468,21 +479,118 @@ export class World {
    * onto a convex set is 1-Lipschitz the resolved move can never be LONGER
    * than the step requested. That bound is the fix.
    *
-   * Walls stay on the ray: they are flat, so it cannot miss in the middle, and
-   * crawling off the end returns null, which is what stops you there.
+   * The walls are seated as ONE surface, the inside of the room: see
+   * _seatInRoom. They used to stay on a straight-down ray against the host
+   * mesh alone, which missed past the mesh's edge, so every seam and rim
+   * stopped a crawl dead (2026-10-23: 432 of Corner's 480 axis crawls stopped
+   * at a concave seam half inside the next wall, the other 48 at an arm's rim).
    */
   snapToSurface(host, pos, normal) {
-    if (host.userData.convex) return projectOnHull(host, pos)
+    if (host.userData.convex) return { ...projectOnHull(host, pos), object: host }
+    return this._seatInRoom(pos)
+  }
 
-    const LIFT = 2.5
-    const origin = pos.clone().addScaledVector(normal, LIFT)
-    const h = this.sweepFor(origin, normal.clone().negate(), LIFT * 2.2, host)
-    if (!h) return null
-
-    return {
-      pos: h.point.clone().addScaledVector(h.normal, CFG.playerRadius),
-      normal: h.normal,
+  /**
+   * Seat a body against the room's walls, from the inside, continuously round
+   * every edge (2026-10-23). The same idea as projectOnHull — nearest point,
+   * stand off along the way back — with a rolling ball for the concave half:
+   *
+   *   E    the free space shrunk by R = playerRadius + seamFillet: every point
+   *        at least R from any wall (_nearestClear finds its nearest point)
+   *   seat the point (R - playerRadius) back from E toward p, normal along it.
+   *
+   * On a flat wall that is the old seat exactly. Round a CONVEX rim (an arm's
+   * mouth, which juts into the room) E's edge is an arc about the rim, so the
+   * body rolls over it on a playerRadius arc, which is how projectOnHull rolls
+   * it over a cube star's edge. In a CONCAVE seam E has a sharp corner, so the
+   * body swings round it on a seamFillet arc instead of stepping the normal
+   * through 90 deg at once. That step, through surfaceSmooth, was the ~225
+   * deg/s of camera that kept seams out of Corner (BACKLOG, Done). Both arcs
+   * turn the normal over about 1.4 m of crawl, and the edge lerp and the
+   * carried camera take it from there exactly as they do on a star. Measured
+   * crawling every edge of Corner at 1/60: 85 deg/s peak camera in a seam, 62
+   * over a rim, against 75-90 over a star's edge; no step longer than asked.
+   */
+  _seatInRoom(p) {
+    const r = CFG.playerRadius, R = r + Math.max(0.01, CFG.seamFillet)
+    const e = this._nearestClear(p, R)
+    const g = _seatG.copy(e).sub(p)
+    const L = g.length()
+    let pos, nrm
+    if (L > 1e-6) {
+      nrm = g.divideScalar(L).clone()
+      pos = e.clone().addScaledVector(nrm, -(R - r))
+    } else {
+      // Already R clear of everything: a step that lifted off a flat wall. Back
+      // down onto the nearest one, which is where E's offset surface is there.
+      this._wallDist(p, _seatC, _seatD)
+      nrm = _seatD.clone()
+      pos = _seatC.clone().addScaledVector(nrm, r)
     }
+    const object = this._nearestQuad(pos.clone().addScaledVector(nrm, -r)).wall
+    return { pos, normal: nrm, object }
+  }
+
+  /**
+   * The nearest point to p that is at least R from every wall (E above).
+   * E is everything outside the union of the quads each grown by R, so its
+   * nearest point lies on one grown quad (a push straight off it), on the
+   * crease where two meet, or on a corner where three do. Every one of those
+   * is a candidate; the nearest that is clear of all the others wins.
+   *
+   * Exact, which is the point. Pushing p off one wall after another lands in
+   * E too, but on whichever point the ORDER of the pushes picks, and two
+   * orders were tried and dropped (2026-10-23). Nearest wall first: down the
+   * centre line of an arm's seam, where it runs out at the mouth, two rims tie
+   * for nearest and the order flipped frame to frame, a 0.2 m hop either side
+   * of the line, so a crawl down the seam into the junction jittered on it.
+   * One fixed order: continuous, but a quad pushes off its own edge even where
+   * that edge is only the join to the next quad of the same flat wall, which
+   * put a 0.4 m bump in a plain wall at every join.
+   */
+  _nearestClear(p, R) {
+    const near = _near
+    near.length = 0
+    for (const q of this.roomQuads) {
+      if (quadDist(q, p, _seatC, _seatD) < 2 * R) near.push(q)
+    }
+    let best = Infinity
+    const e = _seatE.copy(p)
+    const take = x => {
+      const d = x.distanceToSquared(p)
+      if (d < best && this._clear(x, R)) { best = d; e.copy(x) }
+    }
+    if (this._clear(p, R)) return e
+    const n = near.length
+    for (let i = 0; i < n; i++) {
+      const D = quadDist(near[i], p, _seatC, _seatD)
+      if (D < R) take(_cand.copy(p).addScaledVector(_seatD, R - D))
+      for (let j = i + 1; j < n; j++) {
+        if (solveOn([near[i], near[j]], p, R, _cand)) take(_cand)
+        for (let k = j + 1; k < n; k++) {
+          if (solveOn([near[i], near[j], near[k]], p, R, _cand)) take(_cand)
+        }
+      }
+    }
+    return e
+  }
+
+  /** Is x at least R (less a hair) from every wall? */
+  _clear(x, R) {
+    for (const q of this.roomQuads) if (quadDist(q, x, _seatC, _seatD) < R - 1e-5) return false
+    return true
+  }
+
+  /** Distance from p to the nearest wall; see quadDist for c and dir. */
+  _wallDist(p, c, dir) { return quadDist(this._nearestQuad(p), p, c, dir) }
+
+  _nearestQuad(p) {
+    let best = Infinity, bq = null
+    for (const q of this.roomQuads) {
+      const d = _seatK.copy(p).clamp(q.lo, q.hi).distanceToSquared(p)
+      if (d < best) { best = d; bq = q }
+    }
+    return bq
   }
 
   /**
@@ -552,6 +660,113 @@ export class World {
 }
 
 const CENTER = new THREE.Vector2(0, 0)
+
+/**
+ * Distance from p to one wall quad, signed: negative straight behind it, which
+ * a seated body never is. Writes the nearest point to `c` and the unit
+ * direction off the quad toward p to `dir`. Behind means the nearest point is
+ * the foot of the perpendicular, not just a negative dot: p in the junction
+ * beside a rim is behind the arm wall's plane, off its end, and the way out
+ * from there is round the rim (and on a rim's own edge a rounding error,
+ * 2e-15 m behind, threw the seat 1.9 m across the mouth).
+ */
+function quadDist(q, p, c, dir) {
+  c.copy(p).clamp(q.lo, q.hi)
+  dir.copy(p).sub(c)
+  const d = dir.length()
+  if (d < 1e-9) { dir.copy(q.n); return 0 }
+  const s = dir.dot(q.n)
+  if (s < 0 && d * d - s * s < 1e-12) { dir.copy(q.n); return -d }
+  dir.divideScalar(d)
+  return d
+}
+
+/**
+ * The point nearest p on which every quad in `qs` (two or three) is exactly R
+ * away: a crease or a corner of E, written to `out`. False where the
+ * constraints are the same one twice (two quads sharing a rim, or coplanar),
+ * or never meet.
+ *
+ * A crease is searched, not just slid down to. Where an arm's seam runs out
+ * at its mouth the crease bends round over the rims, and the point where p is
+ * square to it right at the mouth plane is the FARTHEST point of that bend,
+ * not the nearest: a slide that stopped there put a 0.4 m hop in the seat
+ * either side of it. So walk it 2R each way, keep the nearest sample, and
+ * only then slide in.
+ */
+const _gn = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+const _gg = [0, 0, 0]
+const _tan = new THREE.Vector3()
+const _cc = new THREE.Vector3()
+const _walk = new THREE.Vector3()
+const _bestW = new THREE.Vector3()
+function solveOn(qs, p, R, out) {
+  out.copy(p)
+  if (!settleOn(qs, R, out)) return false
+  if (qs.length === 3) return true
+  const h = R / 4
+  let best = out.distanceToSquared(p)
+  _bestW.copy(out)
+  for (const sign of [1, -1]) {
+    _walk.copy(out)
+    for (let k = 0; k < 8; k++) {
+      creaseTangent(qs, _walk)
+      _walk.addScaledVector(_tan, sign * h)
+      if (!settleOn(qs, R, _walk)) break
+      const d = _walk.distanceToSquared(p)
+      if (d < best) { best = d; _bestW.copy(_walk) }
+    }
+  }
+  out.copy(_bestW)
+  for (let it = 0; it < 8; it++) {
+    creaseTangent(qs, out)
+    const t = _tan.dot(_cc.copy(p).sub(out))
+    // Never more than a sample apart: the search already found the basin.
+    out.addScaledVector(_tan, Math.max(-h, Math.min(h, t)))
+    if (!settleOn(qs, R, out)) return false
+    if (Math.abs(t) < 1e-7) break
+  }
+  return true
+}
+
+/** Unit tangent of the crease of two quads' R-surfaces at x, into _tan. */
+function creaseTangent(qs, x) {
+  quadDist(qs[0], x, _cc, _gn[0])
+  quadDist(qs[1], x, _cc, _gn[1])
+  _tan.crossVectors(_gn[0], _gn[1]).normalize()
+}
+
+/**
+ * Gauss-Newton onto every quad in `qs` being R away, in place: each step is
+ * the shortest move that the gradients say fixes them all at once.
+ */
+function settleOn(qs, R, x) {
+  const m = qs.length
+  for (let it = 0; it < 16; it++) {
+    for (let i = 0; i < m; i++) _gg[i] = quadDist(qs[i], x, _cc, _gn[i]) - R
+    let moved
+    if (m === 2) {
+      const G = _gn[0].dot(_gn[1]), det = 1 - G * G
+      if (det < 1e-4) return false
+      const a = (-_gg[0] + _gg[1] * G) / det, b = (-_gg[1] + _gg[0] * G) / det
+      x.addScaledVector(_gn[0], a).addScaledVector(_gn[1], b)
+      moved = Math.abs(a) + Math.abs(b)
+    } else {
+      const det = _tan.crossVectors(_gn[1], _gn[2]).dot(_gn[0])
+      if (Math.abs(det) < 1e-2) return false
+      // Cramer's rule on the rows n_i.
+      const step = _walk.set(0, 0, 0)
+      step.addScaledVector(_tan.crossVectors(_gn[1], _gn[2]), -_gg[0] / det)
+      step.addScaledVector(_tan.crossVectors(_gn[2], _gn[0]), -_gg[1] / det)
+      step.addScaledVector(_tan.crossVectors(_gn[0], _gn[1]), -_gg[2] / det)
+      x.add(step)
+      moved = step.length()
+    }
+    if (moved < 1e-10) break
+  }
+  for (let i = 0; i < m; i++) if (Math.abs(quadDist(qs[i], x, _cc, _gn[i]) - R) > 1e-6) return false
+  return true
+}
 const _lo = new THREE.Vector3()
 const _hi = new THREE.Vector3()
 const _cl = new THREE.Vector3()
@@ -563,6 +778,13 @@ const _best = new THREE.Vector3()
 const _bestN = new THREE.Vector3()
 const _out = new THREE.Vector3()
 const _rel = new THREE.Vector3()
+const _seatE = new THREE.Vector3()
+const _seatC = new THREE.Vector3()
+const _seatD = new THREE.Vector3()
+const _seatG = new THREE.Vector3()
+const _seatK = new THREE.Vector3()
+const _cand = new THREE.Vector3()
+const _near = []
 
 /**
  * Seat a body of playerRadius against a convex mesh: nearest point on the

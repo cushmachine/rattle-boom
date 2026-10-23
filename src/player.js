@@ -343,6 +343,9 @@ export class Player {
     this.stepped += snap.pos.distanceTo(this.pos)
     this.pos.copy(snap.pos)
     this.normal.copy(snap.normal)
+    // The walls are one surface (World._seatInRoom): crawl over a seam or a
+    // rim and the wall under you is a different mesh. A star never changes.
+    this.host = snap.object
     this.crawling = true
     this.crawlPhase += dist
     return true
@@ -565,6 +568,12 @@ export class Player {
     this.host = hit.object
     this.normal.copy(hit.normal)
     this.pos.copy(hit.point).addScaledVector(this.normal, CFG.playerRadius)
+    // Land in a seam and you are seated on its fillet now, not on the next
+    // crawl frame, where it was a half-metre hop (World._seatInRoom).
+    if (!this.host.userData.convex) {
+      const s = this.world.snapToSurface(this.host, this.pos, this.normal)
+      this.pos.copy(s.pos); this.normal.copy(s.normal); this.host = s.object
+    }
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
     // bodyUp is left where flight put it, so _settleLanding rolls you down onto

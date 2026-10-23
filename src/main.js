@@ -182,7 +182,6 @@ let tuneOpen = false
 const input = new Input(renderer.domElement, document.getElementById('gate'))
 input.onJump = () => {
   if (combat.down) return
-  if (aim?.unreachable && player.mode === 'attached') return // round a corner: see resolveAim
   player.requestJump(aim)
 }
 // In a match R is a self-destruct rather than a free teleport: it costs you a
@@ -493,20 +492,19 @@ function resolveAim() {
   if (!hit) {
     return { point: _from.clone().addScaledVector(_fwd, 220), shot, shotBlocked, normal: null, blocked: false, open: true }
   }
-  // A straight line to it through your own convex rock: SPACE crawls you to the
-  // edge first. Grounded only: in flight there is no rock under your feet.
+  // A straight line to it through your own rock or wall: SPACE crawls you to
+  // the edge first. Grounded only: in flight there is no rock under your feet.
+  //
+  // Behind a WALL's plane is round a corner in another arm (Corner), and that
+  // is over a horizon too now that a crawl rolls over an arm's rim
+  // (2026-10-23). It had its own rule, "round the corner, jump to a nearer
+  // wall", while the rim stopped a crawl dead and the approach sat against it
+  // for the whole approachTimeout.
   const toward = hit.point.clone().sub(player.pos).normalize()
   const blocked = player.grounded && toward.dot(player.normal) < -0.1
-  // Behind a WALL's plane is not over a horizon: a wall is flat, there is no
-  // edge to crawl to, and the point is round a corner in another arm (Corner,
-  // 2026-10-23). Auto-crawling for it ran into the rim and sat there for the
-  // whole approachTimeout. A cube room never gets here: nothing in it is
-  // behind a wall.
-  const unreachable = blocked && !player.host.userData.convex
   return {
-    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, unreachable, open: false,
-    reason: unreachable ? 'round the corner — jump to a nearer wall'
-      : blocked ? 'over the horizon — SPACE crawls you there' : undefined,
+    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false,
+    reason: blocked ? 'over the horizon — SPACE crawls you there' : undefined,
   }
 }
 

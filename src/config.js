@@ -20,6 +20,10 @@ export const CFG = {
                           // instead of surfaceSmooth (player.js _settleLanding).
                           // Kept apart because a landing starts ~90 deg off,
                           // and the edge dial took 1.6 s to finish one. 0 = cut.
+  seamFillet: 0.9,        // m. The arc a crawl takes round a room's concave
+                          // seam (World._seatInRoom). Rims and stars roll on a
+                          // playerRadius arc; this matches it, so all three
+                          // edges turn the body over the same ~1.4 m.
   poseSmooth: 11,         // stance blending
   stance: 0.35,           // how low you ride while attached. 0 upright, 1 flat
                           // on your belly. Full prone puts your own boot soles
