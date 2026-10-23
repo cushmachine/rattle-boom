@@ -5,7 +5,11 @@
 // ends on the team total. Since the teams review (2026-10-23): a bot that
 // crosses starts its row over, the room's own messages and a hit credited to
 // somebody else are not relayed, and a refilled room's retirement alarm ends
-// no round (that one only with RETIRE_MS set, see below).
+// no round (that one only with RETIRE_MS set, see below). Since protocol 4: a
+// human is a BODY only once they send `in` (the client does when it leaves
+// the lobby for the arena), so one still in the lobby pushes no bot out at the
+// cap and holds no slot on their side. Every client here goes in straight
+// after its welcome unless the test says otherwise.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
@@ -48,14 +52,21 @@ function client(room, hello) {
     ws, next, inbox,
     drain: () => { inbox.length = 0 },
     send: m => ws.send(JSON.stringify(m)),
-    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, ...hello })); return next(m => m.t === 'welcome') },
+    async hello({ enter = true } = {}) {
+      await opened
+      ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, ...hello }))
+      const w = await next(m => m.t === 'welcome')
+      if (enter) ws.send(JSON.stringify({ t: 'in' }))
+      return w
+    },
   }
 }
 
 let failed = 0
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failed++ }
 const entry = (roster, id) => roster.find(r => r.id === id)
-const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t).length)
+// Bodies a side has in play: its bots, and its humans who are in.
+const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t && (r.bot || r.in)).length)
 const fair = roster => Math.abs(sides(roster)[0] - sides(roster)[1]) <= 1 && roster.every(r => r.team === 0 || r.team === 1)
 const show = roster => roster.map(r => `${r.id}${r.bot ? '(bot)' : ''}:${r.team}`).join(' ')
 const roster = (c, test, ms) => c.next(m => m.t === 'roster' && test(m.roster), ms).then(m => m.roster, () => null)
@@ -136,6 +147,33 @@ const wd = client(T, { name: 'D' })
 const wdw = await wd.hello()
 check(wdw.teams?.join() === '0,0', 'a joiner after the reset sees teams 0,0')
 for (const x of [a, b, wd]) x.ws.close()
+
+// ---- The lobby is not a body -----------------------------------------------
+// A full team room, then a second human who has only said hello. They are on
+// the roster and dealt a side, but no bot goes and the sides stay 4v4 until
+// they go in; then the last bot makes room and the sides even up round them.
+const L = code('LB')
+let lr
+const la = client(L, { name: 'A', map: 'blocks', mode: 'team' })
+await la.hello()
+la.send({ t: 'bots', n: 7 })
+lr = await roster(la, ro => ro.filter(x => x.bot).length === 7)
+check(lr && sides(lr).join() === '4,4', `1 human in + 7 bots -> 4v4: ${lr && show(lr)}`)
+const lb = client(L, { name: 'B', mode: 'team' })
+const lwb = await lb.hello({ enter: false })
+const lme = entry(lwb.roster, lwb.you)
+check(lwb.roster.filter(x => x.bot).length === 7 && sides(lwb.roster).join() === '4,4' && lme && !lme.in && lme.team === 1,
+  `B in the lobby: dealt AMBER, pushes no bot out, holds no slot: ${show(lwb.roster)}`)
+la.drain()
+la.send({ t: 'bots', n: 7 })
+lr = await roster(la, ro => ro.filter(x => x.bot).length === 7)
+check(!!lr, 'the host asking for 7 bots still gets 7 beside a lobby human')
+la.drain()
+lb.send({ t: 'in' })
+lr = await roster(la, ro => entry(ro, lwb.you)?.in)
+check(lr && lr.filter(x => x.bot).length === 6 && sides(lr).join() === '4,4' && entry(lr, lwb.you).team === 1,
+  `B goes in -> one bot makes room, 4v4 with B on AMBER: ${lr && show(lr)}`)
+for (const x of [la, lb]) x.ws.close()
 
 // ---- Two leave from one side: a bot has to cross ---------------------------
 const M = code('MV')

@@ -297,7 +297,9 @@ five-letter code and puts you in it; **COPY INVITE** gives you the link. Anyone
 who opens it is in the same arena — the room's seed builds the rocks. Up to
 eight bodies, humans and AI pilots together; the room's host (whoever has been
 there longest) adds bots with the **AI pilots − / +** control, and a human
-arriving at a full room bumps a bot. Every body's class is on the roster and on
+going in to a full room bumps a bot. Only humans who have gone in count: one
+still in the lobby is on the roster and dealt a side, but takes no body's
+slot and leaves no side a pilot short until ENTER THE FIGHT sends `in`. Every body's class is on the roster and on
 the TAB board; bots get theirs from a coin flip when they are added.
 
 **Two modes**, picked on the start screen above the map (or `?mode=dm`,

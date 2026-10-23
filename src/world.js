@@ -483,9 +483,18 @@ export class World {
    * stopped a crawl dead (2026-10-23: 432 of Corner's 480 axis crawls stopped
    * at a concave seam half inside the next wall, the other 48 at an arm's rim).
    */
+  /*
+   * Returns one shared object, overwritten by the next call: this runs every
+   * crawl frame for every crawling body, and both callers (player.js) copy out
+   * of it on the spot. Hold on to it and it changes under you.
+   */
   snapToSurface(host, pos, normal) {
-    if (host.userData.convex) return { ...projectOnHull(host, pos), object: host }
-    return this._seatInRoom(pos)
+    if (host.userData.convex) {
+      projectOnHull(host, pos, _snap)
+      _snap.object = host
+      return _snap
+    }
+    return this._seatInRoom(pos, _snap)
   }
 
   /**
@@ -509,24 +518,27 @@ export class World {
    * crawling every edge of Corner at 1/60: 85 deg/s peak camera in a seam, 62
    * over a rim, against 75-90 over a star's edge; no step longer than asked.
    */
-  _seatInRoom(p) {
+  // `out` is written and returned when given (snapToSurface's shared one);
+  // without it, a fresh object, which is what tools/maps-check.mjs keeps two
+  // of at a time.
+  _seatInRoom(p, out = { pos: new THREE.Vector3(), normal: new THREE.Vector3(), object: null }) {
     const r = CFG.playerRadius, R = r + Math.max(0.01, CFG.seamFillet)
     const e = this._nearestClear(p, R)
     const g = _seatG.copy(e).sub(p)
     const L = g.length()
-    let pos, nrm
+    const pos = out.pos, nrm = out.normal
     if (L > 1e-6) {
-      nrm = g.divideScalar(L).clone()
-      pos = e.clone().addScaledVector(nrm, -(R - r))
+      nrm.copy(g.divideScalar(L))
+      pos.copy(e).addScaledVector(nrm, -(R - r))
     } else {
       // Already R clear of everything: a step that lifted off a flat wall. Back
       // down onto the nearest one, which is where E's offset surface is there.
       this._wallDist(p, _seatC, _seatD)
-      nrm = _seatD.clone()
-      pos = _seatC.clone().addScaledVector(nrm, r)
+      nrm.copy(_seatD)
+      pos.copy(_seatC).addScaledVector(nrm, r)
     }
-    const object = this._nearestQuad(pos.clone().addScaledVector(nrm, -r)).wall
-    return { pos, normal: nrm, object }
+    out.object = this._nearestQuad(_seatQ.copy(pos).addScaledVector(nrm, -r)).wall
+    return out
   }
 
   /**
@@ -552,21 +564,21 @@ export class World {
     for (const q of this.roomQuads) {
       if (quadDist(q, p, _seatC, _seatD) < 2 * R) near.push(q)
     }
-    let best = Infinity
+    // The search's state lives in module scratch (_nc) and its two callbacks
+    // are module functions, not closures made per call: this is every crawl
+    // frame of every body on a wall. Nothing in here re-enters it.
     const e = _seatE.copy(p)
-    const take = x => {
-      const d = x.distanceToSquared(p)
-      if (d < best && this._clear(x, R)) { best = d; e.copy(x) }
-    }
-    const clear = x => this._clear(x, R)
-    if (clear(p)) return e
+    _nc.world = this; _nc.p = p; _nc.R = R; _nc.best = Infinity; _nc.e = e
+    if (ncClear(p)) return e
     const n = near.length
     for (let i = 0; i < n; i++) {
       const D = quadDist(near[i], p, _seatC, _seatD)
-      if (D < R) take(_cand.copy(p).addScaledVector(_seatD, R - D))
+      if (D < R) ncTake(_cand.copy(p).addScaledVector(_seatD, R - D))
+      _pair[0] = _trio[0] = near[i]
       for (let j = i + 1; j < n; j++) {
-        solveOn([near[i], near[j]], p, R, take, clear)
-        for (let k = j + 1; k < n; k++) solveOn([near[i], near[j], near[k]], p, R, take, clear)
+        _pair[1] = _trio[1] = near[j]
+        solveOn(_pair, p, R, ncTake, ncClear)
+        for (let k = j + 1; k < n; k++) { _trio[2] = near[k]; solveOn(_trio, p, R, ncTake, ncClear) }
       }
     }
     return e
@@ -707,7 +719,7 @@ function solveOn(qs, p, R, take, clear) {
   if (qs.length === 3) return take(out)
   const h = R / 4
   let best = Infinity
-  for (const sign of [1, -1]) {
+  for (let sign = 1; sign >= -1; sign -= 2) {
     _walk.copy(out)
     for (let k = 0; k < 8; k++) {
       creaseTangent(qs, _walk)
@@ -790,6 +802,17 @@ const _seatG = new THREE.Vector3()
 const _seatK = new THREE.Vector3()
 const _cand = new THREE.Vector3()
 const _near = []
+const _seatQ = new THREE.Vector3()
+const _pair = [null, null]
+const _trio = [null, null, null]
+const _snap = { pos: new THREE.Vector3(), normal: new THREE.Vector3(), object: null }
+// _nearestClear's search: the nearest clear candidate so far, into `e`.
+const _nc = { world: null, p: null, R: 0, best: Infinity, e: null }
+function ncClear(x) { return _nc.world._clear(x, _nc.R) }
+function ncTake(x) {
+  const d = x.distanceToSquared(_nc.p)
+  if (d < _nc.best && ncClear(x)) { _nc.best = d; _nc.e.copy(x) }
+}
 
 /**
  * Seat a body of playerRadius against a convex mesh: nearest point on the
@@ -801,7 +824,7 @@ const _near = []
  * instead of snapping between two face planes. Both the point and the
  * direction are continuous in `p`, which a ray probe never was.
  */
-function projectOnHull(mesh, p) {
+function projectOnHull(mesh, p, out) {
   const q = _q.copy(p).sub(mesh.position) // rotation is baked in, so this is the whole transform
   let bestD = Infinity
   let outermost = -Infinity
@@ -829,10 +852,10 @@ function projectOnHull(mesh, p) {
   if (outermost <= 0 || _out.lengthSq() < 1e-12) _out.copy(_bestN)
   else _out.normalize()
 
-  return {
-    pos: _best.clone().add(mesh.position).addScaledVector(_out, CFG.playerRadius),
-    normal: _out.clone(),
-  }
+  // Into `out` (snapToSurface's shared object), not a fresh pair of vectors.
+  out.pos.copy(_best).add(mesh.position).addScaledVector(_out, CFG.playerRadius)
+  out.normal.copy(_out)
+  return out
 }
 
 /**

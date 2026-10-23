@@ -192,8 +192,10 @@ input.onRespawn = () => {
   if (!inGame()) return
   if (net) combat.hurt(1e4, null, null)
   // Range cleared: R is "go again", and you keep your rock — the new wave
-  // warps in round where you are standing.
-  else if (combat.cleared) combat.newWave()
+  // warps in round where you are standing. Not a spawn, but it is the start
+  // of the next go, so a class queued with C lands here too: otherwise the
+  // HUD would go on promising "next life" for a life that never comes.
+  else if (combat.cleared) { combat.newWave(); applyClass() }
   // Through onRespawn like every other spawn, so a queued class lands here.
   else { combat.onRespawn(); combat.revive() }
 }
@@ -304,6 +306,8 @@ function deploy() {
   started = true
   document.body.classList.add('started')
   if (match) match.deployed = true
+  // The room counts you as a body from now on (server/worker.js, `in`).
+  net?.send({ t: 'in' })
   combat.onRespawn()
   combat.revive()
 }
@@ -382,12 +386,29 @@ renderer.setAnimationLoop(now => {
   if (!started) backdrop(dt)
   else if (nowIn || net) play(dt)
   // else: solo, in the menu. Paused — nothing steps, the last frame is redrawn.
+  pauseSound(started && !nowIn && !net)
 
   if (composer) composer.render()
   else renderer.render(scene, camera)
 
   BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
 })
+
+/**
+ * Paused, every sound that holds goes quiet. The thruster is one looping voice
+ * whose gain only player.update moves, so ESC (or a tab switch, which drops
+ * the lock) mid-burn left it hissing at full under the menu; a drone's wind-up
+ * is the other thing that sustains. One-shots just finish. The room tone is a
+ * bed and stays.
+ */
+let paused = false
+function pauseSound(now) {
+  if (now === paused) return
+  paused = now
+  if (!now) return
+  sfx.thrust(0)
+  sfx.cancelAll()
+}
 
 // --- the backdrop -----------------------------------------------------------
 // Behind the start screen, before you have been in: your body standing on its

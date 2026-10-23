@@ -59,6 +59,10 @@ export class Avatar {
     this.pending = []
     this.hideUntil = 0 // a kill we predicted: hidden until the owner agrees
     this.tag = nameTag(name)
+    // Hidden with the body until the first snapshot: update() returns early
+    // until then, and a player still in their lobby sends none (match.js,
+    // deployed), so the tag would hang at the origin with nobody under it.
+    this.tag.visible = false
     scene.add(this.tag)
     this.halo = halo()
     this.player.mesh.add(this.halo)
@@ -258,9 +262,13 @@ export function halo(color = PINK) {
 
 /** A fresh tag for a new name or colour. */
 function retag(o) {
+  // The new sprite takes the old one's visibility: a rename or a side dealt
+  // before the first snapshot must not bring a hidden tag back (constructor).
+  const shown = o.tag.visible
   o.scene.remove(o.tag)
   o.tag.material.map.dispose()
   o.tag = nameTag(o.name, o.tagColor)
+  o.tag.visible = shown
   o.scene.add(o.tag)
 }
 

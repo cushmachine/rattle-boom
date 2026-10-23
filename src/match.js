@@ -502,10 +502,13 @@ export class Match {
     l.querySelector('.who').innerHTML = net.roster.map(r =>
       `<span class="${r.bot ? 'bot' : ''}${r.id === net.you ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}">${esc(r.name)}</span>`).join('')
     const mode = MODES[net.mode]?.label ?? MODES.dm.label
-    l.querySelector('.count').textContent = `${mode} · ${net.roster.length}/${net.cap} · ${humans} human${humans === 1 ? '' : 's'}`
+    // Bodies: bots, and the humans who are in. Somebody still in the lobby is
+    // on the roster but takes no slot (server, `in`).
+    const bodies = net.roster.filter(r => r.bot || r.in).length
+    l.querySelector('.count').textContent = `${mode} · ${bodies}/${net.cap} · ${humans} human${humans === 1 ? '' : 's'}`
     l.querySelector('.bots').hidden = !net.isHost
     l.querySelector('.botn').textContent = this.botCount
-    this.ui.status.textContent = `ROOM ${net.code} · ${mode} · ${net.roster.length}/${net.cap}`
+    this.ui.status.textContent = `ROOM ${net.code} · ${mode} · ${bodies}/${net.cap}`
   }
 }
 

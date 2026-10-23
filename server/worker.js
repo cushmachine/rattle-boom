@@ -14,8 +14,15 @@
 //
 // Everything a client sends is broadcast to everyone else with `from` stamped
 // on it. The only messages this object reads are the ones that change what it
-// owns: hello, cls, bots, died. A hello from another build (PROTOCOL in
+// owns: hello, in, cls, bots, died. A hello from another build (PROTOCOL in
 // src/net.js) gets `reload` and a closed socket instead of a welcome.
+//
+// A hello puts you in the room, on the roster and (team mode) on a side; `in`
+// is the first time you leave the lobby for the arena (main.js, deploy). Only
+// humans who are in are BODIES: they are what the cap and the side balance
+// count, so a player sitting in the lobby neither pushes a bot out nor leaves
+// their side a pilot short (2026-10-23). In is for good: ESC back to the lobby
+// leaves the body out there (match.js, deployed), so it keeps its slot.
 //
 // Two modes, picked by the room's first hello and kept with it like the map:
 // 'dm', everybody for themselves, and 'team', two sides named after the gates
@@ -136,6 +143,18 @@ export class Room extends DurableObject {
         return
       }
 
+      case 'in': {
+        if (me.in) return
+        me.in = true
+        ws.serializeAttachment(me)
+        // Now a body: a bot makes room if the room is at the cap, and the
+        // sides even up round the new arrival.
+        await this._fit()
+        if (this._balance()) await this.ctx.storage.put('bots', this.bots)
+        this._broadcastRoster()
+        return
+      }
+
       case 'cls': {
         // A class change. Kept on the roster and not relayed: the change
         // itself applies at the player's next spawn (main.js), and the roster
@@ -151,7 +170,7 @@ export class Room extends DurableObject {
         // Only the host decides how many bots there are — it is also the one
         // that has to run them.
         if (this._host()?.id !== me.id) return
-        const want = Math.max(0, Math.min(CAP - this._humans().length, msg.n | 0))
+        const want = Math.max(0, Math.min(CAP - this._playing().length, msg.n | 0))
         while (this.bots.length < want) {
           const used = new Set(this.bots.map(b => b.name))
           const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
@@ -278,6 +297,9 @@ export class Room extends DurableObject {
 
   _host(without = null) { return this._humans(without)[0] ?? null }
 
+  /** The humans who are bodies: been in at least once (see `in`). */
+  _playing(without = null) { return this._humans(without).filter(h => h.in) }
+
   /** A human may report deaths for itself; the host also for the bots. */
   _owns(me, id) {
     if (id === me.id) return true
@@ -286,7 +308,7 @@ export class Room extends DurableObject {
 
   async _fit() {
     let changed = false
-    while (this._humans().length + this.bots.length > CAP && this.bots.length) {
+    while (this._playing().length + this.bots.length > CAP && this.bots.length) {
       delete this.scores[this.bots.pop().id]
       changed = true
     }
@@ -303,10 +325,14 @@ export class Room extends DurableObject {
     return this._humans(without).find(h => h.id === id)?.team ?? this.bots.find(b => b.id === id)?.team ?? null
   }
 
-  /** Bodies on each side: [humans, all] per team. */
+  /**
+   * Each side: [humans, bodies]. Humans counts everybody dealt to the side,
+   * lobby or not, because that is the split that sticks (_joinSide). Bodies
+   * counts only who is in, because that is who plays.
+   */
   _count(without = null) {
     const n = [[0, 0], [0, 0]]
-    for (const h of this._humans(without)) if (h.team != null) { n[h.team][0]++; n[h.team][1]++ }
+    for (const h of this._humans(without)) if (h.team != null) { n[h.team][0]++; if (h.in) n[h.team][1]++ }
     for (const b of this.bots) if (b.team != null) n[b.team][1]++
     return n
   }
@@ -356,7 +382,7 @@ export class Room extends DurableObject {
 
   _roster(without = null) {
     return [
-      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false, cls: h.cls ?? 'assault', ...side(h) })),
+      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false, cls: h.cls ?? 'assault', ...side(h), ...(h.in ? { in: true } : {}) })),
       // ?? because a room stored before classes has bots without one.
       ...this.bots.map(b => ({ id: b.id, name: b.name, bot: true, cls: b.cls ?? 'assault', ...side(b) })),
     ]
