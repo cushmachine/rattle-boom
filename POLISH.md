@@ -294,10 +294,6 @@ The bar: it should look and feel epic. Not "the test passes".
    side shows as the lit half of the HUD's score line, on the board, and as
    the colour of your teammates' tags, but there is no "YOU ARE CYAN" moment
    on joining or at a round start. Your own figure is not tinted either.
-39. **Corner's home stars are two most of the time.** Nine stars dealt round
-   three arms leave about two in each gated arm past the junction, so a Team
-   respawn there picks from two (measured over twelve seeds, 2026-10-23). The
-   best-of-6 against enemies has little to choose from.
 40. **A bot moved to the other side carries on where it is.** `_balance` moves
    bots between sides mid-life; the bot changes colour and targets at once,
    but stays deep in what is now enemy ground until its next death.
@@ -306,6 +302,16 @@ The bar: it should look and feel epic. Not "the test passes".
    the screenshots; worth a look in play before anyone shrinks it.
 
 ## Done
+
+- **Corner's home stars were two most of the time** (was 39). `homeStars`
+  tops its own arm up to k (three on Corner) from the side's other stars,
+  nearest its gate first; twelve seeds now read 3/3, none nearer the enemy.
+- **Teams review, room server** (2026-10-23). A refilled room's retirement
+  alarm no longer ends a live round; the room's own messages (`roster`,
+  `round`, `welcome`, `left`, `reload`) are dropped from clients, and a `hit`
+  must come from its shooter's owner; host order breaks join ties on the id,
+  which made check-teams' 4v4 flaky; a bot `_balance` moves starts its row at
+  0/0. All in tools/check-teams.mjs.
 
 - **Review fixes after maps, classes and teams** (2026-10-23). A hello carries
   `PROTOCOL` and any other build is told to reload; Corner's walls are one mesh

@@ -36,10 +36,12 @@ export const TEAMS = [
  * that gate than any other, so no star is home to both sides. k is a quarter
  * of the field, and never fewer than three, so a respawn still has a choice.
  *
- * A room of several cells (Corner: a junction and three arms) narrows that to
- * the stars in the gate's own cell and no other, which is down its own arm.
+ * A room of several cells (Corner: a junction and three arms) puts the stars
+ * in the gate's own cell and no other first, which is down its own arm.
  * Measured 2026-10-23 over twelve Corner seeds: the plain rule's third-nearest
- * star was in the junction on eight of them, where both sides meet.
+ * star was in the junction on eight of them, where both sides meet. But an
+ * arm holds only two on most seeds, so the rest of the side's stars, nearest
+ * the gate first, top it up to k.
  */
 export function homeStars(world, team) {
   const gates = world.gates
@@ -50,13 +52,11 @@ export function homeStars(world, team) {
     return gates.every((g, i) => i === team || s.position.distanceToSquared(g.pos) > d)
   })
   const cells = world.cells
-  if (cells.length > 1) {
-    const cell = cells.find(c => c.containsPoint(home))
-    const arm = ours.filter(s => cell?.containsPoint(s.position) &&
-      !cells.some(c => c !== cell && c.containsPoint(s.position)))
-    if (arm.length) return arm.slice(0, k)
-  }
-  return ours.length ? ours.slice(0, k) : world.starsNear(home, 1)
+  const cell = cells.length > 1 && cells.find(c => c.containsPoint(home))
+  const arm = cell ? ours.filter(s => cell.containsPoint(s.position) &&
+    !cells.some(c => c !== cell && c.containsPoint(s.position))) : []
+  const pick = [...arm, ...ours.filter(s => !arm.includes(s))].slice(0, k)
+  return pick.length ? pick : world.starsNear(home, 1)
 }
 
 const SEND_HZ = 20
