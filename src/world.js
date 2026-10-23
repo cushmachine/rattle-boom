@@ -30,6 +30,7 @@ export class World {
     this.surfaces = []     // everything the body and the camera collide with
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
+    this.cells = roomCells() // the room's free space, a union of boxes
     this._environment()
     this._room()
     this._stars()
@@ -181,14 +182,16 @@ export class World {
   // ---------------------------------------------------------------- the room
 
   /**
-   * A closed cube. Two jobs beyond looking good: it gives absolute
+   * A closed room. Two jobs beyond looking good: it gives absolute
    * orientation, which is the thing free rotation otherwise lacks, and it
    * means every jump lands eventually — there is no void left to drift into.
+   *
+   * Built from `this.cells` (2026-10-23), the same way for every map: the walls,
+   * the neon and the gates all come off the boundary of a union of boxes. The
+   * cube is one box and still comes out as six walls, twelve bars and the two
+   * gates at -Z and +Z, pixel for pixel what the six hard-coded planes were.
    */
   _room() {
-    const H = CFG.roomHalf
-    const side = H * 2
-
     const mat = new THREE.MeshStandardMaterial({
       map: panelTexture(),
       emissiveMap: seamTexture(),
@@ -200,27 +203,22 @@ export class World {
       // into them turned the deep navy to flat steel blue, and cost 60 ms.
     })
 
-    // Six planes, each turned to face inward. Kept separate rather than one
-    // inverted box so that a wall is a flat surface the crawl probe can
-    // handle — the centre-probe fallback only works on convex bodies.
-    const faces = [
-      [[0, 0, -H], [0, 0, 0]],
-      [[0, 0, H], [0, Math.PI, 0]],
-      [[-H, 0, 0], [0, Math.PI / 2, 0]],
-      [[H, 0, 0], [0, -Math.PI / 2, 0]],
-      [[0, -H, 0], [-Math.PI / 2, 0, 0]],
-      [[0, H, 0], [Math.PI / 2, 0, 0]],
-    ]
-    for (const [pos, rot] of faces) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(side, side), mat)
-      wall.position.fromArray(pos)
-      wall.rotation.fromArray(rot)
+    // One mesh per wall PLANE, not per box face and not one inverted box, so
+    // a wall is a flat surface the crawl probe can handle — the centre-probe
+    // fallback only works on convex bodies — and crawling across a wall that
+    // is several quads (a junction wall round an arm's mouth) never stops at
+    // a quad seam.
+    const { planes, outline } = roomBoundary(this.cells)
+    const H = CFG.roomHalf
+    const panel = H * 2 / 5 // five plating panels across a cube wall, as ever
+    for (const quads of planes) {
+      const wall = new THREE.Mesh(wallGeometry(quads, panel, -H), mat)
       wall.userData.convex = false // flat: straight-down probe only
       this.scene.add(wall)
       this.surfaces.push(wall)
     }
 
-    this._neon(H)
+    this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -233,23 +231,15 @@ export class World {
     this._gates(this.gates)
   }
 
-  /** Light strips down all twelve edges of the cube. Pure glow, unlit. */
-  _neon(H) {
+  /** Light strips down every edge of the room. Pure glow, unlit. */
+  _neon(edges) {
     const T = 1.4
     const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
-
-    for (const axis of ['x', 'y', 'z']) {
-      const others = ['x', 'y', 'z'].filter(k => k !== axis)
-      for (const a of [-1, 1]) {
-        for (const b of [-1, 1]) {
-          const size = { x: T, y: T, z: T }
-          size[axis] = H * 2
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat)
-          bar.position[others[0]] = a * H
-          bar.position[others[1]] = b * H
-          this.scene.add(bar)
-        }
-      }
+    for (const [a, b] of edges) {
+      const size = b.clone().sub(a)
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x || T, size.y || T, size.z || T), mat)
+      bar.position.copy(a).add(b).multiplyScalar(0.5)
+      this.scene.add(bar)
     }
   }
 
@@ -562,6 +552,133 @@ function randomInBall(radius, rng) {
   return randomDir(rng, new THREE.Vector3()).multiplyScalar(radius * Math.cbrt(rng()))
 }
 
+// ------------------------------------------------------------------ the room
+
+/** The room's free space, as axis-aligned boxes that may overlap. */
+function roomCells() {
+  const H = CFG.roomHalf
+  return [new THREE.Box3(new THREE.Vector3(-H, -H, -H), new THREE.Vector3(H, H, H))]
+}
+
+const AXES = ['x', 'y', 'z']
+
+/**
+ * The boundary of a union of boxes. Every box bound cuts space into a small
+ * grid; a grid cell is free if its centre is in any box, and every grid face
+ * with free space on exactly one side is wall, facing the free side.
+ *
+ *   planes   the wall quads grouped by plane and facing, one list per mesh
+ *   outline  [a, b] segments along every edge of the walls — rims, seams and
+ *            corners — each once, collinear pieces merged
+ */
+function roomBoundary(cells) {
+  const B = AXES.map(k => [...new Set(cells.flatMap(c => [c.min[k], c.max[k]]))].sort((p, q) => p - q))
+  const mid = new THREE.Vector3()
+  const free = idx => {
+    for (let a = 0; a < 3; a++) if (idx[a] < 0 || idx[a] >= B[a].length - 1) return false
+    mid.set(...idx.map((i, a) => (B[a][i] + B[a][i + 1]) / 2))
+    return cells.some(c => c.containsPoint(mid))
+  }
+
+  const planes = new Map()
+  for (let a = 0; a < 3; a++) {
+    const u = (a + 1) % 3, v = (a + 2) % 3 // e_u x e_v = e_a
+    for (let i = 0; i < B[a].length; i++) {
+      for (let j = 0; j < B[u].length - 1; j++) {
+        for (let k = 0; k < B[v].length - 1; k++) {
+          const at = d => { const x = [0, 0, 0]; x[a] = d; x[u] = j; x[v] = k; return x }
+          const below = free(at(i - 1)), above = free(at(i))
+          if (below === above) continue
+          const sign = above ? 1 : -1 // the normal points into the free side
+          const corner = (du, dv) => {
+            const p = new THREE.Vector3()
+            p.setComponent(a, B[a][i])
+            p.setComponent(u, B[u][j + du])
+            p.setComponent(v, B[v][k + dv])
+            return p
+          }
+          // CCW seen from the free side: the material is FrontSide, and the
+          // raycaster culls back faces, so the wrong winding is a wall you fly
+          // straight through.
+          const q = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)]
+          if (sign < 0) q.reverse()
+          const key = `${a} ${B[a][i]} ${sign}`
+          if (!planes.has(key)) planes.set(key, { a, sign, quads: [] })
+          planes.get(key).quads.push(q)
+        }
+      }
+    }
+  }
+
+  // An edge is outline if only one quad of its plane has it; an edge two
+  // planes share (every seam and rim) is kept once.
+  const id = p => `${p.x} ${p.y} ${p.z}`
+  const segs = new Map()
+  for (const { quads } of planes.values()) {
+    const count = new Map()
+    for (const q of quads) {
+      for (let e = 0; e < 4; e++) {
+        const [p, r] = [q[e], q[(e + 1) % 4]].sort((m, n) => id(m) < id(n) ? -1 : 1)
+        const key = `${id(p)}|${id(r)}`
+        const c = count.get(key)
+        count.set(key, c ? [c[0] + 1, p, r] : [1, p, r])
+      }
+    }
+    for (const [key, [n, p, r]] of count) if (n === 1) segs.set(key, [p, r])
+  }
+
+  // Merge collinear touching pieces, so a long edge is one bar, not one per
+  // grid step.
+  const lines = new Map()
+  for (const [p, r] of segs.values()) {
+    const a = AXES.findIndex(k => p[k] !== r[k])
+    const k = AXES[a]
+    const key = `${a} ${AXES.filter(o => o !== k).map(o => p[o]).join(' ')}`
+    if (!lines.has(key)) lines.set(key, { k, base: p, spans: [] })
+    lines.get(key).spans.push([Math.min(p[k], r[k]), Math.max(p[k], r[k])])
+  }
+  const outline = []
+  for (const { k, base, spans } of lines.values()) {
+    spans.sort((m, n) => m[0] - n[0])
+    let [lo, hi] = spans[0]
+    const flush = () => {
+      const a = base.clone(), b = base.clone()
+      a[k] = lo; b[k] = hi
+      outline.push([a, b])
+    }
+    for (const [s0, s1] of spans.slice(1)) {
+      if (s0 <= hi) hi = Math.max(hi, s1)
+      else { flush(); [lo, hi] = [s0, s1] }
+    }
+    flush()
+  }
+
+  return { planes: [...planes.values()], outline }
+}
+
+/**
+ * One plane's quads as a mesh in world space. UVs are world metres over the
+ * panel size, measured from `origin`, so the plating runs on unbroken across
+ * quads and a cube wall still starts on a whole panel at its edge.
+ */
+function wallGeometry({ a, sign, quads }, panel, origin) {
+  const u = (a + 1) % 3, v = (a + 2) % 3
+  const pos = [], nrm = [], uv = []
+  for (const q of quads) {
+    for (const i of [0, 1, 3, 1, 2, 3]) {
+      const p = q[i]
+      pos.push(p.x, p.y, p.z)
+      nrm.push(a === 0 ? sign : 0, a === 1 ? sign : 0, a === 2 ? sign : 0)
+      uv.push((p.getComponent(u) - origin) / panel, (p.getComponent(v) - origin) / panel)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  return geo
+}
+
 // --------------------------------------------------------------- rock shapes
 
 /**
@@ -797,13 +914,6 @@ function wrapped(canvas) {
   return tex
 }
 
-function repeated(canvas, times) {
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(times, times)
-  return tex
-}
-
 /** Wall plating: dark panels, riveted, with a recessed border. */
 function panelTexture() {
   const N = 256
@@ -823,7 +933,7 @@ function panelTexture() {
     ctx.arc(x, y, 3.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  return repeated(c, 5)
+  return wrapped(c)
 }
 
 /** The glowing part of the plating — only the channel between panels lights. */
@@ -839,7 +949,7 @@ function seamTexture() {
   ctx.lineWidth = 5
   ctx.strokeRect(0, 0, N, N)
 
-  return repeated(c, 5)
+  return wrapped(c)
 }
 
 /**
