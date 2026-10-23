@@ -146,6 +146,9 @@ export class World {
     let dressed = false
 
     const tick = () => {
+      // This world was swapped out (main.js setArena took its objects out of
+      // the scene): its rig goes with it, and so does this loop.
+      if (!rim.parent) return
       requestAnimationFrame(tick)
       const BR = globalThis.BR
       const p = BR && BR.player

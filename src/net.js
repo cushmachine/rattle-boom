@@ -10,7 +10,7 @@ const NAME_KEY = 'rattleboom.name'
 // before a deploy reads the room's map by the old table and builds another
 // arena in the same room, so the server (which imports this) turns away any
 // other number. Bump it whenever a room would build differently.
-export const PROTOCOL = 4 // 4: `in`, and only humans who are in count as bodies
+export const PROTOCOL = 5 // 4: `in`, bodies only once in. 5: host-owned settings, start
 
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {
@@ -53,6 +53,9 @@ export class Net {
     this.scores = {}
     this.round = null
     this.mode = 'dm'
+    this.map = null
+    this.started = false // the host has pressed START (server, `start`)
+    this.pending = null  // { map, mode } the host has set for the next round
     this.teams = null // [CYAN, AMBER] kills, in team mode
     this.limit = 25
     this.cap = 8
@@ -75,8 +78,9 @@ export class Net {
       let ws
       try { ws = this.ws = new WebSocket(url) } catch (e) { reject(e.message); return }
       const fail = setTimeout(() => { reject('the room did not answer'); try { ws.close() } catch {} }, 8000)
-      // `map` and `mode` are only proposals: the room keeps whatever its first
-      // player chose. `cls` is yours alone; the room puts it on the roster.
+      // `map` and `mode` are only proposals: they seed a new room's settings,
+      // which are the host's after that (`settings`). `cls` is yours alone;
+      // the room puts it on the roster.
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, map, mode, cls }))
       ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
       ws.onclose = e => {
@@ -91,11 +95,8 @@ export class Net {
         if (msg.t === 'reload') { clearTimeout(fail); reject('a new version is out, reload the page'); return }
         if (msg.t === 'welcome') {
           clearTimeout(fail)
-          Object.assign(this, {
-            you: msg.you, seed: msg.seed >>> 0, map: msg.map, host: msg.host, roster: msg.roster,
-            scores: msg.scores, round: msg.round, limit: msg.limit, cap: msg.cap,
-            mode: msg.mode ?? 'dm', teams: msg.teams ?? null,
-          })
+          Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, cap: msg.cap })
+          this._arena(msg)
           this.open = true
           resolve(msg)
           return
@@ -105,9 +106,24 @@ export class Net {
           this.scores = msg.scores ?? this.scores
           this.teams = msg.teams ?? this.teams
         }
-        if (msg.t === 'round') this.round = msg.round
+        if (msg.t === 'round') {
+          this.round = msg.round
+          if (msg.started) this.started = true
+        }
+        // A settings change, or a round that brings the host's pending one:
+        // the arena itself. Match compares the seed to what it built.
+        if (msg.t === 'settings' || (msg.t === 'round' && msg.seed != null)) this._arena(msg)
         this._emit(msg.t, msg)
       }
+    })
+  }
+
+  /** The room's arena and setup, from a welcome, a settings or a round. */
+  _arena(m) {
+    Object.assign(this, {
+      seed: m.seed >>> 0, map: m.map, mode: m.mode ?? 'dm', limit: m.limit,
+      started: !!m.started, pending: m.pending ?? null, host: m.host, roster: m.roster,
+      teams: m.teams ?? null,
     })
   }
 

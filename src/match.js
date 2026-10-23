@@ -104,6 +104,9 @@ export class Match {
     net.on('roster', () => this._sync())
     net.on('left', m => this._drop(m.id))
     net.on('round', m => this._round(m))
+    // The host changed the game or the map before the start: a new arena now.
+    net.on('settings', () => { this._arenaCheck(); this._sync() })
+    this.built = net.seed // the seed the arena on screen was built from
     net.on('close', () => this._banner('DISCONNECTED — reload to rejoin', 1e9))
 
     addEventListener('keydown', e => {
@@ -387,7 +390,36 @@ export class Match {
     this._drawBoard()
   }
 
+  /** The room's seed moved on (settings, or a round that brings them): rebuild. */
+  _arenaCheck() {
+    if (this.net.seed === this.built) return
+    this.built = this.net.seed
+    this.ui.arena()
+  }
+
+  /**
+   * A new arena, in place (main.js setArena): every body we draw or run moves
+   * into it. Bots respawn on its rocks; an avatar is hidden until its owner's
+   * next snapshot says where it is now.
+   */
+  setWorld(world) {
+    this.world = world
+    for (const a of this.avatars.values()) {
+      a.player.world = world
+      a.buf.length = 0
+      a.player.mesh.visible = false
+      a.tag.visible = false
+    }
+    for (const b of this.bots.values()) {
+      b.world = b.player.world = world
+      b.spawn()
+    }
+  }
+
   _round(m) {
+    // A round that brings the host's pending change brings the arena with it,
+    // and its roster: rebuilt and re-sided before anybody respawns into it.
+    if (m.seed != null) { this._arenaCheck(); this._sync() }
     const r = m.round
     if (r.over) {
       const side = TEAMS[r.team]

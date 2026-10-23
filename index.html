@@ -293,8 +293,16 @@
   #down b { display: block; font-size: 40px; letter-spacing: .38em; color: #ff5478;
             font-weight: 400; text-shadow: 0 0 18px #ff3d6e, 0 2px 6px #000; }
   #down span { display: block; margin-top: 10px; color: var(--dim); letter-spacing: .2em; }
-  /* The one moment a class change costs nothing: say how. */
-  #down #downcls { margin-top: 18px; color: var(--accent); letter-spacing: .16em; }
+  /* The one moment a class change costs nothing: a small two-way pill with
+     next life's class lit, and C under it. Quiet on purpose — the big choice
+     was the loadout screen; this is the "or switch" beside the respawn. */
+  #downcls {
+    display: inline-flex; margin-top: 22px; border: 1px solid rgba(255, 179, 71, .35); border-radius: 3px;
+    font-size: 11px; letter-spacing: .16em; overflow: hidden;
+  }
+  #downcls i { font-style: normal; padding: 4px 10px; color: var(--dim); }
+  #downcls i.on { color: #05070c; background: var(--accent); }
+  #down #downhint { margin-top: 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
 
   #warn {
     position: fixed; left: 50%; top: 62%; transform: translateX(-50%);
@@ -396,6 +404,7 @@
   #gate .row > .lab { color: var(--dim); font-size: 12px; }
   #gate .row > .note { grid-column: 2; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
   #gate .row > .note b { color: var(--accent); font-weight: 400; }
+  #gate .row > .note:empty { display: none; }
   /* Where the choosing stops and the going starts. */
   #gate .acts { margin-top: 4px; padding-top: 14px; border-top: 1px solid #1d2c40; }
   @media (max-width: 480px) {
@@ -462,6 +471,47 @@
      so in the panel, right over the button that takes you back out. */
   #gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
   body.room #gate .foot .solo { display: none; }
+
+  /* Room settings a guest cannot touch: the same picker, read-only, with the
+     host's choice still lit so everybody can see what is coming. */
+  #gate .seg button:disabled { cursor: default; }
+  #gate .seg button:disabled:hover { color: var(--dim); background: #0b1422; }
+  #gate .seg button.on:disabled, #gate .seg button.on:disabled:hover { color: var(--accent); background: #18273d; }
+  #gate button.primary:disabled { cursor: default; color: var(--dim); background: #0b1422; border-color: #2a4060; font-weight: 400; }
+
+  /* --- loadout ---
+     The last screen before your first spawn, and the one moment the menu is
+     allowed to be big. Same column, same bar, same type: the title's tracked
+     caps at card size. Each card is a whole button; the lit one is your last
+     pick, so Enter or a click on it is the quick way through. */
+  body.loadout #front, body:not(.loadout) #loadout { display: none; }
+  #loadout h2 {
+    margin: 0; font-size: clamp(24px, 3.4vw, 34px); line-height: 1; font-weight: 400; letter-spacing: .3em;
+    text-shadow: 0 0 22px rgba(140, 210, 255, .28), 0 2px 8px #000;
+  }
+  #loadout .cards { display: grid; gap: 12px; }
+  #gate .card {
+    position: relative; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; row-gap: 8px;
+    height: auto; padding: 18px 20px; text-align: left; letter-spacing: normal; white-space: normal;
+    background: var(--panel); border: 1px solid #1d2c40; border-radius: 4px; backdrop-filter: blur(4px);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  #gate .card:hover, #gate .card:focus-visible { background: rgba(16, 26, 42, .9); border-color: #3b5778; outline: none; }
+  #gate .card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), 0 0 26px rgba(255, 179, 71, .18); }
+  #gate .card b { font-size: 24px; font-weight: 400; letter-spacing: .26em; line-height: 1; color: var(--ink); }
+  #gate .card i { font-style: normal; font-size: 12px; letter-spacing: .2em; color: var(--accent); }
+  #gate .card span { grid-column: 1 / -1; color: var(--dim); font-size: 12px; line-height: 1.5; max-width: 46ch; }
+  #gate .card kbd {
+    position: absolute; right: 14px; top: 14px; font: inherit; font-size: 10px; width: 18px; height: 18px;
+    display: grid; place-items: center; border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
+  }
+  #loadout .back { height: auto; padding: 0; margin-left: 6px; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .06em; text-decoration: underline; }
+  #loadout .back:hover { background: none; color: var(--ink); }
+  @media (max-height: 640px) {
+    #loadout h2 { font-size: 24px; }
+    #gate .card { padding: 12px 16px; row-gap: 5px; }
+    #gate .card b { font-size: 20px; }
+  }
   #gate .warn { margin: 0; padding-left: 10px; border-left: 2px solid #ff5478; color: #ff8aa6; font-size: 12px; line-height: 1.45; }
 
   /* A short window (a laptop with the dock and a tab strip, or a phone on its
@@ -479,6 +529,9 @@
     #gate .seg button { height: 26px; }
     #gate .row > .note { margin-top: 4px; }
     #gate .acts { margin-top: 2px; padding-top: 10px; }
+    /* A room's setup is the tallest panel: the tagline and the AI pilots'
+       explainer go before anything you would have to scroll to. */
+    body.room #front .tag, #lobby .bots .note { display: none; }
   }
 
   /* --- match --- */
@@ -574,7 +627,10 @@
 
   <div id="hud"></div>
 
-  <div id="down"><div><b>DOWN</b><span>respawning…</span><span id="downcls"></span></div></div>
+  <div id="down"><div><b>DOWN</b><span>respawning…</span>
+    <div id="downcls"><i data-k="assault">ASSAULT</i><i data-k="marksman">MARKSMAN</i></div>
+    <span id="downhint"></span>
+  </div></div>
 
   <div id="keys">WASD crawl, or nudge in flight · SHIFT walk · mouse aim · LMB fire · RMB zoom
 1 main · 2 pistol · wheel swaps — AR and pistol rounds FLY, the sniper is instant
@@ -582,7 +638,7 @@ hold the trigger and it overheats: let go, or swap
 SPACE jump — crawls to the edge first if it must · Q/E roll
 TAB scores (in a room) · R respawn (a self-destruct in a room)
 C swap class for your next life · T tuning (frees the cursor)
-ESC back to the menu — pauses solo, not a room</div>
+ESC back to the room — it does not pause</div>
 
   <div id="warn">OFF THE FIELD — PRESS R</div>
 
@@ -600,7 +656,7 @@ ESC back to the menu — pauses solo, not a room</div>
   </div>
 
   <div id="gate">
-    <div class="sheet">
+    <div class="sheet" id="front">
       <header>
         <h1>RATTLE BOOM</h1>
         <div class="gatebar" aria-hidden="true"></div>
@@ -608,9 +664,14 @@ ESC back to the menu — pauses solo, not a room</div>
       </header>
 
       <div class="panel">
-        <!-- Solo, and the way into a room: who, what game, where. -->
-        <div id="menu" class="rows">
+        <!-- The front door: who you are, then a room. Everything is a room now;
+             alone is a room with AI pilots in it. -->
+        <div id="landing" class="rows">
           <label class="row"><span class="lab">callsign</span><input id="namein" maxlength="16" spellcheck="false" autocomplete="off"></label>
+        </div>
+
+        <!-- ?solo only: the old drone range, kept reachable but off the menu. -->
+        <div id="menu" class="rows" hidden>
           <div class="row"><span class="lab">game</span><div id="modes" class="seg"></div></div>
           <div class="row"><span class="lab">map</span><div id="maps" class="seg"></div></div>
         </div>
@@ -621,24 +682,19 @@ ESC back to the menu — pauses solo, not a room</div>
           <div class="row"><span class="lab"></span><button id="namego" class="primary">JOIN ROOM</button></div>
         </div>
 
-        <!-- In a room. The room already has its game and its map. -->
+        <!-- In a room: the host sets it up, everybody else sees it read-only. -->
         <div id="lobby" class="rows" hidden>
           <div class="row"><span class="lab">room</span><div><span class="code"></span><span class="count"></span></div></div>
           <div class="row"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
+          <div class="row"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
+          <div class="row"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
           <div class="row"><span class="lab">pilots</span><div class="who"></div></div>
-          <div class="row bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div></div>
-        </div>
-
-        <div id="classes" class="row" hidden>
-          <span class="lab">class</span><div class="seg"></div>
-          <p class="note"></p>
+          <div class="row bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
         </div>
 
         <div id="soloacts" class="rows acts">
-          <div class="row"><span class="lab">play</span><div class="pair">
-            <button id="mkroom" class="primary">CREATE ROOM</button>
-            <button id="solo"><span class="pre">PLAY SOLO</span><span class="post">RESUME</span></button>
-          </div></div>
+          <div class="row"><span class="lab">play</span><button id="mkroom" class="primary">CREATE ROOM</button></div>
+          <div class="row" id="solorow" hidden><span class="lab"></span><button id="solo"><span class="pre">PLAY SOLO</span><span class="post">RESUME</span></button></div>
           <div class="row"><span class="lab">join</span><div class="pair wide">
             <input id="joinin" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
             <button id="joingo">JOIN</button>
@@ -647,7 +703,7 @@ ESC back to the menu — pauses solo, not a room</div>
 
         <div id="roomacts" class="rows acts" hidden>
           <div class="row post"><span class="lab"></span><p class="warn">A room does not pause. Your body is still out there, and it can be shot.</p></div>
-          <div class="row"><span class="lab"></span><button id="enter" class="primary"><span class="pre">ENTER THE FIGHT</span><span class="post">BACK TO THE FIGHT</span></button></div>
+          <div class="row"><span class="lab"></span><button id="enter" class="primary"><span class="pre">START</span><span class="post">BACK TO THE FIGHT</span></button></div>
           <div class="row"><span class="lab"></span><button class="leave">leave room</button></div>
         </div>
 
@@ -656,9 +712,29 @@ ESC back to the menu — pauses solo, not a room</div>
       </div>
 
       <p class="foot">
-        <span class="pre">ESC brings you back here. C in the game swaps your class for your next life.</span>
+        <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
         <span class="post solo">Paused. Nothing moves until you resume.</span>
       </p>
+    </div>
+
+    <!-- Your loadout, once, right before your first spawn. -->
+    <div class="sheet" id="loadout">
+      <header>
+        <h2>LOADOUT</h2>
+        <div class="gatebar" aria-hidden="true"></div>
+        <p class="tag">Pick the gun you drop in with. Both carry a pistol on 2.</p>
+      </header>
+      <div class="cards">
+        <button class="card" data-k="assault">
+          <kbd>1</kbd><b>ASSAULT</b><i>AR</i>
+          <span>Rounds fly at 490 m/s, ten a second. Five put a pilot down; past 75 m, lead them.</span>
+        </button>
+        <button class="card" data-k="marksman">
+          <kbd>2</kbd><b>MARKSMAN</b><i>SNIPER</i>
+          <span>Hitscan: the round lands the instant you fire. One every 0.85 s; two put a pilot down.</span>
+        </button>
+      </div>
+      <p class="foot">Click one, or press 1 or 2, to spawn. After that, C swaps it for your next life. <button class="back">back</button></p>
     </div>
   </div>
 

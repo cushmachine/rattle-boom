@@ -8,7 +8,7 @@ import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
-import { wireMenu, joinFromLocation, wireClasses, classPref, modePref } from './lobby.js'
+import { wireMenu, joinFromLocation, wireLoadout, wireRoom, enter, classPref, modePref } from './lobby.js'
 import { Match, TEAMS, homeStars } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
@@ -29,7 +29,8 @@ const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.
 // ?room=CODE joins a match BEFORE anything is built, because the room decides
 // the seed and the seed decides the arena. With no room, or a room that could
 // not be reached, this is the solo drone range and nothing below changes.
-wireMenu()
+// PLAY SOLO only exists behind ?solo: the loadout the first time, then a resume.
+wireMenu(() => started ? enter() : loadout.show())
 const net = await joinFromLocation()
 // A deathmatch is people shooting people. Drones stay home unless asked for.
 if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount = 0
@@ -38,10 +39,14 @@ if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount 
 // one. The tuner panel shows it and can reroll it (buildSeedRow below).
 // The map sets the room's size and its rocks (src/maps.js): a room's comes
 // from the server, solo's from ?map= or the menu.
-const mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
+// A room's host can change its game and map (lobby.js wireRoom), so in a room
+// all three are `let`: setArena below swaps them.
+let mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
 // Deathmatch or Team: a room's from the server, solo's from ?mode= or the menu.
-const modeKey = net ? modePref.resolve(net.mode) : modePref.picked('mode')
-const world = new World(scene, net ? net.seed : seedFromLocation())
+let modeKey = net ? modePref.resolve(net.mode) : modePref.picked('mode')
+let arenaObjects = scene.children.slice()
+let world = new World(scene, net ? net.seed : seedFromLocation())
+arenaObjects = scene.children.filter(o => !arenaObjects.includes(o))
 // The seed is shared so the ROCKS match; the play stream must not be, or every
 // client draws the same "random" spawn and the whole room materialises on one
 // spot, inside each other. Build and play are separate streams for exactly
@@ -272,7 +277,9 @@ if (net) document.body.classList.add('room')
 // Ours, not read back off the roster: hello carried this same value, and the
 // roster's copy is a round trip behind a second C.
 let wantClass = classPref.picked('class')
-const classRow = wireClasses(wantClass, c => {
+// The loadout screen (lobby.js) is the big pick, right before your first
+// spawn; C and the death screen's pill are the small ones after that.
+const loadout = wireLoadout(wantClass, c => {
   wantClass = c
   net?.send({ t: 'cls', c })
   drawClassNote()
@@ -282,22 +289,22 @@ const applyClass = () => {
   drawClassNote()
 }
 combat.setClass(wantClass)
-// C cycles, and goes through the row so the menu shows the same pick. Dead
-// counts: the death screen is the obvious moment, and it says so.
+// C cycles, through the loadout's own pick so every place that shows the
+// class agrees. Dead counts: the death screen is the obvious moment.
 const CLASS_KEYS = Object.keys(CLASSES)
 const nextClass = k => CLASS_KEYS[(CLASS_KEYS.indexOf(k) + 1) % CLASS_KEYS.length]
-input.onClass = () => { if (inGame()) classRow.pick(nextClass(wantClass)) }
+input.onClass = () => { if (inGame()) loadout.pick(nextClass(wantClass)) }
 const nextCls = document.getElementById('nextcls')
-const downCls = document.getElementById('downcls')
-/** "MARKSMAN next life" beside the guns, on the death screen, and in the menu. */
+const downPill = [...document.querySelectorAll('#downcls i')]
+const downHint = document.getElementById('downhint')
+/** "MARKSMAN next life" beside the guns, and the death screen's pill. */
 function drawClassNote() {
   const pending = started && wantClass !== combat.cls
   const label = CLASSES[wantClass].label
-  const other = CLASSES[nextClass(wantClass)].label
   nextCls.hidden = !pending
   nextCls.textContent = `${label} next life`
-  downCls.textContent = pending ? `${label} next life · C to change` : `C for ${other} next life`
-  classRow.note(wantClass, pending)
+  for (const i of downPill) i.classList.toggle('on', i.dataset.k === wantClass)
+  downHint.textContent = `next life · C to switch`
 }
 drawClassNote()
 
@@ -339,12 +346,49 @@ const match = net ? new Match({
     status: document.getElementById('roomstat'),
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
+    arena: () => setArena(net.map, net.seed, net.mode),
   },
 }) : null
 if (match) {
   const lobby = document.getElementById('lobby')
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
   lobby.querySelector('.minus').addEventListener('click', () => match.setBots(match.botCount - 1))
+  // START (host, before the round) or ENTER: the loadout the first time, then
+  // just back in. START is sent first, so the room has started by the time
+  // the `in` from deploy() arrives.
+  wireRoom(net, () => {
+    if (!net.started && net.isHost) net.send({ t: 'start' })
+    if (started) enter()
+    else loadout.show()
+  })
+}
+
+/**
+ * A new arena in place: the room's host changed the game or the map (before
+ * the start, at once; after it, at the next round). The old world's objects
+ * leave the scene and a new World is built from the room's seed, then
+ * everything holding the old one is pointed at the new one. A page reload
+ * would be simpler and cannot be had: everyone reloading at once empties the
+ * room for a moment, and an empty room forgets its bots and its host.
+ *
+ * Nothing is disposed. A map change is a handful a session, and the stars'
+ * textures are shared across builds (world.js), so freeing them is a risk for
+ * no gain worth having.
+ */
+function setArena(map, seed, mode) {
+  for (const o of arenaObjects) scene.remove(o)
+  mapKey = applyMap(map)
+  modeKey = modePref.resolve(mode)
+  const before = scene.children.slice()
+  world = new World(scene, seed)
+  arenaObjects = scene.children.filter(o => !before.includes(o))
+  world.play = mulberry32(randomSeed())
+  player.world = combat.world = fx.world = BR.world = world
+  BR.modeKey = modeKey
+  match.setWorld(world)
+  // Out of the old arena. In the game the round's respawn follows at once
+  // (match._round); in the lobby this is the backdrop's new rock.
+  player.spawn(startStar())
 }
 camera.position.copy(player.pos).addScaledVector(player.aimDir, -CFG.camDist)
 
@@ -458,6 +502,7 @@ let menuUp = null
 let viewShift = null
 function showMenu(on) {
   if (on !== menuUp) document.body.classList.toggle('menu', (menuUp = on))
+  if (!on) document.body.classList.remove('loadout') // in: the loadout is done with
   const shift = on && innerWidth > 760 ? -Math.round(innerWidth * 0.2) : 0
   if (shift === viewShift) return
   viewShift = shift

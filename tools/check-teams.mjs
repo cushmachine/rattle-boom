@@ -9,7 +9,9 @@
 // human is a BODY only once they send `in` (the client does when it leaves
 // the lobby for the arena), so one still in the lobby pushes no bot out at the
 // cap and holds no slot on their side. Every client here goes in straight
-// after its welcome unless the test says otherwise.
+// after its welcome unless the test says otherwise. Since protocol 5: nothing
+// scores until the host sends `start`, and the game and map are the host's
+// (`settings`): at once before the start, at the next round after it.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
@@ -35,7 +37,7 @@ function client(room, hello) {
     if (i >= 0) waiters.splice(i, 1)[0].resolve(m)
     else inbox.push(m)
   }
-  const next = (test, ms = 4000) => {
+  const next = (test, ms = 8000) => { // 8 s: a cold wrangler dev DO has taken over 4
     const i = inbox.findIndex(test)
     if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0])
     return new Promise((resolve, reject) => {
@@ -112,6 +114,18 @@ r = await roster(a, ro => !entry(ro, wc.you))
 check(r && fair(r), `C leaves -> bots rebalance: ${r && show(r)}`)
 
 // ---- Credit ----------------------------------------------------------------
+// A death before the start counts for nothing; the host starts the round.
+a.drain(); b.drain()
+a.send({ t: 'died', id: r.find(x => x.bot).id, by: wa.you })
+const early = await b.next(m => m.t === 'died', 600).catch(() => null)
+check(!early, 'a death before START is not scored or relayed')
+b.send({ t: 'start' })
+const notHost = await a.next(m => m.t === 'round', 600).catch(() => null)
+check(!notHost, 'START from a guest is ignored')
+a.send({ t: 'start' })
+const go = await b.next(m => m.t === 'round' && m.started).catch(() => null)
+await a.next(m => m.t === 'round' && m.started) // the host's copy, so the push below waits for the END
+check(go?.round?.n === 1 && !go.round.over && go.teams?.join() === '0,0', `the host's START -> round 1 from 0: ${JSON.stringify(go?.round)}`)
 const bots = r.filter(x => x.bot)
 const friendOf = (id, t) => r.find(x => x.id !== id && x.team === t)
 const v = bots[0]
@@ -185,6 +199,7 @@ for (const n of ['A', 'B', 'C', 'D']) {
   ms.push(x); mw.push(await x.hello())
 }
 ms[0].send({ t: 'bots', n: 4 })
+ms[0].send({ t: 'start' })
 // Each `in` rides its own socket, so the bots' roster can beat the last one.
 r = await roster(ms[1], ro => ro.filter(x => x.bot).length === 4 && ro.filter(x => x.in).length === 4)
 check(r && sides(r).join() === '4,4', `4 humans + 4 bots -> 4v4: ${r && show(r)}`)
@@ -208,6 +223,52 @@ check(r && fair(r) && crossers.length === 1 && amberHumans.every(w => entry(r, w
 const row = crossers[0] && moved.scores[crossers[0].id]
 check(row && row.k === 0 && row.d === 0, `the bot that crossed starts its row over: ${JSON.stringify(row)}`)
 for (const x of stay) x.ws.close()
+
+// ---- Settings: the host's -------------------------------------------------
+// The first hello seeds them; a guest's are ignored; the host's apply at once
+// before START (a new seed, sides dealt for a team game) and wait for the next
+// round after it, arriving on the round message; the host's job passes on.
+const G = code('ST')
+const ga = client(G, { name: 'A', map: 'corner', mode: 'dm' })
+const gwa = await ga.hello()
+check(gwa.map === 'corner' && gwa.mode === 'dm' && gwa.started === false && !gwa.pending,
+  `the first hello seeds the room: ${gwa.map}/${gwa.mode}, started ${gwa.started}`)
+const gb = client(G, { name: 'B', map: 'blocks', mode: 'team' })
+const gwb = await gb.hello()
+check(gwb.map === 'corner' && gwb.mode === 'dm', 'a later hello proposes nothing')
+ga.drain(); gb.drain()
+gb.send({ t: 'settings', map: 'compact', mode: 'team' })
+check(!(await ga.next(m => m.t === 'settings', 800).catch(() => null)), "a guest's settings are refused (nothing broadcast)")
+ga.send({ t: 'bots', n: 2 })
+await roster(ga, ro => ro.filter(x => x.bot).length === 2)
+ga.send({ t: 'settings', map: 'bigstar', mode: 'team' })
+const s1 = await gb.next(m => m.t === 'settings').catch(() => null)
+check(s1?.map === 'bigstar' && s1.mode === 'team' && s1.seed !== gwa.seed && !s1.pending && fair(s1.roster),
+  `the host's, before START: at once, new seed, sides dealt: ${s1 && show(s1.roster)}`)
+ga.send({ t: 'start' })
+await gb.next(m => m.t === 'round' && m.started)
+ga.send({ t: 'settings', map: 'blocks', mode: 'dm' })
+const s2 = await gb.next(m => m.t === 'settings').catch(() => null)
+check(s2?.map === 'bigstar' && s2.seed === s1.seed && s2.pending?.map === 'blocks' && s2.pending?.mode === 'dm',
+  `the host's, after START: pending ${JSON.stringify(s2?.pending)}, arena unchanged`)
+// To the end of the round: the host's bots trade kills across the sides.
+const gr = s1.roster
+const gk = gr.find(x => x.bot && x.team === 0), gv = gr.find(x => x.bot && x.team === 1)
+let gover = null
+for (let i = 0; i < s1.limit && !gover; i++) {
+  ga.send({ t: 'died', id: gv.id, by: gk.id })
+  gover = await gb.next(m => m.t === 'round' && m.round.over, i === s1.limit - 1 ? 3000 : 60).catch(() => null)
+}
+const gnext = await gb.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+check(gover && gnext?.map === 'blocks' && gnext.mode === 'dm' && gnext.seed !== s1.seed && !gnext.pending &&
+  gnext.roster.every(x => !('team' in x)) && gnext.round.n === 2,
+  `the next round brings it: ${gnext?.map}/${gnext?.mode}, round ${gnext?.round?.n}, no sides`)
+ga.ws.close()
+await gb.next(m => m.t === 'roster' && m.host === gwb.you)
+gb.send({ t: 'settings', map: 'corner', mode: 'dm' })
+const s3 = await gb.next(m => m.t === 'settings').catch(() => null)
+check(s3?.pending?.map === 'corner', 'the host leaves -> the next one owns the settings')
+gb.ws.close()
 
 // ---- Spoofing --------------------------------------------------------------
 // The room's own messages are not relayed from a client, and a hit must come
@@ -240,6 +301,7 @@ if (retire > 0) {
   const rb = client(R, { name: 'B', mode: 'team' })
   const rwb = await rb.hello()
   rb.send({ t: 'bots', n: 1 })
+  rb.send({ t: 'start' })
   const ro = await roster(rb, x => x.some(y => y.bot))
   const foe = ro.find(x => x.bot && x.team !== entry(ro, rwb.you)?.team)
   rb.send({ t: 'died', id: rwb.you, by: foe.id })

@@ -91,3 +91,5 @@ export function applyMap(name) {
 export const mapFromLocation = () => pref.fromLocation('map')
 export const savedMap = pref.saved
 export const saveMap = pref.save
+/** A key from anywhere (the room, a message): itself if it is a map, else the default. */
+export const resolveMap = pref.resolve

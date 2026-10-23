@@ -18,8 +18,8 @@ to eight, humans and AI pilots, first to 25. The gates are still scenery.
 ## Run it
 
 ```sh
-npm start          # solo only, plain static server → http://localhost:8123
-npm run dev        # solo AND rooms: the real Worker locally → http://localhost:8787
+npm start          # static server, no rooms: the landing, and ?solo → http://localhost:8123
+npm run dev        # rooms too: the real Worker locally → http://localhost:8787
 ```
 
 `npm run dev` needs `npm install` once (it is wrangler). Its state goes to your
@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Four arenas, picked on the start screen (or `?map=`):
+Four arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -149,33 +149,41 @@ the rock table rather than the seed.
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
 | `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
 | `T` | tuning panel — frees the cursor so you can reach it |
-| `ESC` | back to the start screen — pauses solo; a room carries on without you |
+| `ESC` | back to the room screen — a room carries on without you (`?solo` pauses) |
 
 ## The start screen
 
-One column, read top to bottom in the order you decide things (2026-10-23):
+Three screens, in the order you go through them (2026-10-23, second pass).
+Everything is a room now: playing alone is a room with AI pilots in it.
 
-1. **callsign** — remembered (`rattleboom.name`).
-2. **game** — Deathmatch or Team.
-3. **map** — Blocks, Compact, Big Star or Corner. Game and map reload the
-   page, so the arena behind the menu is the one you picked.
-4. **class** — Assault or Marksman, with a line under it on what the main gun
-   does.
-5. **play** — CREATE ROOM, PLAY SOLO, or a code and JOIN.
+1. **Landing** — your callsign (remembered, `rattleboom.name`), then
+   **CREATE ROOM**, or a room code and **JOIN**. Nothing else.
+2. **Room** — the code, the invite link, then the room's **game**
+   (Deathmatch / Team) and **map**, the pilots, and **AI pilots − / +**. The
+   host sets all of that and presses **START**; everybody else sees the same
+   rows read-only and WAITING FOR THE HOST until they can **ENTER THE FIGHT**.
+   A change of game or map before the start rebuilds everyone's arena on the
+   spot, so the backdrop is the arena you are about to play; after the start
+   it waits for the next round (see Multiplayer).
+3. **Loadout** — Assault or Marksman, once, just before your first spawn: two
+   cards, your last pick lit, click one or press `1` / `2` and you spawn with
+   it. After that the class is `C`, and the small pill on the death screen
+   (see Classes).
 
-Through an invite link it is a callsign (first visit only), then the room's
-lobby — code, invite link, pilots, AI pilots for the host — then class and
-ENTER THE FIGHT. The room's own game and map stand.
+Through an invite link the landing is skipped: a callsign the first time,
+then the room.
 
 **Nothing runs against you on it.** Behind the menu the arena renders, a
-camera circles your body on its rock and the drones drift, but Combat is not
-given a player, so nothing aims, hits or scores; in a room your body is not
-sent until you go in, so nobody can see or shoot it. Going in is a spawn like
-any other: a fresh rock and the class you picked. ESC brings the menu back:
-solo that is a pause (PLAY SOLO reads RESUME), and a room cannot pause for one
-person, so the lobby says so in red over BACK TO THE FIGHT and your body stays
-where it was. A click on the backdrop does nothing any more; the buttons are
-the way in.
+camera circles your body on its rock and anything in the room moves, but
+Combat is not given a player, so nothing aims at you or hits you; your body
+is not sent until you go in, so nobody can see or shoot it. Going in is a
+spawn like any other: a fresh rock and the class you picked. ESC brings the
+room screen back, and a room cannot pause for one person, so it says so in
+red over BACK TO THE FIGHT and your body stays where it was.
+
+**The old solo range** is still there, off the menu: `?solo` puts its game
+and map rows and PLAY SOLO back on the landing. It is the drone range as it
+always was, and ESC pauses it.
 
 ## The crosshair
 
@@ -201,17 +209,18 @@ the screen. No scope overlay and no viewmodel — the crosshair is the sight.
 
 ## Shooting and being shot
 
-**Classes** (2026-10-23). You pick one on the start screen, and you carry its
-main on `1` and a pistol on `2`. Nobody carries both mains.
+**Classes** (2026-10-23). You pick one on the loadout screen just before your
+first spawn, and you carry its main on `1` and a pistol on `2`. Nobody
+carries both mains.
 
 - **Assault** — the AR and the pistol.
 - **Marksman** — the sniper and the pistol.
 
-Change it on the start screen or with `C` in the game. Either way it is for
-your **next life**: it lands at your next spawn (going in, a death, `R`, a new
-round) and never mid-life, solo and in a room alike. Until then the HUD says
-MARKSMAN next life beside the guns, and the death screen says what `C` would
-give you. In a room the pick goes to the server as `{ t: 'cls' }` and onto the
+After that it is `C`, any time in the game. It is for your **next life**:
+it lands at your next spawn (a death, `R`, a new round) and never mid-life.
+Until then the HUD says MARKSMAN next life beside the guns. Dead is the free
+moment, so the death screen carries a small ASSAULT | MARKSMAN pill with next
+life's lit, and `C` flips it. In a room the pick goes to the server as `{ t: 'cls' }` and onto the
 roster, so the TAB board shows it straight away. `?class=marksman` picks from
 the URL; the last pick is remembered (`rattleboom.class`).
 
@@ -292,20 +301,34 @@ a bolt you had no way to see or hear coming.
 
 ## Multiplayer
 
-**Rooms, not servers.** On the start screen, **CREATE ROOM** makes up a
-five-letter code and puts you in it; **COPY INVITE** gives you the link. Anyone
+**Rooms, not servers.** On the landing, **CREATE ROOM** makes up a
+five-letter code and puts you in it, as its host; **COPY INVITE** gives you the link. Anyone
 who opens it is in the same arena — the room's seed builds the rocks. Up to
 eight bodies, humans and AI pilots together; the room's host (whoever has been
 there longest) adds bots with the **AI pilots − / +** control, and a human
 going in to a full room bumps a bot. Only humans who have gone in count: one
 still in the lobby is on the roster and dealt a side, but takes no body's
-slot and leaves no side a pilot short until ENTER THE FIGHT sends `in`. Every body's class is on the roster and on
-the TAB board; bots get theirs from a coin flip when they are added.
+slot and leaves no side a pilot short until going in sends `in`. Every
+body's class is on the roster and on the TAB board; bots get theirs from a
+coin flip when they are added.
 
-**Two modes**, picked on the start screen above the map (or `?mode=dm`,
-`?mode=team`). A room keeps the mode its first player picked, stored with the
-map and the seed, so a later joiner gets the room's whatever their own picker
-says; a room opened before there were modes is a Deathmatch.
+**The host runs the room** (protocol 5). The game and the map are the host's:
+the first hello proposes them (a `?map=` / `?mode=` link, or the creator's
+last pick), and after that only the host's `settings` message changes them —
+anybody else's is dropped. Before the host's `start` a change applies at
+once: a fresh seed, sides dealt again if the mode changed, and every client
+rebuilds its arena in place (`setArena` in `main.js`; a page reload would
+empty the room for a moment, and an empty room forgets its bots and its
+host). Nothing scores before `start`, so bots can fight in the backdrop
+without it counting. After `start` a change is held as `pending`, shown in
+the room screen as "CORNER · TEAM from the next round", and arrives with the
+next round's `round` message: everyone rebuilds, then respawns into it. The
+host is the oldest human in the room, so when the host leaves the next
+oldest gets the controls, pending change and all; when the room empties it
+goes back to setup.
+
+**Two modes**, the host's pick in the room (or seeded by `?mode=dm`,
+`?mode=team`). A later joiner gets the room's whatever their own link says.
 
 - **Deathmatch**: everybody for themselves, first to 25, eight seconds on the
   scoreboard, go again, as it always was.
@@ -319,7 +342,8 @@ says; a room opened before there were modes is a Deathmatch.
   Each side **spawns near its own gate**: on the stars nearest it, of the ones
   nearer it than the other gate (in Corner, the ones down its own arm). The
   score is the side's total, first side to 25 (`TEAM_LIMIT` in
-  `server/worker.js`; `--var TEAM_LIMIT:5` shortens it under `wrangler dev`),
+  `server/worker.js`; `--var TEAM_LIMIT:5` shortens it under `wrangler dev`,
+  and `KILL_LIMIT` a deathmatch's),
   shown in the HUD's score line, on the TAB board in two blocks with the totals
   big, and in the round-over banner in the winner's colour. Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and
@@ -683,6 +707,7 @@ and `BR.dt()` from the browser console. `BR.world.seedText` is the room you are
 standing in.
 
 The sim only steps once you are in (see The start screen), and a headless
-browser has no pointer lock: a test goes in with `BR.input.locked = true`,
-which is also what `input.held()` reads. `BR.started()` says whether the first
+browser has no pointer lock: a test clicks through to the loadout, clicks a
+card, then goes in with `BR.input.locked = true`, which is also what
+`input.held()` reads. `BR.started()` says whether the first
 spawn has happened, `BR.wantClass()` what the next one will be.

@@ -14,7 +14,7 @@
 //
 // Everything a client sends is broadcast to everyone else with `from` stamped
 // on it. The only messages this object reads are the ones that change what it
-// owns: hello, in, cls, bots, died. A hello from another build (PROTOCOL in
+// owns: hello, in, cls, bots, died, settings, start. A hello from another build (PROTOCOL in
 // src/net.js) gets `reload` and a closed socket instead of a welcome.
 //
 // A hello puts you in the room, on the roster and (team mode) on a side; `in`
@@ -24,9 +24,16 @@
 // their side a pilot short (2026-10-23). In is for good: ESC back to the lobby
 // leaves the body out there (match.js, deployed), so it keeps its slot.
 //
-// Two modes, picked by the room's first hello and kept with it like the map:
-// 'dm', everybody for themselves, and 'team', two sides named after the gates
-// (0 CYAN, 1 AMBER). In team mode this object deals the sides: a human joins
+// The room's GAME and MAP are the host's (2026-10-23, protocol 5). The first
+// hello proposes them (a `?map=`/`?mode=` link, or the creator's last pick);
+// after that only the host changes them, with `settings`. Before the host
+// sends `start` a change applies at once: a new seed, everyone's arena rebuilt
+// in place (main.js setArena). Once started it waits for the next round and
+// arrives on the `round` message, so nobody's arena changes under a fight.
+// Until `start`, nothing scores: bots may already be fighting in the backdrop.
+//
+// Two modes: 'dm', everybody for themselves, and 'team', two sides named after
+// the gates (0 CYAN, 1 AMBER). In team mode this object deals the sides: a human joins
 // the side with fewer humans and keeps it; bots go where they even things up,
 // and are the only bodies that ever move (_balance).
 
@@ -47,6 +54,10 @@ const CLASSES = ['assault', 'marksman']
 const validCls = c => CLASSES.includes(c)
 // The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
 const MODES = ['dm', 'team']
+// A map key's shape. The room cannot import src/maps.js (it pulls in config
+// for the numbers), so a client that names a map this build does not know
+// builds the default, Blocks (maps.js choice()).
+const validMap = m => typeof m === 'string' && /^[a-z]{3,16}$/.test(m)
 
 // Messages only the room sends. A client sending one is dropped, not relayed.
 const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload'])
@@ -72,6 +83,8 @@ export class Room extends DurableObject {
     this.map = (await st.get('map')) ?? null // set by the first hello (see there)
     this.mode = (await st.get('mode')) ?? null // likewise
     this.teamKills = (await st.get('teamKills')) ?? [0, 0]
+    this.started = (await st.get('started')) ?? false // the host has pressed START
+    this.pending = (await st.get('pending')) ?? null  // { map, mode } for the next round
   }
 
   async fetch(req) {
@@ -117,7 +130,7 @@ export class Room extends DurableObject {
         // The first person in picks the arena; it stays with the room, like
         // the seed, so everyone after builds the same one.
         if (!this.map) {
-          this.map = typeof msg.map === 'string' && /^[a-z]{3,16}$/.test(msg.map) ? msg.map : 'blocks'
+          this.map = validMap(msg.map) ? msg.map : 'blocks'
           this.mode = MODES.includes(msg.mode) ? msg.mode : 'dm'
           await this.ctx.storage.put({ map: this.map, mode: this.mode })
         }
@@ -135,9 +148,8 @@ export class Room extends DurableObject {
         this.scores[me.id].name = me.name
         await this.ctx.storage.put('scores', this.scores)
         ws.send(JSON.stringify({
-          t: 'welcome', you: me.id, seed: this.seed, map: this.map, mode: this.mode, cap: CAP, limit: this._limit(),
-          host: this._host()?.id ?? me.id, roster: this._roster(), scores: this.scores,
-          round: this.round, ...this._teams(),
+          t: 'welcome', you: me.id, cap: CAP, scores: this.scores, round: this.round,
+          ...this._arena(), host: this._host()?.id ?? me.id,
         }))
         this._broadcastRoster()
         return
@@ -152,6 +164,33 @@ export class Room extends DurableObject {
         await this._fit()
         if (this._balance()) await this.ctx.storage.put('bots', this.bots)
         this._broadcastRoster()
+        return
+      }
+
+      case 'settings': {
+        // The host's game and map. Anything else it names is the current one.
+        if (this._host()?.id !== me.id) return
+        const map = validMap(msg.map) ? msg.map : this.map
+        const mode = MODES.includes(msg.mode) ? msg.mode : this.mode
+        if (!this.started) await this._apply(map, mode)
+        else {
+          this.pending = map === this.map && mode === this.mode ? null : { map, mode }
+          await this.ctx.storage.put('pending', this.pending)
+        }
+        this._send(null, { t: 'settings', ...this._arena() })
+        return
+      }
+
+      case 'start': {
+        // The first round, from scratch: whatever the bots did in the backdrop
+        // before this never counted (died, below) and the board starts at 0.
+        if (this._host()?.id !== me.id || this.started) return
+        this.started = true
+        this.round = { n: 1, over: false, winner: null }
+        for (const sc of Object.values(this.scores)) { sc.k = 0; sc.d = 0 }
+        this.teamKills = [0, 0]
+        await this.ctx.storage.put({ started: true, round: this.round, scores: this.scores, teamKills: this.teamKills })
+        this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), started: true })
         return
       }
 
@@ -191,7 +230,7 @@ export class Room extends DurableObject {
       case 'died': {
         // The victim's owner reports its own death; `by` is whoever it says
         // killed it. Scores only move while a round is live.
-        if (this.round.over) return
+        if (this.round.over || !this.started) return
         const victim = String(msg.id ?? me.id)
         const by = msg.by ? String(msg.by) : null
         if (!this._owns(me, victim)) return
@@ -247,9 +286,15 @@ export class Room extends DurableObject {
       this.scores = {}
       this.round = { n: 1, over: false, winner: null }
       this.teamKills = [0, 0]
+      // Back to setup: whoever opens it next is the host, and starts it.
+      this.started = false
+      this.pending = null
     } else this._balance(ws)
     // The team totals stay: a side's kills are the side's, not the leaver's.
-    await this.ctx.storage.put({ scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills })
+    await this.ctx.storage.put({
+      scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills,
+      started: this.started, pending: this.pending,
+    })
     // ...and retire it in an hour if nobody comes back (see alarm). Replaces a
     // pending intermission, which an empty room has no use for.
     if (empty) await this.ctx.storage.setAlarm(Date.now() + (Number(this.env.RETIRE_MS) || RETIRE))
@@ -278,8 +323,13 @@ export class Room extends DurableObject {
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
     this.teamKills = [0, 0]
     this.round = { n: this.round.n + 1, over: false, winner: null }
+    // The host's change waiting since mid-round lands now, with the new round:
+    // the round message carries the arena, and every client rebuilds before
+    // it respawns anybody.
+    const change = this.pending
+    if (change) await this._apply(change.map, change.mode)
     await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
-    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams() })
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), ...(change ? this._arena() : {}) })
   }
 
   // ------------------------------------------------------------------ helpers
@@ -315,7 +365,51 @@ export class Room extends DurableObject {
     if (changed) await this.ctx.storage.put({ bots: this.bots, scores: this.scores })
   }
 
-  _limit() { return this.mode === 'team' ? Number(this.env.TEAM_LIMIT) || TEAM_LIMIT : KILL_LIMIT }
+  _limit() {
+    return this.mode === 'team' ? Number(this.env.TEAM_LIMIT) || TEAM_LIMIT : Number(this.env.KILL_LIMIT) || KILL_LIMIT
+  }
+
+  /** Everything a client builds its arena and its lobby from. */
+  _arena() {
+    return {
+      map: this.map, mode: this.mode, seed: this.seed, limit: this._limit(),
+      started: this.started, pending: this.pending,
+      host: this._host()?.id ?? null, roster: this._roster(), ...this._teams(),
+    }
+  }
+
+  /**
+   * Make `map` and `mode` the room's: a fresh seed (a new arena, not the old
+   * rocks in a new room), and, if the mode changed, everyone dealt again —
+   * sides for a team game, none for a deathmatch. Team totals start over.
+   */
+  async _apply(map, mode) {
+    const was = this.mode
+    this.map = map
+    this.mode = mode
+    this.seed = (Math.random() * 4294967296) >>> 0
+    this.pending = null
+    this.teamKills = [0, 0]
+    if (mode !== was) {
+      const humans = this._humans()
+      for (const h of humans) { delete h.team; this._attach(h) }
+      for (const b of this.bots) delete b.team
+      if (mode === 'team') {
+        // In arrival order, the way they would have been dealt joining.
+        for (const h of humans) { h.team = this._joinSide(); this._attach(h) }
+        this._balance()
+      }
+    }
+    await this.ctx.storage.put({
+      map, mode, seed: this.seed, pending: null, teamKills: this.teamKills, bots: this.bots,
+    })
+  }
+
+  /** Write a _humans() entry back onto its socket. */
+  _attach(h) {
+    const { ws, ...me } = h
+    ws.serializeAttachment(me)
+  }
 
   /** The team totals, for a message, in team mode only. */
   _teams() { return this.mode === 'team' ? { teams: this.teamKills } : {} }

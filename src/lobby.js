@@ -1,30 +1,32 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
-import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
+import { MAPS, savedMap, saveMap, mapFromLocation, resolveMap } from './maps.js'
 import { CLASSES } from './combat.js'
 import { MODES } from './match.js'
 import { choice } from './prefs.js'
 
 /** Assault or Marksman: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
-/** Deathmatch or Team, the same way. It decides solo and any room you create. */
+/** Deathmatch or Team, the same way. It seeds any room you create. */
 export const modePref = choice('rattleboom.mode', MODES, 'dm')
 const pickedMode = () => modePref.picked('mode')
 
-// The front door. It reads top to bottom in the order you decide things
-// (2026-10-23): callsign, game, map, class, then one of three ways in:
+// The front door (2026-10-23, second pass, Charles: "add a callsign and create
+// room. THEN pick a map"). Everything is a room now, and alone is a room with
+// AI pilots in it:
 //
-//   CREATE ROOM  — make up a code, put it in the URL, reload into it. There is
-//                  nothing to "create" on the server: the first person through
-//                  a code's door brings the room into existence.
-//   PLAY SOLO    — the drone range, as it always was.
-//   JOIN         — type a friend's code, or just open the link they sent.
+//   LANDING  — callsign, then CREATE ROOM, or a code and JOIN. Nothing else.
+//   ROOM     — the host sets the game and the map and adds AI pilots, then
+//              STARTs; everyone else sees the same rows read-only and waits.
+//   LOADOUT  — Assault or Marksman, once, right before your first spawn.
 //
-// Everything in here is DOM. Nothing behind it runs against you until one of
-// those buttons is pressed (main.js, the loop): a click on the backdrop no
-// longer counts as "enter", because it used to start a game you were still
-// choosing the class for.
+// The old solo drone range is still here behind `?solo` (its game and map
+// rows and PLAY SOLO), off the menu but not deleted.
+//
+// Everything in here is DOM. Nothing behind it runs against you until you
+// have been through the loadout (main.js, the loop).
 
 const $ = id => document.getElementById(id)
+const soloRange = () => new URLSearchParams(location.search).has('solo')
 
 function goRoom(code, map = null, mode = null) {
   const u = new URL(location.href)
@@ -37,19 +39,20 @@ function goRoom(code, map = null, mode = null) {
 }
 
 /**
- * A segmented picker: one button per entry, the current one lit. An entry's
- * `sub` is a quieter second word (the class's gun). Only a click
+ * A segmented picker: one button per entry, the current one lit. Only a click
  * saves — highlighting the current choice on load must not pin it, or a change
  * of default never reaches anyone who has opened the game once.
  *
  * By default a click reloads with the choice in the URL, because solo is
  * already built from the old one (the map). `reload: false` is for a choice
- * the running game can take on the spot (the class): the URL is rewritten in
- * place so a reload keeps it, and `onPick` hands the key over.
+ * that is passed on instead (a room's settings): the URL is rewritten in place
+ * so a reload keeps it, and `onPick` hands the key over. Returns `light(key)`
+ * for whoever has the real answer (the room) to relight it.
  */
 function picker(el, entries, current, save, param, { reload = true, onPick } = {}) {
+  const buttons = []
   const light = k => {
-    for (const b of el.querySelectorAll('button')) {
+    for (const b of buttons) {
       b.classList.toggle('on', b.dataset.k === k)
       b.setAttribute('aria-pressed', b.dataset.k === k)
     }
@@ -67,42 +70,51 @@ function picker(el, entries, current, save, param, { reload = true, onPick } = {
     const b = document.createElement('button')
     b.dataset.k = key
     b.textContent = e.label
-    if (e.sub) b.append(Object.assign(document.createElement('small'), { textContent: e.sub }))
     b.addEventListener('click', () => pick(key))
     el.append(b)
+    buttons.push(b)
   }
   light(current)
-  return pick
-}
-
-/** What each class is for, under the row. The README's Classes, in one line. */
-const CLASS_NOTES = {
-  assault: 'Rifle rounds take time to arrive: lead the target. Pistol on 2.',
-  marksman: 'Sniper rounds land the instant you fire. Pistol on 2.',
+  return { light, buttons }
 }
 
 /**
- * The class row. It sits between the choices above it and the buttons below,
- * the same in solo and in a room; main.js calls this once Combat exists,
- * because a pick has to reach it. Each button names the main gun as well as
- * the class, so nobody has to guess what MARKSMAN carries.
+ * The loadout: two cards, the last pick lit. A card, or 1 / 2, picks it and
+ * goes in; that click is also the gesture the pointer lock needs. main.js
+ * calls this once Combat exists, because a pick has to reach it.
  *
- * Returns `pick(key)`, which is exactly a click on that button: C in the game
- * calls it, so the key and the row can never disagree about what you chose.
- * `note(text)` replaces the line under the row; main.js uses it for "from
- * your next life" once you have been in.
+ * Returns `pick(key)` — the pick without going in, which is what C in the game
+ * and the death screen use, so all three can never disagree — and `show()`.
  */
-export function wireClasses(current, onPick) {
-  const row = $('classes')
-  const entries = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, { label: c.label, sub: c.main }]))
-  const line = row.querySelector('.note')
-  const pick = picker(row.querySelector('.seg'), entries, current, classPref.save, 'class', { reload: false, onPick })
-  row.hidden = false
+export function wireLoadout(current, onPick) {
+  const box = $('loadout')
+  const cards = [...box.querySelectorAll('.card')]
+  const light = k => { for (const c of cards) c.classList.toggle('on', c.dataset.k === k) }
+  let now = current
+  const pick = key => {
+    now = key
+    classPref.save(key)
+    light(key)
+    const u = new URL(location.href)
+    u.searchParams.set('class', key)
+    history.replaceState(history.state, '', u)
+    onPick(key)
+  }
+  const go = key => { pick(key); enter() }
+  const hide = () => document.body.classList.remove('loadout')
+  for (const c of cards) c.addEventListener('click', () => go(c.dataset.k))
+  box.addEventListener('keydown', e => {
+    if (e.key === '1' || e.key === '2') go(Object.keys(CLASSES)[+e.key - 1])
+    if (e.key === 'Escape') hide()
+  })
+  box.querySelector('.back').addEventListener('click', hide)
+  light(current)
   return {
     pick,
-    note: (key, pending) => {
-      line.textContent = CLASS_NOTES[key] ?? ''
-      if (pending) line.append(' ', Object.assign(document.createElement('b'), { textContent: 'From your next life.' }))
+    show() {
+      document.body.classList.add('loadout')
+      light(now)
+      box.querySelector(`.card[data-k="${now}"]`)?.focus()
     },
   }
 }
@@ -111,8 +123,11 @@ function defaultName() {
   return 'Pilot-' + String((Math.random() * 900 + 100) | 0)
 }
 
-/** Wire the solo menu. Returns nothing; its buttons navigate. */
-export function wireMenu() {
+/**
+ * Wire the landing. `onSolo` is PLAY SOLO's, which only `?solo` shows: main.js
+ * decides whether that is the loadout (first time) or a resume.
+ */
+export function wireMenu(onSolo) {
   // The game's keys live on window: typing a name with an R in it must not
   // respawn anybody, a T must not open the tuner, and a C must not swap class.
   const gate = $('gate')
@@ -122,17 +137,22 @@ export function wireMenu() {
   name.value = savedName()
   name.placeholder = 'Pilot-000'
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
-  // On every keystroke, not only on change: a map or game pick reloads the
-  // page, and a name typed but not yet blurred went with it.
+  // On every keystroke, not only on change: a pick that reloads the page
+  // would otherwise take a name typed but not yet blurred with it.
   name.addEventListener('input', keep)
 
-  // The arena: it decides solo play and any room you create; a room you join
-  // keeps its own.
-  picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
-  // The mode, the same way: solo Team is you at the cyan gate against the
-  // drones, and a room created on TEAM is a team room for everyone in it.
-  picker($('modes'), MODES, pickedMode(), modePref.save, 'mode')
+  // ?solo: the drone range's own game and map, as they were. They reload,
+  // because solo is built from them.
+  if (soloRange()) {
+    $('menu').hidden = false
+    $('solorow').hidden = false
+    picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
+    picker($('modes'), MODES, pickedMode(), modePref.save, 'mode')
+    $('foothint').textContent = 'The solo drone range. ESC brings you back here.'
+  }
 
+  // A new room starts on this browser's last game and map (or a ?map= /
+  // ?mode= link's); its host can change both in the room.
   $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap(), pickedMode()) })
   const join = () => {
     const c = $('joinin').value.trim()
@@ -143,7 +163,7 @@ export function wireMenu() {
   }
   $('joingo').addEventListener('click', join)
   $('joinin').addEventListener('keydown', e => { if (e.key === 'Enter') join() })
-  $('solo').addEventListener('click', () => { keep(); enter() })
+  $('solo').addEventListener('click', () => { keep(); onSolo() })
 }
 
 /**
@@ -151,7 +171,7 @@ export function wireMenu() {
  * the rest — the first time, that is your spawn. Chrome rejects a re-lock made
  * too soon after Esc; swallow it, the button can just be pressed again.
  */
-function enter() {
+export function enter() {
   Promise.resolve(document.querySelector('canvas')?.requestPointerLock()).catch(() => {})
 }
 
@@ -177,14 +197,15 @@ function askName() {
 
 /**
  * If the URL names a room, join it before the world is built — the room's seed
- * decides which arena that is. Resolves with a connected Net, or null for solo
- * (no room in the URL, or the room could not be reached: then the menu comes
- * back up with the reason and solo still works).
+ * decides which arena that is. Resolves with a connected Net, or null (no room
+ * in the URL, or the room could not be reached: then the landing comes back
+ * with the reason).
  */
 export async function joinFromLocation() {
   const code = roomFromLocation()
   if (!code) return null
-  // The room has its own game and map, so those rows and the solo buttons go.
+  // The room has its own setup, so the landing's rows and buttons go.
+  $('landing').hidden = true
   $('menu').hidden = true
   $('soloacts').hidden = true
   const name = savedName() || await askName()
@@ -195,7 +216,7 @@ export async function joinFromLocation() {
     await net.connect(name, mapFromLocation() ?? savedMap(), classPref.picked('class'), pickedMode())
   } catch (why) {
     status.textContent = ''
-    $('menu').hidden = false
+    $('landing').hidden = false
     $('soloacts').hidden = false
     $('menuerr').textContent = `could not join ${code}: ${why}`
     return null
@@ -205,7 +226,6 @@ export async function joinFromLocation() {
   lobby.hidden = false
   const acts = $('roomacts')
   acts.hidden = false
-  $('enter').addEventListener('click', enter)
   lobby.querySelector('.copy').addEventListener('click', async () => {
     const link = inviteLink(code)
     try { await navigator.clipboard.writeText(link) } catch {
@@ -221,4 +241,47 @@ export async function joinFromLocation() {
     location.href = u
   })
   return net
+}
+
+/**
+ * The room's setup rows: game and map, which only the host can change, and
+ * the one button. A host's click is a `settings` message, not a change: the
+ * room answers (before the start, a new arena for everybody at once; after
+ * it, a change for the next round) and the rows are drawn from that answer.
+ *
+ *   before the start — host: START.  Guest: WAITING FOR THE HOST, disabled.
+ *   after it         — ENTER THE FIGHT, then (body.started) BACK TO THE FIGHT.
+ *
+ * `onEnter` is main.js's: START and ENTER both lead to the loadout the first
+ * time, and straight back in after that.
+ */
+export function wireRoom(net, onEnter) {
+  const want = () => net.pending ?? { map: resolveMap(net.map), mode: net.mode }
+  const send = change => net.send({ t: 'settings', ...want(), ...change })
+  const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => send({ mode }) })
+  const maps = picker($('roommaps'), MAPS, want().map, saveMap, 'map', { reload: false, onPick: map => send({ map }) })
+  const note = $('setupnote')
+  const btn = $('enter')
+  btn.addEventListener('click', onEnter)
+
+  const draw = () => {
+    const host = net.isHost
+    const w = want()
+    modes.light(w.mode)
+    maps.light(resolveMap(w.map))
+    for (const b of [...modes.buttons, ...maps.buttons]) b.disabled = !host
+    const hostName = net.nameOf(net.host)
+    note.textContent = net.pending
+      ? `${MAPS[resolveMap(net.pending.map)].label} · ${MODES[net.pending.mode]?.label ?? ''} from the next round.`
+      : host ? '' : `${hostName} is the host and sets the game and map.`
+    btn.querySelector('.pre').textContent = net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
+    btn.disabled = !net.started && !host
+    $('foothint').textContent = net.started
+      ? 'ESC brings you back here. C in the game swaps your class for your next life.'
+      : host ? 'Set the game and map, add AI pilots if you want company, then START.'
+        : `Waiting for ${hostName} to start. You pick your loadout when it does.`
+  }
+  for (const t of ['roster', 'settings', 'round']) net.on(t, draw)
+  draw()
+  return draw
 }

@@ -300,6 +300,15 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **The front door is rooms first** (2026-10-23, Charles: "add a callsign and
+  create room. THEN pick a map ... deprecate play solo"). Landing is callsign,
+  CREATE ROOM, JOIN. The room screen carries the game and map, which are the
+  host's (`settings`, protocol 5: at once before START, at the next round
+  after), and AI pilots are how you play alone. A map change rebuilds the
+  arena in place for everyone (`setArena`), so the backdrop is always the room
+  you are in. The class is a full-screen LOADOUT pick before your first spawn,
+  then `C` and a small pill on the death screen. PLAY SOLO lives on behind
+  `?solo`. The look is the same column, bar and type.
 - **The start screen overflows short windows** (was 33, 2026-10-23). The
   column was centred with `place-content: center`, which pushes the top of
   anything taller than the window off-screen where it cannot be scrolled to.
