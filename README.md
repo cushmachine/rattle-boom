@@ -254,7 +254,9 @@ sound or icon of its own. A headshot KILL takes the head off: the corpse's
 head bone collapses, the head goes up in droplets and sparks along the shot, and
 the neck leaks a thin stream that drifts off as the body tumbles. Zoomed in, every shot leaves
 from the eye, so what is under the crosshair is never eaten by a rock lip
-between your eye and your body.
+between your eye and your body. It is *drawn* from low and right of the lens,
+though, closing on the crosshair over its first 40 m: a round leaving the eye
+flies straight down the view and is invisible end-on.
 
 In a room, kills scroll in small at the top right, "X killed Y", at most five
 lines, each fading out after five seconds.

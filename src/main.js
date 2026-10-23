@@ -709,15 +709,21 @@ const _centre = new THREE.Vector3()
 const _aimPoint = new THREE.Vector3()
 const _gun = new THREE.Vector3()
 const _eyeShot = new THREE.Vector3()
+const _drawFrom = new THREE.Vector3()
 function resolveAim() {
   camera.getWorldDirection(_fwd)
   // Zoomed in (the camera is at the eye from ads 0.4 on), shots leave from the
   // eye — see Combat.shotOrigin — unless a rock is between the body and it.
   combat.shotFrom = null
+  combat.drawFrom = null
   if (zoom.ads >= 0.4) {
     _eyeShot.copy(camera.position).sub(player.pos)
     const d = _eyeShot.length()
     if (d < 1e-3 || !world.sweep(player.pos, _eyeShot.divideScalar(d), d + 0.05)) combat.shotFrom = _eyeShot.copy(camera.position)
+    // ...and are DRAWN from where a gun would be, low and right of the lens and
+    // just off the bottom of the zoomed view, so a round flying away down the
+    // view axis is a streak closing on the crosshair rather than nothing.
+    combat.drawFrom = camera.localToWorld(_drawFrom.set(0.22, -0.3, -0.6))
   }
   const skip = Math.max(0, _from.copy(player.pos).sub(camera.position).dot(_fwd))
   _from.copy(camera.position).addScaledVector(_fwd, skip)

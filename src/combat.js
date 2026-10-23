@@ -18,6 +18,10 @@ const _conv = new THREE.Vector3()  // body -> crosshair point, see shotDir
 const _head = new THREE.Vector3()  // a body's head, for headshots
 const _hup = new THREE.Vector3()
 const _hitAt = new THREE.Vector3() // where an AR round connected. Off _stop: trace owns that
+// m over which a zoomed round's drawing closes on its true line (_launchRound).
+// Long enough that the streak comes in at an angle you can see, short enough
+// that it is on the line before anything at fighting range.
+const CONVERGE = 40
 const WHITE = new THREE.Color(0xffffff)
 // How long a drone stays white after a round that did not kill it. Not a CFG
 // dial: it is the frame budget of a flinch, not a thing to argue about.
@@ -190,6 +194,7 @@ export class Combat {
     this.localId = 'me'
     this.aimPoint = null   // where the centre of the screen points; main.js sets it
     this.shotFrom = null   // zoomed: the eye, which shots then leave from (shotOrigin)
+    this.drawFrom = null   // zoomed: where your own shot is DRAWN from (fire, _launchRound)
     this.fx = null         // fx.js: sprays and corpses; main.js sets it
     this.onBodyImpact = null // fn(body, dir): any round landing on a body, cosmetic or not
     this.lastBy = null     // who last hurt you, for the kill credit
@@ -827,7 +832,11 @@ export class Combat {
     this.shots++
     if (w.locked) sfx.overheat(false)
     const origin = this.shotOrigin(player), dir = this.shotDir(player)
-    this.shoot(origin, dir, player.muzzle(), w, this.localId, false)
+    // Zoomed, the body is hidden and its pose is no guide: measured, the hidden
+    // muzzle wandered from above-left of the eye to a metre below it between
+    // runs, and the sniper's streak came in from the top left. main.js hands
+    // over a fixed point low and right of the lens instead.
+    this.shoot(origin, dir, this.drawFrom ?? player.muzzle(), w, this.localId, false)
     this.onFire?.(w, origin, dir)
     return true
   }
@@ -850,7 +859,7 @@ export class Combat {
       const pistol = w.name === 'PISTOL'
       if (mine) pistol ? sfx.pistol() : sfx.laser()
       else sfx.shotAt?.(pistol ? 'PISTOL' : 'AR', origin)
-      this._launchRound(origin, dir, w, owner, cosmetic)
+      this._launchRound(origin, dir, w, owner, cosmetic, mine && this.drawFrom ? muzzle : null)
     }
   }
 
@@ -939,13 +948,15 @@ export class Combat {
     // orange-hot trail where the AR's is a long thin cyan needle. Orange and
     // not amber: amber is a team. Same pool, same flight: _launchRound swaps
     // the geometry and the colours on the way out.
-    const pHead = new THREE.CylinderGeometry(0.07, 0.11, 0.5, 8, 1)
+    // Slimmed the same day: end-on through the 1.4x sight, a 0.22 m white-hot
+    // nose bloomed into exactly the ball the AR had just lost.
+    const pHead = new THREE.CylinderGeometry(0.045, 0.075, 0.5, 8, 1)
     pHead.translate(0, -0.25, 0)
-    const pTail = new THREE.CylinderGeometry(0.11, 0.01, 1, 8, 1, true)
+    const pTail = new THREE.CylinderGeometry(0.075, 0.008, 1, 8, 1, true)
     pTail.translate(0, -0.5, 0)
     this.roundLooks = {
       AR: { head, tail, core: 0xe8fcff, trail: BEAM, alpha: 0.5, len: () => CFG.arTrail },
-      PISTOL: { head: pHead, tail: pTail, core: 0xfff0d0, trail: 0xff6a1e, alpha: 0.75, len: () => CFG.pistolTrail },
+      PISTOL: { head: pHead, tail: pTail, core: 0xffe2b8, trail: 0xff6a1e, alpha: 0.75, len: () => CFG.pistolTrail },
     }
     this.rounds = []
     // 96, not 28: eight shooters at ten rounds a second, each round up to half
@@ -966,12 +977,23 @@ export class Combat {
       this.rounds.push({
         mesh: m, trail, pos: new THREE.Vector3(), dir: new THREE.Vector3(),
         flown: 0, live: false, w: null, owner: null, cosmetic: false, look: null,
+        lead: new THREE.Vector3(), drawDir: new THREE.Vector3(), conv: 0,
       })
     }
     this.nextRound = 0
   }
 
-  _launchRound(origin, dir, w, owner, cosmetic) {
+  /**
+   * `from`, when given, is where the round is DRAWN from (zoomed, your own
+   * shot: Combat.drawFrom). Zoomed, a round leaves the eye straight down the
+   * view, so its trail is end-on and the slug under a pixel — measured,
+   * nothing on screen at all. So the drawn round starts low and right of the
+   * lens and closes on the true line over its first `conv` metres: the
+   * crosshair point, or CONVERGE m out if that is further. A streak that comes
+   * in from the gun's side and meets what you are aiming at. Only the
+   * drawing moves. r.pos, the sweep and every hit stay on the true ray.
+   */
+  _launchRound(origin, dir, w, owner, cosmetic, from = null) {
     const r = this.rounds[this.nextRound = (this.nextRound + 1) % this.rounds.length]
     r.dir.copy(dir)
     r.pos.copy(origin)
@@ -992,9 +1014,17 @@ export class Combat {
     r.mesh.material.color.setHex(look.core)
     r.trail.material.color.setHex(look.trail)
     r.trail.material.opacity = look.alpha
+    r.conv = 0
+    if (from) {
+      r.lead.copy(from).sub(origin)
+      const aim = this.aimPoint ? this.aimPoint.distanceTo(origin) : CONVERGE
+      r.conv = Math.max(8, Math.min(CONVERGE, aim))
+      // The drawn line: from `from` to the point conv down the true one.
+      r.drawDir.copy(r.dir).multiplyScalar(r.conv).sub(r.lead).normalize()
+    }
     r.mesh.position.copy(r.pos)
     r.mesh.visible = false
-    r.mesh.quaternion.setFromUnitVectors(_up, r.dir)
+    r.mesh.quaternion.setFromUnitVectors(_up, r.conv ? r.drawDir : r.dir)
     r.trail.scale.set(1, 0.01, 1)
   }
 
@@ -1048,12 +1078,26 @@ export class Combat {
       r.pos.addScaledVector(r.dir, step)
       r.flown += step
       r.mesh.position.copy(r.pos)
+      if (r.conv) {
+        if (r.flown < r.conv) r.mesh.position.addScaledVector(r.lead, 1 - r.flown / r.conv)
+        else { r.conv = 0; r.mesh.quaternion.setFromUnitVectors(_up, r.dir) }
+      }
       r.mesh.visible = true
       // The trail cannot be longer than the round has flown, or a point-blank
       // shot draws a streak out of the back of your own head.
-      r.trail.scale.y = Math.min(r.look.len(), r.flown)
+      r.trail.scale.y = r.conv ? this._zoomTrail(r) : Math.min(r.look.len(), r.flown)
       if (r.flown >= CFG.arBoltRange) this._kill(r)
     }
+  }
+
+  /**
+   * A zoomed round's trail while it closes on the line. It stops 1.5 m short
+   * of the lens: that last stretch is where perspective turns a hairline into
+   * a bar across the bottom of the view. And it is at least 6 m, because the
+   * pistol's 3.5 m, nearly end-on, came out a 20 px dash under a bright dot.
+   */
+  _zoomTrail(r) {
+    return Math.max(0.5, Math.min(Math.max(r.look.len(), 6), r.flown - 1.5))
   }
 
   /** Rounds that CONNECTED over rounds fired. Three AR hits are three hits. */

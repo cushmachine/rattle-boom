@@ -300,6 +300,14 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **Zoomed, your own tracers were invisible** (2026-10-23, after the tip glow
+  went). A zoomed round leaves the eye straight down the view: trail end-on,
+  slug under a pixel. Now drawn from a point low and right of the lens
+  (`Combat.drawFrom`, main.js) and closed onto the true line by 40 m or the
+  crosshair point, trail stopping 1.5 m short of the lens; hits never move.
+  The sniper's zoomed streak starts there too (the hidden body's muzzle
+  wandered, top left one run, a metre low the next), and the pistol's nose
+  is slimmer, since end-on it bloomed into a ball.
 - **The front door is rooms first** (2026-10-23, Charles: "add a callsign and
   create room. THEN pick a map ... deprecate play solo"). Landing is callsign,
   CREATE ROOM, JOIN. The room screen carries the game and map, which are the
