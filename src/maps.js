@@ -32,7 +32,7 @@ import { choice } from './prefs.js'
 // 'classic' all build the same arena on every client instead of erroring.
 
 export const MAPS = {
-  // BLOCKS (2026-10-08): the Battle Room's own stars, axis-aligned cubes of
+  // BLOCKS (2026-10-08): axis-aligned cubes of
   // 8-16 m. Tight (an 88 m room of small rocks) was "terrible": the body
   // snagged on vertices and changed surface so often the aim kept jumping.
   // Big flat faces fix both, and a room of cubes lined up with the walls reads
@@ -46,7 +46,7 @@ export const MAPS = {
   compact: {
     label: 'COMPACT',
     roomHalf: 66, fieldRadius: 48, starCount: 18, rockTilt: true,
-    rockMin: 2, rockMax: 6, rockGap: 7,     // rocks of 3.5-11
+    rockMin: 3, rockMax: 6, rockGap: 7,     // 6-12 m; under 6 m a turned cube reads as a die
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
   // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
@@ -56,7 +56,7 @@ export const MAPS = {
   bigstar: {
     label: 'BIG STAR',
     roomHalf: 66, fieldRadius: 48, starCount: 14, rockTilt: true,
-    rockMin: 2, rockMax: 4, rockGap: 7,     // rocks of 3.5-7
+    rockMin: 3, rockMax: 4, rockGap: 7,     // 6-8 m, the same floor as Compact
     bigCentre: 10,            // half-side of the star at the origin (a rock of 18)
     bigMin: 5, bigMax: 6.5,   // the others (9-12)
     bigCountMin: 2, bigCountMax: 4,

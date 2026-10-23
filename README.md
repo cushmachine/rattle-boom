@@ -42,10 +42,10 @@ Four arenas, picked on the start screen (or `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
-- **Compact**: a 132 m cube with 18 cubes 4-12 m across, each turned to a
+- **Compact**: a 132 m cube with 18 cubes 6-12 m across, each turned to a
   random angle.
 - **Big Star**: Compact's room with one 20 m cube dead centre, on the line
-  between the gates, and 2-4 more of 10-13 m round it. 14 smaller ones, 4-8 m,
+  between the gates, and 2-4 more of 10-13 m round it. 14 smaller ones, 6-8 m,
   fill in. All of them turned at random. The gates never see each other.
 - **Corner**: a tube. A 44 m junction with three square arms, 28 m across and
   80 m long, out along +X, +Y and +Z. The cyan gate is at the end of one arm,

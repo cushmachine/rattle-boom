@@ -44,8 +44,8 @@ const MODES = ['dm', 'team']
 // Messages only the room sends. A client sending one is dropped, not relayed.
 const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload'])
 
-const BOT_NAMES = ['Wiggin', 'Bean', 'Petra', 'Alai', 'Dink', 'Crazy Tom', 'Shen', 'Hot Soup',
-  'Bonzo', 'Fly Molo', 'Carn', 'Vlad']
+const BOT_NAMES = ['Kestrel', 'Moth', 'Ratchet', 'Juno', 'Pike', 'Sable', 'Halcyon', 'Gizmo',
+  'Wren', 'Cobalt', 'Tango', 'Vesper']
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
