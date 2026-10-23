@@ -66,7 +66,7 @@ export const MAPS = {
   // +Y and +Z, so no arm sees down another: from 2*armHalf past a mouth the
   // rest of every other arm is behind a wall. Gates at the ends of the +X
   // (cyan) and +Z (amber) arms; +Y is open. The walls are most of the floor
-  // here, and every seam and rim stops a crawl: changing walls is a jump.
+  // here, and a crawl goes over every seam and rim (World._seatInRoom).
   // Its stars were cubes already, so they keep their sizes and only tilt.
   corner: {
     label: 'CORNER',

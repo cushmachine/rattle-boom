@@ -4,9 +4,16 @@
 //   node tools/maps-check.mjs [http://localhost:8123] [seed]
 //
 // For each map in src/maps.js:
-//   walls    every wall plane lands, and a crawl along each axis of it stops
-//            dead at the plane's outline (a rim or seam): no motion over the
-//            last 60 fixed steps, still attached to the same wall, inside
+//   walls    every wall plane lands; then from every wall quad, a crawl along
+//            each axis of it and one slant, started 3 m short of where the
+//            seat leaves that plane, CROSSES the seam or rim cleanly (World.
+//            _seatInRoom): attached and inside on every step, no step longer
+//            than the crawl asked for or under a third of it (a hop or a
+//            stall), aim untouched, and the straight ones end square on the
+//            next wall, facing back at you over a seam, away over a rim
+//   seat     the seat is continuous: 40 000 points within a crawl step of the
+//            walls, each against a point 2 mm off; the seat may move at most
+//            2.5x that (a hop at a saddle measured 93x before the fix)
 //   drones   60 s fixed-step: every live drone inside the room every step
 //   sight    Corner only: 200 point pairs per pair of arms, each more than
 //            2*armHalf + junctionHalf out, walls only: every one blocked
@@ -60,57 +67,87 @@ for (const map of maps) {
     const keys = new Set()
     const inp = { dx: 0, dy: 0, running: false, firing: false, held: k => keys.has(k) }
     let landed = 0, crawls = 0
+    const kinds = { seam: 0, rim: 0 }
     for (const wall of walls) {
-      const pos = wall.geometry.getAttribute('position')
       const nrm = new V().fromBufferAttribute(wall.geometry.getAttribute('normal'), 0)
-      const ax = ['x', 'y', 'z'].filter(k => Math.abs(nrm[k]) < 0.5)
-      const quads = []
-      for (let i = 0; i < pos.count; i += 6) {
-        const vs = [0, 1, 2, 3, 4, 5].map(k => new V().fromBufferAttribute(pos, i + k))
-        const lo = vs.reduce((m, v) => m.min(v), vs[0].clone()), hi = vs.reduce((m, v) => m.max(v), vs[0].clone())
-        quads.push({ lo, hi, c: lo.clone().add(hi).multiplyScalar(0.5) })
-      }
-      const covered = q => quads.some(o => ax.every(k => q[k] >= o.lo[k] - 1e-6 && q[k] <= o.hi[k] + 1e-6))
-      for (const { c } of quads) {
+      const quads = W.roomQuads.filter(q => q.wall === wall)
+      let hitOnce = false
+      for (const q of quads) {
+        const c = q.lo.clone().add(q.hi).multiplyScalar(0.5)
         const from = c.clone().addScaledVector(nrm, 20)
-        if (!W.inside(from)) continue
-        const pre = W.sweep(from, nrm.clone().negate(), 21)
-        // Nothing at all means the wall faces the wrong way: FrontSide, and
-        // the raycaster culls back faces.
-        if (!pre) { out.bad.push(`a ray straight at wall ${walls.indexOf(wall)} misses it`); continue }
-        if (pre.object !== wall) continue // a rock in the way
-        P.mode = 'flying'; P.host = null; P.ignore = null; P.ignoreT = 0
-        P.pos.copy(from); P.vel.copy(nrm).multiplyScalar(-CFG.jumpSpeed)
-        keys.clear()
-        for (let i = 0; i < 300 && P.mode === 'flying'; i++) P.update(dt, inp)
-        if (P.mode !== 'attached' || P.host !== wall) { out.bad.push(`no landing on wall ${walls.indexOf(wall)}`); continue }
-        landed++
-        const land = P.pos.clone()
-        for (const k of ax) for (const sgn of [1, -1]) {
-          const dir = new V(); dir[k] = sgn
-          P.mode = 'attached'; P.host = wall; P.pos.copy(land); P.normal.copy(nrm)
-          P.aimDir.copy(dir); P.heading.copy(dir); P.headingN.copy(nrm)
+        if (!hitOnce && W.inside(from)) {
+          const pre = W.sweep(from, nrm.clone().negate(), 21)
+          // Nothing at all means the wall faces the wrong way: FrontSide, and
+          // the raycaster culls back faces.
+          if (!pre) out.bad.push(`a ray straight at wall ${walls.indexOf(wall)} misses it`)
+          else if (pre.object === wall) {
+            P.mode = 'flying'; P.host = null; P.ignore = null; P.ignoreT = 0
+            P.pos.copy(from); P.vel.copy(nrm).multiplyScalar(-CFG.jumpSpeed)
+            keys.clear()
+            for (let i = 0; i < 300 && P.mode === 'flying'; i++) P.update(dt, inp)
+            if (P.mode !== 'attached' || P.host !== wall) out.bad.push(`no landing on wall ${walls.indexOf(wall)}`)
+            else { landed++; hitOnce = true }
+          }
+        }
+        const ax = ['x', 'y', 'z'].filter(k => nrm[k] === 0)
+        const dirs = []
+        for (const k of ax) for (const sgn of [1, -1]) { const d = new V(); d[k] = sgn; dirs.push(d) }
+        { const d = new V(); d[ax[0]] = 1; d[ax[1]] = 0.6; dirs.push(d.normalize()) }
+        const surf = c.clone().addScaledVector(nrm, CFG.playerRadius)
+        if (W._seatInRoom(surf).normal.angleTo(nrm) > 1e-3) continue // quad is all fillet
+        for (const dir of dirs) {
+          let t = 0
+          while (t < 200 && W._seatInRoom(surf.clone().addScaledVector(dir, t + 3)).normal.angleTo(nrm) < 1e-3) t += 0.5
+          if (t >= 200) continue
+          const s0 = W._seatInRoom(surf.clone().addScaledVector(dir, t))
+          P.mode = 'attached'; P.host = s0.object; P.pos.copy(s0.pos); P.normal.copy(nrm); P.bodyUp.copy(nrm); P.landT = null
+          const aim = dir.clone().multiplyScalar(Math.cos(0.2)).addScaledVector(nrm, Math.sin(0.2)).normalize()
+          P.aimDir.copy(aim); P.heading.copy(dir); P.headingN.copy(nrm)
           keys.clear(); keys.add('KeyW')
-          const hist = []
-          for (let i = 0; i < 20000; i++) {
+          const want = CFG.crawlSpeed * dt
+          let last = P.pos.clone(), worst = 0, least = Infinity, kind = null, end = null, ok = true
+          for (let i = 0; i < 150; i++) {
             P.update(dt, inp)
-            hist.push(P.pos.clone())
-            if (hist.length > 61 && hist[hist.length - 61].distanceTo(P.pos) < 1e-9) break
+            const m = P.pos.distanceTo(last) / want
+            worst = Math.max(worst, m); least = Math.min(least, m); last.copy(P.pos)
+            if (P.mode !== 'attached' || !W.inside(P.pos, -1e-3)) ok = false
+            const turn = P.normal.angleTo(nrm)
+            if (!kind && turn > Math.PI / 4) kind = P.normal.dot(dir) > 0 ? 'rim' : 'seam'
+            if (kind && !end && turn > Math.PI / 2 - 1e-3) end = P.normal.clone()
           }
           crawls++
-          const jit = Math.max(...hist.slice(-60).map(p => p.distanceTo(P.pos)))
-          // From the stop, how far along dir until the plane runs out?
-          const q = P.pos.clone().addScaledVector(nrm, -CFG.playerRadius)
-          let edge = 0
-          while (edge < 200 && covered(q)) { q.addScaledVector(dir, 0.05); edge += 0.05 }
-          if (!(P.mode === 'attached' && P.host === wall && jit < 1e-6 && W.inside(P.pos, -1e-3) && edge < 0.5)) {
-            out.bad.push(`crawl on wall ${walls.indexOf(wall)} ${sgn > 0 ? '+' : '-'}${k}: mode ${P.mode}, jitter ${jit}, ${edge.toFixed(2)} m short of the edge`)
+          const slant = dir === dirs[dirs.length - 1]
+          const square = end && Math.abs(end.dot(nrm)) < 2e-3 && (kind === 'rim' ? end.dot(dir) > 0.3 : end.dot(dir) < -0.3)
+          if (kind) kinds[kind]++
+          if (!ok || worst > 1.02 || least < 0.33 || P.aimDir.angleTo(aim) > 1e-9 || (!slant && !square)) {
+            out.bad.push(`crawl ${dir.toArray().map(v => v.toFixed(2))} from ${s0.pos.toArray().map(v => v.toFixed(1))}: ` +
+              `attached+inside ${ok}, steps ${least.toFixed(2)}-${worst.toFixed(2)}x, crossed ${kind}, ended ${end ? end.toArray().map(v => v.toFixed(2)) : 'mid-turn'}`)
           }
         }
       }
     }
-    out.landed = landed; out.crawls = crawls
+    out.landed = landed; out.crawls = crawls; out.kinds = kinds
     if (landed < walls.length) out.bad.push(`${landed} landings for ${walls.length} walls`)
+
+    // --- seat continuity
+    {
+      const rng = mulberry32(5), h = 0.002
+      let worst = 0, at = null
+      for (let i = 0; i < 40000; i++) {
+        const q = W.roomQuads[(rng() * W.roomQuads.length) | 0]
+        const p = new V(q.lo.x + rng() * (q.hi.x - q.lo.x), q.lo.y + rng() * (q.hi.y - q.lo.y), q.lo.z + rng() * (q.hi.z - q.lo.z))
+        p.addScaledVector(q.n, CFG.playerRadius + (rng() - 0.5) * 0.3)
+        for (const k of ['x', 'y', 'z']) if (q.n[k] === 0) p[k] += (rng() - 0.5) * 4
+        if (!W.inside(p)) continue
+        const a = W._seatInRoom(p)
+        if (a.pos.distanceTo(p) > 0.15) continue
+        const d = new V(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize().multiplyScalar(h)
+        const L = W._seatInRoom(p.clone().add(d)).pos.distanceTo(a.pos) / h
+        if (L > worst) { worst = L; at = p }
+      }
+      out.stretch = worst
+      if (worst > 2.5) out.bad.push(`seat jumps ${worst.toFixed(1)}x near ${at.toArray().map(v => v.toFixed(2))}`)
+    }
 
     // --- drones
     W.play = mulberry32(7)
@@ -154,7 +191,7 @@ for (const map of maps) {
   const ok = r.bad.length === 0
   failed ||= !ok
   console.log(`${ok ? 'PASS' : 'FAIL'} ${map}: ${r.walls} walls, ${r.neon} bars, ${r.gates} gates; ` +
-    `${r.landed} landings, ${r.crawls} crawls; ${r.droneSteps} drone steps` + (r.sight ? `; sight ${r.sight}` : ''))
+    `${r.landed} landings, ${r.crawls} crawls over ${r.kinds.seam} seams and ${r.kinds.rim} rims, seat stretch ${r.stretch.toFixed(2)}x; ${r.droneSteps} drone steps` + (r.sight ? `; sight ${r.sight}` : ''))
   for (const m of r.bad.slice(0, 8)) console.log('   ' + m)
   await page.close()
 }

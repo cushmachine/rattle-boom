@@ -15,6 +15,12 @@ const REST_PITCH = 0.2
 
 const MOVE_KEYS = ['KeyW', 'KeyS', 'KeyA', 'KeyD']
 
+// An auto-crawl over the walls must close this many metres on its target every
+// window or it gives up (_approach). At approach speed a window is 6.8 m of
+// crawl, so this only trips on a crawl that is going nowhere.
+const APPROACH_WINDOW = 1   // s
+const APPROACH_GAIN = 1     // m
+
 // The crawl heading's contract with the aim. The aim's tangential projection is
 // sin(angle off the normal) long, so DEAD and TRUST are 6 and 25 degrees off the
 // normal: inside 6 the projection is shorter than one frame of normal wobble and
@@ -343,6 +349,9 @@ export class Player {
     this.stepped += snap.pos.distanceTo(this.pos)
     this.pos.copy(snap.pos)
     this.normal.copy(snap.normal)
+    // The walls are one surface (World._seatInRoom): crawl over a seam or a
+    // rim and the wall under you is a different mesh. A star never changes.
+    this.host = snap.object
     this.crawling = true
     this.crawlPhase += dist
     return true
@@ -380,11 +389,25 @@ export class Player {
     if (MOVE_KEYS.some(k => input.held(k))) return this._abort() // player takes over
     this._look(dt, input)
 
-    if ((this.timer += dt) > CFG.approachTimeout) return this._abort()
-
     const to = this.target.clone().sub(this.pos)
     const dist = to.length()
     if (dist < 0.001) return this._abort()
+
+    this.timer += dt
+    if (this.host.userData.convex) {
+      if (this.timer > CFG.approachTimeout) return this._abort()
+    } else if (dist < 2) {
+      return this._abort() // crawled onto the very wall it was on: arrived
+    } else if (this.timer >= this.progT) {
+      // On a wall the edge can be a whole arm away: from deep in one of
+      // Corner's arms to a star in another is 30-60 m of crawl, and a flat 5 s
+      // gave up on 24 of 150 of them halfway (2026-10-23). So a wall keeps
+      // going for as long as it is closing on the target, and stops the
+      // moment it is not, which is what a dead end looks like.
+      if (dist > this.progD - APPROACH_GAIN) return this._abort()
+      this.progD = dist
+      this.progT = this.timer + APPROACH_WINDOW
+    }
     const dir = to.divideScalar(dist)
 
     if (dir.dot(this.normal) >= 0.06) return this._beginCrouch() // over the edge
@@ -409,6 +432,8 @@ export class Player {
     this.target.copy(aim.point)
     this.targetNormal = aim.normal ? aim.normal.clone() : null
     this.timer = 0
+    this.progD = Infinity
+    this.progT = APPROACH_WINDOW
     if (aim.blocked) this.mode = 'approach'
     else this._beginCrouch()
   }
@@ -565,6 +590,12 @@ export class Player {
     this.host = hit.object
     this.normal.copy(hit.normal)
     this.pos.copy(hit.point).addScaledVector(this.normal, CFG.playerRadius)
+    // Land in a seam and you are seated on its fillet now, not on the next
+    // crawl frame, where it was a half-metre hop (World._seatInRoom).
+    if (!this.host.userData.convex) {
+      const s = this.world.snapToSurface(this.host, this.pos, this.normal)
+      this.pos.copy(s.pos); this.normal.copy(s.normal); this.host = s.object
+    }
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
     // bodyUp is left where flight put it, so _settleLanding rolls you down onto

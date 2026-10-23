@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Null-g third-person shooter. Crawl a rock, point, jump the gap, shoot your friends.",
+  "description": "Null-g third-person shooter. Crawl a star, point, jump the gap, shoot your friends.",
   "scripts": {
     "start": "node tools/serve.mjs",
     "dev": "wrangler dev --port 8787 --persist-to \"${TMPDIR:-/tmp}/rattle-boom-wrangler\"",

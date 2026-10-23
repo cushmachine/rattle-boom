@@ -20,6 +20,10 @@ export const CFG = {
                           // instead of surfaceSmooth (player.js _settleLanding).
                           // Kept apart because a landing starts ~90 deg off,
                           // and the edge dial took 1.6 s to finish one. 0 = cut.
+  seamFillet: 0.9,        // m. The arc a crawl takes round a room's concave
+                          // seam (World._seatInRoom). Rims and stars roll on a
+                          // playerRadius arc; this matches it, so all three
+                          // edges turn the body over the same ~1.4 m.
   poseSmooth: 11,         // stance blending
   stance: 0.35,           // how low you ride while attached. 0 upright, 1 flat
                           // on your belly. Full prone puts your own boot soles
@@ -80,7 +84,9 @@ export const CFG = {
   // --- launching ---
   crouchTime: 0.16,       // gather before every jump. Weight, at the cost of latency.
   approachSpeed: 1.7,     // crawl multiplier while walking itself to an edge
-  approachTimeout: 5,     // give up rather than crawl at an unreachable target
+  approachTimeout: 5,     // give up rather than crawl at an unreachable target.
+                          // A star's: a wall's runs while it makes progress
+                          // (player.js _approach)
 
   // --- camera ---
   camDist: 6.0,

@@ -162,12 +162,6 @@ orientation feel good** — nothing else is worth building until that's answered
 
 ## Known gaps
 
-- Crawling off the end of a **wall** just stops you — walls are flat planes
-  and still use the ray probe, which simply misses past the edge, so you can't
-  crawl around the room's inner corner. Jump instead. Fine for now, wrong
-  eventually. Corner has a lot more of these: every seam along an arm and the
-  rim round every arm's mouth (see Later, "Crawl round room seams").
-
 - Aim uses whatever the camera's crosshair finds first, so a target can pop
   between rocks as the camera settles. Fine at rest, twitchy while the camera
   is still converging after a landing.
@@ -188,15 +182,22 @@ orientation feel good** — nothing else is worth building until that's answered
   shooting at any angle feels right; not enough to test cover, flanking, or
   whether the leg-shield actually works. Those need something that shoots.
 
-- **Crawl round room seams.** Left out of Corner (2026-10-23) on purpose.
-  A concave crawl-over (the floor running into a wall) is a host switch when
-  a step would bring you within `playerRadius` of the other wall, about 20
-  lines, but it is a 90° contact-normal step with no arc: through
-  `surfaceSmooth` 2.5 that is about 225 °/s of camera you did not ask for,
-  over twice the 90-120 °/s comfort line. Pleasant needs a position-driven
-  fillet blend of the normal. The convex wrap round an arm's rim needs a
-  hull-like projection of the solid outside the room. `projectOnHull` must
-  never be pointed at the room: it assumes a convex body.
+- ~~**Crawl round room seams.**~~ Done 2026-10-23, on every map: Charles
+  played Corner and read "the edge blocks your movement" as a bug. The walls
+  are seated as one surface from inside (`World._seatInRoom`): the nearest
+  point `playerRadius + seamFillet` clear of every wall, then back toward the
+  body. Rims roll on a `playerRadius` arc like a star's edge; seams swing round
+  a 0.9 m fillet, which is the position-driven blend the 225 °/s step wanted.
+  Crossing every edge of Corner hands off: 85 °/s peak camera in a seam, 62
+  over a rim, worst frame 1.4 degrees, aim drift 0; Blocks' seams 55. Two
+  ways of finding that point were tried and dropped, both pushing off one wall
+  after another: nearest first hopped 0.2 m at the 12 saddles where an arm's
+  seam runs out at its mouth, and one fixed order bumped 0.4 m at every join
+  between two quads of one flat wall. It searches the creases instead.
+  `resolveAim`'s round-the-corner rule went with it, and bots stopped stalling
+  at rims. Original note: a concave crawl-over is a 90° contact-normal step
+  that needs a fillet; the convex wrap round a rim needs a hull-like
+  projection of the solid outside the room.
 
 - Lasers + leg armor + death/respawn
 - Flash-freeze: head/chest kill, limbs impair
@@ -262,8 +263,9 @@ Not started. Notes on where each one lives, so whoever picks it up starts warm.
     A room is now a union of boxes and the walls are its boundary, one flat
     mesh per plane, so the cube maps run the same code (pixel- and
     drone-path-identical to before). The convex-or-not question was answered
-    by not crawling round seams at all: every seam and rim stops a crawl, as
-    the cube's edges always have, and changing walls is a jump. Measured: 600
+    by not crawling round seams at all: every seam and rim stopped a crawl, as
+    the cube's edges always had, and changing walls was a jump (crawling over
+    them came later the same day, see Later). Measured: 600
     of 600 deep point pairs in different arms blocked by a wall; the deepest
     two arms see into each other is 22 m past the mouth. Original note: a room
     that bends, so the two ends cannot see each other and a fight has to come

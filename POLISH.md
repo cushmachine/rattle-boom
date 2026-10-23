@@ -264,12 +264,6 @@ The bar: it should look and feel epic. Not "the test passes".
    says the AR is "a 15-round kill, 1.4 s held"; at arPlayerDamage 20 it is
    5 rounds, 0.4 s. README said 15 too (fixed there 2026-10-23).
 
-34. **Bots stall round Corner's corners.** `bots.js _relocate` has its own copy
-   of the horizon rule, so a bot on a wall that picks a star in another arm
-   marks it `blocked`, auto-crawls into the rim and sits there for the whole
-   5 s `approachTimeout`. The player's `resolveAim` got the wall-behind rule
-   (2026-10-23); the bot wants the same: skip a star behind a wall's plane.
-
 35. **Corner's gate lamps blow a nearby rock out to white.** The lamp is 30 m
    out from the gate at the cube's 1400, and in a 28 m tube a star can sit 10 m
    from it. Scaling the lamp with the gate (tried 2026-10-23, 440) did not fix
@@ -298,6 +292,11 @@ The bar: it should look and feel epic. Not "the test passes".
    under a pixel and the 9 m trail is a faint hair. Crisp up close, which was
    the ask; if far rounds get lost in play, `arTrail` and the trail's 0.5
    opacity are the dials, not a sprite.
+44. **Corner's rim bars hide the body as it rolls over a rim.** The neon bar
+   on an arm's mouth stands out of the rim into the room, and the camera,
+   behind and above, sees the figure go behind it for the middle of the roll
+   (screenshot 2026-10-23, crawling over a rim with the seams work). Brief and
+   readable, but it is the one moment of a crossing you cannot see yourself.
 
 ## Done
 
@@ -323,6 +322,19 @@ The bar: it should look and feel epic. Not "the test passes".
   class for your next life, solo and in a room (same `{ t: 'cls' }`); the HUD
   says MARKSMAN next life beside the guns and the death screen says what `C`
   does. Applies at the next spawn, never mid-life; solo now queues too.
+- **Bots stall round Corner's corners** (was 34, 2026-10-23). Fell out of
+  crawling over seams and rims: a bot's blocked jump at a star in another arm
+  now crawls over the rim and launches, the way the player's does.
+  `resolveAim`'s round-the-corner rule went with it. Scripted, 126 of 150
+  wall-to-star jumps behind the wall launch (median 1.2 s), 106 land on the
+  star.
+- **SPACE at a star deep in another of Corner's arms timed out** (2026-10-23,
+  same day it appeared). On a wall the auto-crawl no longer has the flat 5 s
+  `approachTimeout`: it keeps going while it closes 1 m a second on the
+  target and stops the moment it does not (a dead end), or within 2 m of it
+  (arrived). Arm-to-arm star jumps: 24 of 150 timed out, now 150 of 150
+  launch (median 1.3 s, max 11.6 s). A star under you keeps the 5 s.
+
 - **The smallest turned cubes read as dice** (was 43, 2026-10-23). Charles:
   do the 6 m cubes. `rockMin` 2 -> 3 on Compact and Big Star, so no turned cube
   is under 6 m across; Corner's were already 7+.
