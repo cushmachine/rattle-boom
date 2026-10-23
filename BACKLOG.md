@@ -45,7 +45,7 @@ orientation feel good** — nothing else is worth building until that's answered
   CYAN and AMBER, a side per body on the roster, humans to the side with fewer
   humans and never moved, bots to the smaller side and moved to keep it within
   one; tags and halos in the side's colour, friendlies always shown; friendly
-  fire off, no toggle; the score per side, first to 50; each side spawns near
+  fire off, no toggle; the score per side, first to 25 (was 50); each side spawns near
   its own gate. Solo Team is CYAN at the cyan gate against the drones. See
   "Multiplayer" in README.md. Original note, pinned 2026-10-09: Two sides
   instead of everyone for themselves: a team per body on the roster

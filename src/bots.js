@@ -36,7 +36,7 @@ const FLY_TURN = 3.2       // rad/s of body it can twist in flight
 const REACT = [0.6, 1.2]   // s from first seeing you to first round (was 0.28-0.6)
 
 class BotInput {
-  constructor() { this.keys = new Set(); this.dx = 0; this.dy = 0; this.firing = false; this.running = false }
+  constructor() { this.keys = new Set(); this.dx = 0; this.dy = 0; this.firing = false; this.running = true }  // bots run, like the default human (shift walks)
   held(code) { return this.keys.has(code) }
 }
 

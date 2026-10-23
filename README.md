@@ -266,7 +266,7 @@ says; a room opened before there were modes is a Deathmatch.
   the room pays no kill for a teammate's death even if a client claims one.
   Each side **spawns near its own gate**: on the stars nearest it, of the ones
   nearer it than the other gate (in Corner, the ones down its own arm). The
-  score is the side's total, first side to 50 (`TEAM_LIMIT` in
+  score is the side's total, first side to 25 (`TEAM_LIMIT` in
   `server/worker.js`; `--var TEAM_LIMIT:5` shortens it under `wrangler dev`),
   shown in the HUD's score line, on the TAB board in two blocks with the totals
   big, and in the round-over banner in the winner's colour. Teammates' tags

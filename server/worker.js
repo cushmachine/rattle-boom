@@ -28,10 +28,10 @@ import { PROTOCOL } from '../src/net.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
 const KILL_LIMIT = 25    // first to this wins the round
-// The same for a side's total. 50 because a full 4v4 room then plays about as
-// long a round as a deathmatch to 25, which ends with ~90 kills on the board.
+// The same for a side's total. Was 50 (a 4v4 round as long as a deathmatch to
+// 25); Charles 2026-10-23: games to 25, teams too.
 // A dial: `--var TEAM_LIMIT:5` (wrangler dev) shortens it to test the banner.
-const TEAM_LIMIT = 50
+const TEAM_LIMIT = 25
 const INTERMISSION = 8e3 // ms on the scoreboard before the next round
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
