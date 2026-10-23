@@ -1,7 +1,7 @@
 # Rattle Boom
 
 A null-g third-person shooter. A closed room with a gate at either end — a
-cube, or a tube of three arms — and rocks floating in it. Crawl a surface,
+cube, or a tube of three arms — and stone cubes floating in it. Crawl a surface,
 point at another, jump the gap — and shoot things on the way across.
 
 It started as a movement test for one question, and that question still governs
@@ -42,19 +42,30 @@ Four arenas, picked on the start screen (or `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
-- **Compact**: a 132 m cube with 18 rocks.
-- **Big Star**: Compact's room with one rock of radius 18 dead centre, on the
-  line between the gates, and 2-4 more of 9-12 round it. 14 smaller rocks
-  fill in. The gates never see each other.
+- **Compact**: a 132 m cube with 18 cubes 4-12 m across, each turned to a
+  random angle.
+- **Big Star**: Compact's room with one 20 m cube dead centre, on the line
+  between the gates, and 2-4 more of 10-13 m round it. 14 smaller ones, 4-8 m,
+  fill in. All of them turned at random. The gates never see each other.
 - **Corner**: a tube. A 44 m junction with three square arms, 28 m across and
   80 m long, out along +X, +Y and +Z. The cyan gate is at the end of one arm,
-  the amber at the end of another, and the third is open. Nine cube stars are
-  dealt round the arms. No arm sees down another: past about 22 m into an arm
-  the rest of every other arm is behind a wall.
+  the amber at the end of another, and the third is open. Nine cubes, 7-11 m
+  across and turned at random, are dealt round the arms. No arm sees down
+  another: past about 22 m into an arm the rest of every other arm is behind a
+  wall.
+
+Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
+them lined up with the walls; on every other map each one is turned to a
+uniformly random orientation off the seed, and they are kept apart by bounding
+spheres, since a turned cube's corner reaches its half-side times sqrt 3. The
+turned maps' cubes are their old rock radii times 0.55: the same stone star for
+star, and the same spacing (see `src/maps.js`). Crawling one is as clean as a
+Blocks cube: the worst 50 ms of camera over 32 m crawls of every star on four
+seeds is 92-94 deg/s on each map, Blocks 92, and no crawl stalls or slips off.
 
 A map is a handful of numbers in `src/maps.js` (room shape and size, how many
-rocks, how big, how far apart) written into CFG before the world is built; the
-seed still places every rock. A room keeps the map its first player picked,
+stars, how big, how far apart, lined up or turned) written into CFG before the
+world is built; the seed still places and turns every star. A room keeps the map its first player picked,
 stored with its seed on the server, so everyone who joins builds the same
 arena whatever their own picker says.
 
@@ -94,8 +105,8 @@ The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 
 ## The seed
 
-Every rock in the room — where it sits, how big it is, which way its facets
-were cut, even the grain of its texture — comes out of one 32-bit number. The
+Every star in the room — where it sits, how big it is, which way it is
+turned, even the grain of its texture — comes out of one 32-bit number. The
 HUD shows it, the start screen shows it, and `?seed=deadbeef` in the URL builds
 that exact room again. The tuner panel (**T**) has a box to type one in and a
 **roll** button for a room nobody has seen.

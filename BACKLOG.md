@@ -28,7 +28,19 @@ orientation feel good** — nothing else is worth building until that's answered
   or check `_humans()` first. Rejoining an old link after that gets a fresh
   room with a new seed, which is fine.
 
-- **Every obstacle a cube, at random alignments.** Pinned 2026-10-09. Blocks
+- ~~**Every obstacle a cube, at random alignments.**~~ Done 2026-10-23. Every
+  star on every map is a cube (`cubeGeometry` in src/world.js; the clipped-rock
+  generator is gone). Blocks keeps them lined up, every other map has
+  `rockTilt` and turns each one to a uniformly random orientation off
+  `world.rng`, baked into the vertices. Turned cubes are placed by bounding
+  spheres of half-side * sqrt 3, Corner's at least 3 m off its arm walls by the
+  same reach. Sizes are the old rock radii * 0.55 (a rock held 1.29 r^3 of stone,
+  the cube holds 1.33 r^3, and its corner reaches 0.95 r, so the same gaps):
+  Compact 4-12 m, Big Star 4-8 m with a 20 m centre and 10-13 m big ones,
+  Corner unchanged at 7-11 m. Crawling a turned cube measures the same as a
+  Blocks one (worst 50 ms 92-94 deg/s, Blocks 92; no stalls). PROTOCOL 3, since
+  every non-Blocks seed builds another room. See "Maps" in README.md.
+  Original note, pinned 2026-10-09: Blocks
   showed cubes crawl far better than clipped rocks (big flat faces, no
   vertices to snag on, the aim stops jumping), so try cubes on every map,
   rotated at random rather than lined up with the walls. Notes:

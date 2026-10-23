@@ -12,7 +12,7 @@
 // Prints, per map: 20 scripted landings at the default dial (settle time,
 // peak camera rate, worst single frame, aim drift at 1 s), the same 20 with
 // constant mouse yaw (how long the aim's elevation off the face wanders), and
-// the worst 50 ms of camera rotation crawling with W held over a few rocks.
+// the worst 50 ms of camera rotation crawling with W held over a few stars.
 import { createRequire } from 'node:module'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,7 +25,9 @@ const { chromium } = req('playwright')
 
 const SEED = 'deadbeef'
 const LANDINGS = 20
-const MAPS = ['blocks', 'compact']
+// Blocks' cubes are lined up with the walls, every other map's are turned at
+// random (2026-10-23): all four, so a tilted crawl reads against Blocks'.
+const MAPS = ['blocks', 'compact', 'bigstar', 'corner']
 
 const med = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor((s.length - 1) / 2)] }
 const p90 = a => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.ceil(0.9 * s.length) - 1)] }
@@ -60,7 +62,7 @@ async function measure(page, map) {
       if (!b) continue
       calm.push(a); fight.push(b)
     }
-    // Crawl: the four biggest rocks, which have the most edges to cross.
+    // Crawl: the four biggest stars, which have the most faces to cross.
     const big = BR.world.stars.map((s, i) => [s.userData.radius, i]).sort((x, y) => y[0] - x[0]).slice(0, 4)
     const crawls = big.map(([, i]) => { S.reseed(7); return S.crawl(i, 12) })
     return { calm, fight, crawls }

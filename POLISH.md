@@ -302,6 +302,13 @@ The bar: it should look and feel epic. Not "the test passes".
    the ask; if far rounds get lost in play, `arTrail` and the trail's 0.5
    opacity are the dials, not a sprite.
 
+43. **The smallest turned cubes read as dice.** Compact's and Big Star's stars
+   are the old rocks' mass, so their smallest are 4 m cubes, and from across
+   the room a tumbling 4 m cube looks like a crate someone dropped, where a
+   4 m chip of rock read as debris. Lifting the floor to a 6 m cube (rockMin 3)
+   costs a little cover and a few seeds' crawl gaps; try it in play first.
+   Found 2026-10-23 with the cubes.
+
 ## Done
 
 - **The pistol sounds and looks like the AR** (was 31, 2026-10-23). Its own

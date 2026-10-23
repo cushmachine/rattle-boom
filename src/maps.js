@@ -2,16 +2,30 @@ import { CFG } from './config.js'
 import { choice } from './prefs.js'
 
 // Arenas. A map is the handful of numbers the world is built from; the seed
-// still decides where every rock goes inside it, so a (map, seed) pair names
-// one arena. A room picks its map when it is first opened and the server keeps
-// it with the seed (server/worker.js), so everyone who joins builds the same
-// room. Solo plays whatever the menu has selected, or ?map=.
+// still decides where every star goes inside it, and which way each one is
+// turned, so a (map, seed) pair names one arena. A room picks its map when it
+// is first opened and the server keeps it with the seed (server/worker.js), so
+// everyone who joins builds the same room. Solo plays whatever the menu has
+// selected, or ?map=.
+//
+// Every star is a cube (2026-10-23). rockMin/rockMax/big* are HALF-SIDES. Blocks
+// lines them up with the walls; every other map has rockTilt, and each cube is
+// turned to a random orientation off the build stream. The clipped rocks went
+// because Blocks crawled so much better: big flat faces, nothing to snag on, an
+// aim that is not thrown about by every facet.
+//
+// The tilted maps' sizes are their old rock radii times 0.55. Measured over six
+// seeds, a rock of radius r held 1.29 r^3 of stone (0.61-1.94: the clipping is
+// random); a cube of half-side 0.55 r holds 8 * 0.55^3 = 1.33 r^3. So each map
+// keeps its mass and cover, star for star. And its corner reaches 0.55 r * sqrt 3
+// = 0.95 r, just inside the sphere the rock was placed by, so the same
+// bounding-sphere spacing and the same rockGap leave the same crawl gaps.
 //
 // COMPACT (2026-10-08) is the old 264 m CLASSIC cube at half the side, from
 // the playtest: hitting someone across the big room "still feels like trying
-// to hit a pinhead in motion". Rocks are smaller (a body still has to be able
+// to hit a pinhead in motion". Stars are smaller (a body still has to be able
 // to crawl one) and fewer, and the gaps between them tighter, so it stays a
-// field of rocks rather than a pile.
+// field of stars rather than a pile.
 //
 // CLASSIC itself was retired 2026-10-23. Its key is an alias for BIG STAR, so
 // an old ?map=classic link, a saved 'classic' and a room the server opened as
@@ -26,25 +40,25 @@ export const MAPS = {
   blocks: {
     label: 'BLOCKS',
     roomHalf: 58, fieldRadius: 40, starCount: 14,
-    rockShape: 'cube', rockMin: 4, rockMax: 8, rockGap: 6,
+    rockMin: 4, rockMax: 8, rockGap: 6,
     droneSpawnMin: 20, droneSpawnMax: 50,
   },
   compact: {
     label: 'COMPACT',
-    roomHalf: 66, fieldRadius: 48, starCount: 18, rockShape: 'rock',
-    rockMin: 3.5, rockMax: 11, rockGap: 7,
+    roomHalf: 66, fieldRadius: 48, starCount: 18, rockTilt: true,
+    rockMin: 2, rockMax: 6, rockGap: 7,     // rocks of 3.5-11
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
-  // BIG STAR (2026-10-23): Compact's room, with one big rock dead centre
+  // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
   // between the gates and a few more big ones round it, so the straight line
-  // from gate to gate is never open. Fewer and smaller field rocks than
+  // from gate to gate is never open. Fewer and smaller field stars than
   // Compact, or the big ones stop reading as big.
   bigstar: {
     label: 'BIG STAR',
-    roomHalf: 66, fieldRadius: 48, starCount: 14, rockShape: 'rock',
-    rockMin: 3.5, rockMax: 7, rockGap: 7,
-    bigCentre: 18,            // radius of the star at the origin
-    bigMin: 9, bigMax: 12,    // the others
+    roomHalf: 66, fieldRadius: 48, starCount: 14, rockTilt: true,
+    rockMin: 2, rockMax: 4, rockGap: 7,     // rocks of 3.5-7
+    bigCentre: 10,            // half-side of the star at the origin (a rock of 18)
+    bigMin: 5, bigMax: 6.5,   // the others (9-12)
     bigCountMin: 2, bigCountMax: 4,
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
@@ -53,11 +67,12 @@ export const MAPS = {
   // rest of every other arm is behind a wall. Gates at the ends of the +X
   // (cyan) and +Z (amber) arms; +Y is open. The walls are most of the floor
   // here, and every seam and rim stops a crawl: changing walls is a jump.
+  // Its stars were cubes already, so they keep their sizes and only tilt.
   corner: {
     label: 'CORNER',
     room: 'corner', junctionHalf: 22, armHalf: 14, armLen: 80,
     roomHalf: 102,            // the bounding half-extent, junctionHalf + armLen
-    starCount: 9, rockShape: 'cube', rockMin: 3.5, rockMax: 5.5, rockGap: 5,
+    starCount: 9, rockTilt: true, rockMin: 3.5, rockMax: 5.5, rockGap: 5,
     droneSpawnMin: 15, droneSpawnMax: 45,
   },
 }

@@ -132,10 +132,11 @@ export const CFG = {
   starCount: 26,
   fieldRadius: 95,
   roomHalf: 132,          // m, half the side of a cube room
-  rockMin: 5,             // m, smallest rock radius
+  rockMin: 5,             // m, smallest star's half-side (every star is a cube)
   rockMax: 18,            // m, largest
-  rockGap: 11,            // m of clear space kept between two rocks
-  rockShape: 'rock',      // 'rock' (clipped stone) or 'cube' (axis-aligned stars)
+  rockGap: 11,            // m of clear space kept between two stars
+  rockTilt: false,        // turn each cube to a random orientation (false: lined
+                          // up with the walls, as Blocks has them)
   // The room's shape: 'cube' (±roomHalf) or 'corner', a junction cube of
   // ±junctionHalf with three square arms of half-width armHalf and armLen long
   // running out along +X, +Y and +Z (world.js roomCells).
@@ -143,8 +144,8 @@ export const CFG = {
   junctionHalf: 0,
   armHalf: 0,
   armLen: 0,
-  // Big stars (Big Star): one of radius bigCentre at the origin, between the
-  // gates, then bigCountMin..Max more of bigMin..bigMax. 0 is none.
+  // Big stars (Big Star): one of half-side bigCentre at the origin, between
+  // the gates, then bigCountMin..Max more of bigMin..bigMax. 0 is none.
   bigCentre: 0,
   bigMin: 0,
   bigMax: 0,

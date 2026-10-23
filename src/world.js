@@ -306,13 +306,13 @@ export class World {
     }
   }
 
-  // --------------------------------------------------------------- the rocks
+  // --------------------------------------------------------------- the stars
 
   _stars() {
     const rng = this.rng
     const tex = rockTextures(rng)
 
-    // One material for all 26 rocks. The colour that used to live per-mesh is
+    // One material for every star. The colour that used to live per-mesh is
     // in the vertex colours now, so they share a single shader program and a
     // single set of texture binds — which on a software renderer is free money.
     const rockMat = new THREE.MeshStandardMaterial({
@@ -338,26 +338,34 @@ export class World {
 
     const placed = []
 
-    // Cubes or rocks, by map (src/maps.js). For a cube `r` is its HALF-SIDE,
-    // and two cubes are kept apart by an exact box test rather than their
-    // bounding spheres, so they can pack as close as the gap says.
-    const cubes = CFG.rockShape === 'cube'
-    const overlaps = (p, r, o) => cubes
-      ? Math.abs(p.x - o.p.x) < r + o.r + CFG.rockGap &&
+    // Every star is a cube of half-side `r` (src/maps.js). Lined up with the
+    // walls (Blocks), two are kept apart by an exact box test, so they pack as
+    // close as the gap says. Turned at random (every other map), by bounding
+    // spheres of r * sqrt 3, which a corner can reach: loose, but it is how the
+    // rocks were placed, and maps.js sizes the cubes so the spheres are the
+    // rocks' own. An oriented-box test would pack them tighter than the rocks
+    // ever were and close up the crawl gaps.
+    const tilt = CFG.rockTilt
+    const reach = r => tilt ? r * Math.sqrt(3) : r
+    const overlaps = (p, r, o) => tilt
+      ? p.distanceTo(o.p) < reach(r) + reach(o.r) + CFG.rockGap
+      : Math.abs(p.x - o.p.x) < r + o.r + CFG.rockGap &&
         Math.abs(p.y - o.p.y) < r + o.r + CFG.rockGap &&
         Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
-      : p.distanceTo(o.p) < r + o.r + CFG.rockGap
 
     const place = (p, r) => {
       placed.push({ p, r })
 
       const tint = TINTS[(rng() * TINTS.length) | 0]
-      const geo = cubes ? cubeGeometry(r, tint, rng) : rockGeometry(r, tint, rng)
+      // Drawn only when tilted, so Blocks takes the very same numbers off the
+      // stream as before and every Blocks seed is still the room it was.
+      const turn = tilt ? randomTurn(rng, new THREE.Quaternion()) : null
+      const geo = cubeGeometry(r, turn, tint, rng)
 
       const mesh = new THREE.Mesh(geo, rockMat)
       mesh.position.copy(p)
-      // An OUTER bound either way: spawn probes and drone clearance read it.
-      mesh.userData.radius = cubes ? r * Math.sqrt(3) : r
+      // An OUTER bound: spawn probes and drone clearance read it.
+      mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
       const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
@@ -372,7 +380,7 @@ export class World {
       this.surfaces.push(mesh)
     }
 
-    // Big Star (2026-10-23): one big rock dead centre, on the line between the
+    // Big Star (2026-10-23): one big star dead centre, on the line between the
     // gates, and a few more big ones round it. Placed first, from the same
     // build stream, so the field below packs round them and a (map, seed) pair
     // still names one arena.
@@ -381,7 +389,7 @@ export class World {
       const n = CFG.bigCountMin + Math.floor(rng() * (CFG.bigCountMax - CFG.bigCountMin + 1))
       for (let made = 0, tries = 0; made < n && tries < n * 60; tries++) {
         const r = CFG.bigMin + rng() * (CFG.bigMax - CFG.bigMin)
-        const p = randomInBall(CFG.fieldRadius - r, rng)
+        const p = randomInBall(CFG.fieldRadius - reach(r), rng)
         if (placed.some(o => overlaps(p, r, o))) continue
         place(p, r)
         made++
@@ -389,14 +397,16 @@ export class World {
     }
 
     // Corner deals its stars round the three arms in turn, so each gated arm
-    // gets its share and a team spawn always has rock near its gate. Each sits
-    // at least 3 m off the arm's walls, room to crawl past it.
+    // gets its share and a team spawn always has a star near its gate. Each
+    // sits at least 3 m off the arm's walls however it is turned (a corner
+    // reaches r * sqrt 3, and the arms are only 28 m across): room to crawl
+    // past it, and nothing pokes through a wall.
     const arms = CFG.room === 'corner' ? this.cells.slice(1) : null
     let field = 0, guard = 0
     while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
       const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
       const p = arms
-        ? randomInBox(arms[field % arms.length], r + 3, rng)
+        ? randomInBox(arms[field % arms.length], reach(r) + 3, rng)
         : randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
@@ -599,9 +609,9 @@ function projectOnHull(mesh, p) {
 }
 
 /**
- * The mesh's triangles in local space, built once and cached on it. Thirty-odd
- * of them at detail 0, so the exhaustive nearest-point search is cheaper than
- * the raycast it replaced.
+ * The mesh's triangles in local space, built once and cached on it. A cube is
+ * 24 (each face fanned from its centre), so the exhaustive nearest-point
+ * search is cheaper than the raycast it replaced.
  */
 function hullTris(mesh) {
   if (mesh.userData.tris) return mesh.userData.tris
@@ -625,7 +635,7 @@ function hullTris(mesh) {
 }
 
 /**
- * Rock normals are already world-space — their rotation is baked into the
+ * Star normals are already world-space — their rotation is baked into the
  * vertices. The walls are rotated meshes, so theirs need the normal matrix.
  */
 function worldNormal(hit) {
@@ -816,64 +826,36 @@ function wallGeometry({ a, sign, quads }, panel, origin) {
   return geo
 }
 
-// --------------------------------------------------------------- rock shapes
+// --------------------------------------------------------------- star shapes
 
 /**
- * A rock is the intersection of a dozen random half-spaces. That is convex by
- * construction, which is not cosmetic: `snapToSurface` projects the crawling
- * body onto this hull, and one concave dimple anywhere breaks the seating.
- * A Platonic solid is convex too, but it reads as a die — same facet size all
- * round, same symmetry every rock. Clipped planes give big cleavage faces next
- * to small chipped ones, which is what stone actually looks like.
+ * A Battle Room star: a cube of half-side `h` (2026-10-08). The book's stars ARE
+ * cubes, and they play better than rocks did: a few big flat faces mean fewer
+ * surface changes, nothing to snag on, and an aim that is not thrown about by
+ * every facet you crawl across. Every map's stars are cubes since 2026-10-23;
+ * the clipped rocks are gone.
  *
- * Returned in LOCAL space with no rotation to bake: the clip directions are
- * already random, so there is nothing left to randomise. Scaled at the end so
- * the furthest vertex sits at exactly `r` — spawn probes and the drone
- * clearance test both read `userData.radius` as an outer bound.
+ * `turn` (a quaternion, or null for lined up with the walls) is baked into the
+ * vertices, not set on the mesh: projectOnHull and worldNormal take the mesh's
+ * position as its whole transform, so a rotation on the mesh would seat a
+ * crawling body on the cube as it was before it was turned.
  */
-function rockGeometry(r, tint, rng) {
-  let faces = boxFaces(r * 2.6) // the clip planes all sit inside this, so the
-                                // box is scaffolding and leaves no face behind
-  const n = 12 + ((rng() * 5) | 0)
-  for (let i = 0; i < n; i++) {
-    // Jittered Fibonacci sphere: spread enough that the solid stays bounded,
-    // uneven enough that the facets come out different sizes.
-    const y = 1 - (2 * i + 1) / n
-    const rad = Math.sqrt(Math.max(0, 1 - y * y))
-    const th = i * 2.399963 + rng() * 0.9
-    const dir = new THREE.Vector3(Math.cos(th) * rad, y, Math.sin(th) * rad)
-      .add(randomDir(rng, _rd).multiplyScalar(0.22)).normalize()
-    faces = clipSolid(faces, dir, r * (0.58 + rng() * 0.40))
-  }
-
-  // Normalise the outer extent to exactly r. A cut vertex is the SAME object
-  // in both the clipped face and the cap, so this has to scale each one once:
-  // scaling per face instead applied k twice to every shared vertex and pulled
-  // the solid concave — which silently breaks the crawl, since snapToSurface
-  // projects onto this hull and only a convex body projects continuously.
-  let far = 0
-  for (const poly of faces) for (const v of poly) far = Math.max(far, v.length())
-  const k = r / far
-  const scaled = new Set()
-  for (const poly of faces) {
-    for (const v of poly) {
-      if (scaled.has(v)) continue
-      scaled.add(v)
-      v.multiplyScalar(k)
-    }
-  }
-
+function cubeGeometry(h, turn, tint, rng) {
+  const faces = boxFaces(h * 2)
+  // boxFaces makes every corner afresh per face, so each is turned once.
+  if (turn) for (const poly of faces) for (const v of poly) v.applyQuaternion(turn)
   return polysGeometry(faces, tint, rng)
 }
 
 /**
- * A Battle Room star: an axis-aligned cube of half-side `h` (2026-10-08). The
- * book's stars ARE cubes, and they play better than small rocks: a few big flat
- * faces mean fewer surface changes, nothing to snag on, and an aim that is not
- * thrown about by every facet you crawl across. Same stone as the rocks.
+ * A uniformly random orientation off the build stream (Shoemake's three
+ * numbers). Random Euler angles would bunch the cubes up round the poles; this
+ * favours no axis, so no wall is more likely to have a face square to it.
  */
-function cubeGeometry(h, tint, rng) {
-  return polysGeometry(boxFaces(h * 2), tint, rng)
+function randomTurn(rng, out) {
+  const u = rng(), a = rng() * Math.PI * 2, b = rng() * Math.PI * 2
+  const s = Math.sqrt(1 - u), t = Math.sqrt(u)
+  return out.set(s * Math.sin(a), s * Math.cos(a), t * Math.sin(b), t * Math.cos(b))
 }
 
 /** Faces (CCW-outward polygons) to a textured, tinted, flat-shaded geometry. */
@@ -929,7 +911,6 @@ function polysGeometry(faces, tint, rng) {
 // turns into grey static — the tile aliases against the pixel grid faster than
 // the mip chain can help.
 const UV_METRES = 5.4
-const _rd = new THREE.Vector3()
 
 /** Smooth blotching, so the tint drifts across a rock instead of being flat. */
 function blotch(p, ph) {
@@ -940,62 +921,10 @@ function blotch(p, ph) {
   return 0.5 + v / 3
 }
 
-/** Cut a solid (list of CCW-outward polygons) by the half-space n·v <= d. */
-function clipSolid(faces, n, d) {
-  const EPS = 1e-4
-  const out = []
-  const ring = [] // everything that ended up ON the cut plane
-
-  for (const poly of faces) {
-    const kept = []
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i], z = poly[(i + 1) % poly.length]
-      const da = a.dot(n) - d, dz = z.dot(n) - d
-      if (da <= EPS) kept.push(a)
-      if (Math.abs(da) <= EPS) ring.push(a)
-      if ((da > EPS && dz < -EPS) || (da < -EPS && dz > EPS)) {
-        const cut = a.clone().lerp(z, da / (da - dz))
-        kept.push(cut)
-        ring.push(cut)
-      }
-    }
-    if (kept.length >= 3) out.push(kept)
-  }
-
-  const cap = orderRing(ring, n)
-  if (cap.length >= 3) out.push(cap)
-  return out
-}
-
 /**
- * The cut points, deduplicated and wound CCW as seen from outside. Sorting by
- * angle about the centroid is only valid because the ring is convex — which it
- * is, being the section of a convex solid.
- */
-function orderRing(pts, n) {
-  const uniq = []
-  for (const p of pts) {
-    if (!uniq.some(q => q.distanceToSquared(p) < 1e-6)) uniq.push(p)
-  }
-  if (uniq.length < 3) return []
-
-  const mid = new THREE.Vector3()
-  for (const p of uniq) mid.add(p)
-  mid.multiplyScalar(1 / uniq.length)
-
-  const t = new THREE.Vector3(), b = new THREE.Vector3()
-  basisFor(n, t, b)
-  const rel = new THREE.Vector3()
-  return uniq
-    .map(p => ({ p, a: Math.atan2(rel.copy(p).sub(mid).dot(b), rel.dot(t)) }))
-    .sort((x, y) => x.a - y.a)
-    .map(x => x.p)
-}
-
-/**
- * A right-handed pair across n, so that t x b === n — which is what makes
- * atan2(.b, .t) wind CCW as seen from OUTSIDE the face, and the cap polygons
- * come out facing the right way.
+ * A right-handed pair across n, so that t x b === n — which is what winds
+ * boxFaces' corners CCW as seen from OUTSIDE the face, and so what makes every
+ * hull triangle's normal point out.
  */
 function basisFor(n, t, b) {
   t.set(0, 0, 1)
