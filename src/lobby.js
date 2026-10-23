@@ -311,8 +311,12 @@ export function wireRoom(getNet, onEnter) {
     clearTimeout(timer)
     timer = setTimeout(() => { getNet().send({ t: 'settings', ...want(), ...held }); held = {} }, 300)
   }
+  // A draft only in the in-game menu, which has the buttons to say when. On
+  // the setup screen — before the start, or a host who has not been in yet
+  // (an inherited host in a running room) — the pick goes straight out, and
+  // the room applies it now or queues it for the next round.
   const pick = change => {
-    if (!getNet().started) send(change)
+    if (!getNet().started || !document.body.classList.contains('started')) send(change)
     else { draft = { ...want(), ...change }; draw() }
   }
   const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => pick({ mode }) })

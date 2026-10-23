@@ -82,7 +82,9 @@ export class Net {
       // which are the host's after that (`settings`). `cls` is yours alone;
       // the room puts it on the roster.
       ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, name, map, mode, cls }))
-      ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
+      // Not a rejection: the close that always follows says why (a full room
+      // refuses the upgrade, and only onclose is there to say so).
+      ws.onerror = () => {}
       ws.onclose = e => {
         clearTimeout(fail)
         this.open = false

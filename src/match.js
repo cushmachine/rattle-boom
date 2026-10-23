@@ -123,7 +123,13 @@ export class Match {
     addEventListener('keyup', this._tabUp)
 
     this._sync()
-    if (net.round?.over) this._round({ round: net.round })
+    // Joined during an intermission: the round that just ended was not yours,
+    // so no VICTORY or DEFEAT, just where things are.
+    if (net.round?.over) {
+      this.ui.board.classList.add('on')
+      this._banner('ROUND OVER', 8, null, 'next round in a moment')
+      this._drawBoard()
+    }
   }
 
   // --------------------------------------------------------------- per frame

@@ -96,6 +96,13 @@ export class Room extends DurableObject {
     this.teamKills = (await st.get('teamKills')) ?? [0, 0]
     this.started = (await st.get('started')) ?? false // the host has pressed START
     this.pending = (await st.get('pending')) ?? null  // { map, mode } for the next round
+    // A round running from before rounds had a clock (protocol 5) has no end:
+    // it would run forever. Give it one from now, once, and arm it.
+    if (this.started && !this.round.over && !this.round.ends) {
+      this.round.ends = Date.now() + (Number(this.env.ROUND_SECONDS) || ROUND_SECONDS) * 1e3
+      await st.put('round', this.round)
+      await st.setAlarm(this.round.ends)
+    }
   }
 
   async fetch(req) {

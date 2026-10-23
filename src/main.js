@@ -371,7 +371,7 @@ if (match) {
     else loadout.show()
   })
   ingameUi = wireInGame({
-    onResume: enter,
+    onResume: () => { if (!switching) enter() },
     onSwitch: code => switchRoom(code),
     onCreate: () => switchRoom(newRoomCode()),
   })
@@ -386,9 +386,16 @@ if (match) {
  * one) and you are a newcomer there: its setup, or ENTER THE FIGHT and the
  * loadout if it is already playing.
  */
+let switching = false
 async function switchRoom(code) {
-  if (code === net.code) return
-  const next = await connectRoom(code)
+  if (code === net.code || switching) return
+  // Out of the game for the whole switch: a RESUME (or a lock taken any other
+  // way) while the new room is still connecting must not deploy you into it
+  // past its setup and your loadout. The loop treats you as in the menu.
+  switching = true
+  document.exitPointerLock?.()
+  let next
+  try { next = await connectRoom(code) } finally { switching = false }
   match.dispose()
   net.close()
   net = next
@@ -408,6 +415,10 @@ async function switchRoom(code) {
   roomUi.attach(net)
   ingameUi.clear()
   drawClassNote()
+  // Whatever happened to the pointer meanwhile, you start the new room on its
+  // screen: setup (START for its host), or ENTER THE FIGHT and the loadout.
+  if (document.pointerLockElement) document.exitPointerLock()
+  input.locked = false
 }
 
 /**
@@ -487,7 +498,7 @@ renderer.setAnimationLoop(now => {
   last = now
   lastDt = dt
 
-  const nowIn = isIn()
+  const nowIn = isIn() && !switching
   if (nowIn && !started) deploy()
   showMenu(!nowIn)
   if (!started) backdrop(dt)
