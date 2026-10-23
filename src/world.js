@@ -281,8 +281,7 @@ export class World {
 
   /**
    * The gates, on opposite walls. Not wired to anything yet — they are here
-   * because "the enemy's gate is down" is the one orientation cue the book
-   * actually gives you, and two unmistakable poles beat a compass.
+   * because in a room with no down, two unmistakable poles beat a compass.
    */
   _gates(gates) {
     const Z = new THREE.Vector3(0, 0, 1)
@@ -1051,10 +1050,9 @@ function wallGeometry({ a, sign, quads }, panel, origin) {
 // --------------------------------------------------------------- star shapes
 
 /**
- * A Battle Room star: a cube of half-side `h` (2026-10-08). The book's stars ARE
- * cubes, and they play better than rocks did: a few big flat faces mean fewer
- * surface changes, nothing to snag on, and an aim that is not thrown about by
- * every facet you crawl across. Every map's stars are cubes since 2026-10-23;
+ * A star: a cube of half-side `h` (2026-10-08). Cubes play better than rocks
+ * did: a few big flat faces mean fewer surface changes, nothing to snag on, and
+ * an aim that is not thrown about by every facet you crawl across. Every map's stars are cubes since 2026-10-23;
  * the clipped rocks are gone.
  *
  * `turn` (a quaternion, or null for lined up with the walls) is baked into the
