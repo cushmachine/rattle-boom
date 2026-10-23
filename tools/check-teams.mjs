@@ -139,9 +139,13 @@ for (const x of [a, b, wd]) x.ws.close()
 
 // ---- Two leave from one side: a bot has to cross ---------------------------
 const M = code('MV')
-const ms = ['A', 'B', 'C', 'D'].map((n, i) => client(M, { name: n, map: 'blocks', mode: 'team' }))
-const mw = []
-for (const x of ms) mw.push(await x.hello())
+// Opened one at a time: the host is the oldest SOCKET, not the first hello,
+// and four sockets opened at once reach a deployed room in any order.
+const ms = [], mw = []
+for (const n of ['A', 'B', 'C', 'D']) {
+  const x = client(M, { name: n, map: 'blocks', mode: 'team' })
+  ms.push(x); mw.push(await x.hello())
+}
 ms[0].send({ t: 'bots', n: 4 })
 r = await roster(ms[1], ro => ro.filter(x => x.bot).length === 4)
 check(r && sides(r).join() === '4,4', `4 humans + 4 bots -> 4v4: ${r && show(r)}`)
