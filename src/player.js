@@ -362,7 +362,7 @@ export class Player {
     if (input.held('KeyA')) move.sub(r)
     if (move.lengthSq() === 0) return
 
-    // Shift runs. One multiplier on top of the crawl dial rather than a second
+    // Running is the default and shift walks. One multiplier on top of the crawl dial rather than a second
     // speed, so whatever pace the game is tuned to, a sprint stays the same
     // fraction faster than it. Only claimed once the step actually landed —
     // "running" while pinned against a ridge is a lie the legs would tell.

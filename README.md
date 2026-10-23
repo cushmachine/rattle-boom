@@ -121,8 +121,7 @@ the rock table rather than the seed.
 | | |
 |---|---|
 | `WASD` | crawl across the surface you're gripping; in flight, a weak nudge |
-| `SHIFT` | run |
-| `SHIFT` | run — `runSpeed` times the crawl, legs and stride rate follow |
+| `SHIFT` | hold to walk — running (`runSpeed` times the crawl) is the default; legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |
 | `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol |

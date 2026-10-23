@@ -66,7 +66,7 @@ export class Input {
       if (e.code === 'KeyR') this.onRespawn()
       if (e.code === 'KeyT') this.onToggleTune()
       // Swapping has to be cheap and one-handed, and the left hand is spoken
-      // for: Q/E roll, SHIFT runs, WASD crawls. The digits and the wheel are
+      // for: Q/E roll, SHIFT walks, WASD crawls. The digits and the wheel are
       // what is left that never asks you to let go of anything.
       if (e.code === 'Digit1' || e.code === 'Digit2') this.onWeapon(+e.code.slice(5) - 1)
     })
@@ -77,13 +77,14 @@ export class Input {
   held(code) { return this.locked && this.keys.has(code) }
 
   /**
-   * Shift = run. Either key: which one falls under the spare hand depends on
-   * whether WASD or the arrows are being used, and there is no reason to care.
-   * A modifier is the one kind of key a browser can lose the keyup for — alt-tab
-   * with it down and it sticks — but the worst that buys here is a fast crawl
-   * until it is tapped again, and blur clears the set anyway.
+   * Run is the default; Shift walks (2026-10-23, Charles: inverted). Either key:
+   * which one falls under the spare hand depends on whether WASD or the arrows
+   * are being used, and there is no reason to care. A modifier is the one kind
+   * of key a browser can lose the keyup for — alt-tab with it down and it sticks
+   * — but the worst that buys here is a slow crawl until it is tapped again, and
+   * blur clears the set anyway.
    */
-  get running() { return this.held('ShiftLeft') || this.held('ShiftRight') }
+  get running() { return !(this.held('ShiftLeft') || this.held('ShiftRight')) }
 
   /** Mouse deltas are consumed once per frame so they never double-apply. */
   flush() { this.dx = 0; this.dy = 0 }

@@ -240,7 +240,7 @@ export const CFG = {
                           // ticks and kills (see _busy). The wind-up tell and
                           // taking damage ignore it on purpose
 
-  // --- running (hold shift) ---
+  // --- running (the default; hold shift to walk) ---
   runSpeed: 1.5,          // multiplier on crawlSpeed, not a second speed: however
                           // the pace gets retuned, a sprint stays the same
                           // fraction faster than a crawl. Kept modest because the
@@ -276,7 +276,7 @@ export const CFG = {
   strideMin: 0.45,        // floor on the timescale, so a step short of the one you
                           // asked for isn't a slideshow
   strideMax: 2.2,         // ceiling, and THE one that matters: 6 m/s is already a
-                          // sprint and shift is half again as fast, so somewhere
+                          // sprint and running is half again as fast, so somewhere
                           // the legs stop keeping up. Set where run mode still
                           // just reaches; lower it and the skate comes back, but
                           // past about 2.5 the legs are a windmill whatever the
