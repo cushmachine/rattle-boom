@@ -185,7 +185,8 @@ for (const n of ['A', 'B', 'C', 'D']) {
   ms.push(x); mw.push(await x.hello())
 }
 ms[0].send({ t: 'bots', n: 4 })
-r = await roster(ms[1], ro => ro.filter(x => x.bot).length === 4)
+// Each `in` rides its own socket, so the bots' roster can beat the last one.
+r = await roster(ms[1], ro => ro.filter(x => x.bot).length === 4 && ro.filter(x => x.in).length === 4)
 check(r && sides(r).join() === '4,4', `4 humans + 4 bots -> 4v4: ${r && show(r)}`)
 const cyanHumans = mw.filter(w => entry(r, w.you)?.team === 0)
 const amberHumans = mw.filter(w => entry(r, w.you)?.team === 1)
