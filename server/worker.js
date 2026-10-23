@@ -41,6 +41,9 @@ const validCls = c => CLASSES.includes(c)
 // The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
 const MODES = ['dm', 'team']
 
+// Messages only the room sends. A client sending one is dropped, not relayed.
+const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload'])
+
 const BOT_NAMES = ['Wiggin', 'Bean', 'Petra', 'Alai', 'Dink', 'Crazy Tom', 'Shen', 'Hot Soup',
   'Bonzo', 'Fly Molo', 'Carn', 'Vlad']
 
@@ -198,7 +201,11 @@ export class Room extends DurableObject {
       }
 
       default:
-        // Everything else is the clients talking to each other.
+        // Everything else is the clients talking to each other, except what
+        // only this object says (net.js takes those on trust), and a hit has
+        // to come from whoever owns its shooter: no crediting somebody else.
+        if (SERVER_ONLY.has(msg.t)) return
+        if (msg.t === 'hit' && !this._owns(me, String(msg.by))) return
         msg.from = me.id
         this._send(ws, msg)
     }
@@ -246,6 +253,9 @@ export class Room extends DurableObject {
       await this._load()
       return
     }
+    // People, and no round to end: the retirement alarm of a room that
+    // emptied and filled again before it went off. Nothing to do.
+    if (!this.round.over) return
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
     this.teamKills = [0, 0]
     this.round = { n: this.round.n + 1, over: false, winner: null }
@@ -261,7 +271,9 @@ export class Room extends DurableObject {
       .filter(w => w !== without && w.readyState === 1)
       .map(w => ({ ws: w, ...w.deserializeAttachment() }))
       .filter(a => a.ready)
-      .sort((a, b) => a.joined - b.joined)
+      // Two joins in one tick share a timestamp; the id breaks the tie, or the
+      // host flips on every join and the bots are rebuilt each time.
+      .sort((a, b) => a.joined - b.joined || a.id.slice(1) - b.id.slice(1))
   }
 
   _host(without = null) { return this._humans(without)[0] ?? null }
@@ -318,9 +330,10 @@ export class Room extends DurableObject {
 
   /**
    * Bots only, from the bigger side to the smaller, until the sides are within
-   * one. Last in, first moved. A side of humans bigger by two or more stays
-   * that way: nobody is moved off a team they joined. `without` is a socket
-   * on its way out. Writes nothing; returns whether it moved anybody.
+   * one. Last in, first moved, with its kills and deaths zeroed. A side of
+   * humans bigger by two or more stays that way: nobody is moved off a team
+   * they joined. `without` is a socket on its way out. Writes nothing;
+   * returns whether it moved anybody.
    */
   _balance(without = null) {
     if (this.mode !== 'team') return false
@@ -333,6 +346,9 @@ export class Room extends DurableObject {
       const bot = this.bots.findLast(b => b.team === big)
       if (!bot) break
       bot.team = 1 - big
+      // Its kills went to the side it left; its row starts over on this one.
+      const s = this.scores[bot.id]
+      if (s) s.k = s.d = 0
       moved = true
     }
     return moved

@@ -2,7 +2,10 @@
 // stays with the room, team mode puts a `team` on every roster entry, the
 // sides stay within one of each other through joins, leaves and bot changes
 // (bots move, humans never do), a teammate's kill pays nobody, and the round
-// ends on the team total.
+// ends on the team total. Since the teams review (2026-10-23): a bot that
+// crosses starts its row over, the room's own messages and a hit credited to
+// somebody else are not relayed, and a refilled room's retirement alarm ends
+// no round (that one only with RETIRE_MS set, see below).
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
@@ -42,7 +45,7 @@ function client(room, hello) {
   }
   const opened = new Promise(r => { ws.onopen = r })
   return {
-    ws, next,
+    ws, next, inbox,
     drain: () => { inbox.length = 0 },
     send: m => ws.send(JSON.stringify(m)),
     async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL, ...hello })); return next(m => m.t === 'welcome') },
@@ -146,13 +149,65 @@ const cyanHumans = mw.filter(w => entry(r, w.you)?.team === 0)
 const amberHumans = mw.filter(w => entry(r, w.you)?.team === 1)
 const stay = ms.filter((x, i) => entry(r, mw[i].you)?.team === 1)
 const before = r
-ms[1].drain(); ms[3].drain()
+// Every AMBER bot kills a CYAN bot first, so the one that crosses has a row.
+const cyanBots = r.filter(x => x.bot && x.team === 0)
+for (const [i, x] of r.filter(x => x.bot && x.team === 1).entries()) {
+  ms[0].send({ t: 'died', id: cyanBots[i % cyanBots.length].id, by: x.id })
+  await ms[1].next(m => m.t === 'died' && m.by === x.id)
+}
+for (const x of stay) x.drain()
 for (const [i, x] of ms.entries()) if (entry(r, mw[i].you)?.team === 0) x.ws.close()
-r = await roster(stay[0], ro => ro.filter(x => !x.bot).length === 2)
-const crossed = r && r.filter(x => x.bot && entry(before, x.id)?.team !== x.team).length
-check(r && fair(r) && crossed === 1 && amberHumans.every(w => entry(r, w.you)?.team === 1),
-  `both CYAN humans (${cyanHumans.length}) leave -> one bot crosses (${crossed}), humans stay: ${r && show(r)}`)
+const moved = await stay[0].next(m => m.t === 'roster' && m.roster.filter(x => !x.bot).length === 2).catch(() => null)
+r = moved?.roster
+const crossers = r ? r.filter(x => x.bot && entry(before, x.id)?.team !== x.team) : []
+check(r && fair(r) && crossers.length === 1 && amberHumans.every(w => entry(r, w.you)?.team === 1),
+  `both CYAN humans (${cyanHumans.length}) leave -> one bot crosses (${crossers.length}), humans stay: ${r && show(r)}`)
+const row = crossers[0] && moved.scores[crossers[0].id]
+check(row && row.k === 0 && row.d === 0, `the bot that crossed starts its row over: ${JSON.stringify(row)}`)
 for (const x of stay) x.ws.close()
+
+// ---- Spoofing --------------------------------------------------------------
+// The room's own messages are not relayed from a client, and a hit must come
+// from whoever owns its shooter.
+const S = code('SP')
+const sa = client(S, { name: 'A', map: 'blocks', mode: 'team' })
+const swa = await sa.hello()
+const sb = client(S, { name: 'B' })
+const swb = await sb.hello()
+sa.drain()
+for (const t of ['round', 'roster', 'welcome', 'left', 'reload']) sb.send({ t, round: { n: 1, over: true, team: 1 }, roster: [], scores: {} })
+sb.send({ t: 'hit', to: swa.you, by: 'b999', dmg: 1e4 })
+sb.send({ t: 'hit', to: swa.you, by: swb.you, dmg: 1 })
+const own = await sa.next(m => m.t === 'hit' && m.from === swb.you, 1500).catch(() => null)
+check(own?.by === swb.you, "a client's hit for its own shot is relayed")
+const forged = sa.inbox.filter(m => m.from === swb.you)
+check(!forged.length, `room messages and a hit "by" someone else are dropped (${forged.map(m => m.t).join() || 'none relayed'})`)
+for (const x of [sa, sb]) x.ws.close()
+
+// ---- Retirement alarm, room refilled ---------------------------------------
+// Needs the room's RETIRE_MS short: `wrangler dev --var RETIRE_MS:3000` and
+// the same number here (RETIRE_MS=3000 node tools/check-teams.mjs).
+const retire = Number(process.env.RETIRE_MS)
+if (retire > 0) {
+  const R = code('RT')
+  const ra = client(R, { name: 'A', map: 'blocks', mode: 'team' })
+  await ra.hello()
+  ra.ws.close()
+  await new Promise(res => setTimeout(res, 300))
+  const rb = client(R, { name: 'B', mode: 'team' })
+  const rwb = await rb.hello()
+  rb.send({ t: 'bots', n: 1 })
+  const ro = await roster(rb, x => x.some(y => y.bot))
+  const foe = ro.find(x => x.bot && x.team !== entry(ro, rwb.you)?.team)
+  rb.send({ t: 'died', id: rwb.you, by: foe.id })
+  await rb.next(m => m.t === 'died')
+  const stray = await rb.next(m => m.t === 'round', retire + 2000).catch(() => null)
+  rb.send({ t: 'died', id: rwb.you, by: foe.id })
+  const d2 = await rb.next(m => m.t === 'died')
+  check(!stray && d2.teams?.[foe.team] === 2,
+    `the retirement alarm of a refilled room ends no round: ${stray ? 'round ' + JSON.stringify(stray.round) : 'none'}, teams ${JSON.stringify(d2.teams)}`)
+  rb.ws.close()
+} else console.log('SKIP  retirement alarm (set RETIRE_MS, and the same --var on the room)')
 
 // ---- Deathmatch room -------------------------------------------------------
 const D = code('DM')
