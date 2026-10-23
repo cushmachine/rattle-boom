@@ -300,12 +300,6 @@ The bar: it should look and feel epic. Not "the test passes".
    behind and above, sees the figure go behind it for the middle of the roll
    (screenshot 2026-10-23, crawling over a rim with the seams work). Brief and
    readable, but it is the one moment of a crossing you cannot see yourself.
-45. **SPACE at a star deep in another of Corner's arms can time out.** Over the
-   horizon now means crawl over the rim (2026-10-23), and from deep in one arm
-   that is further than `approachTimeout` (5 s) covers: 24 of 150 scripted
-   wall-to-star jumps behind the wall's plane gave up on the way, every one of
-   them arm to arm. It still gets you most of the way; a longer timeout for a
-   wall, or a HUD word that it is far, are the dials.
 
 ## Done
 
@@ -314,7 +308,13 @@ The bar: it should look and feel epic. Not "the test passes".
   now crawls over the rim and launches, the way the player's does.
   `resolveAim`'s round-the-corner rule went with it. Scripted, 126 of 150
   wall-to-star jumps behind the wall launch (median 1.2 s), 106 land on the
-  star; the rest are Open 45.
+  star.
+- **SPACE at a star deep in another of Corner's arms timed out** (2026-10-23,
+  same day it appeared). On a wall the auto-crawl no longer has the flat 5 s
+  `approachTimeout`: it keeps going while it closes 1 m a second on the
+  target and stops the moment it does not (a dead end), or within 2 m of it
+  (arrived). Arm-to-arm star jumps: 24 of 150 timed out, now 150 of 150
+  launch (median 1.3 s, max 11.6 s). A star under you keeps the 5 s.
 
 - **The smallest turned cubes read as dice** (was 43, 2026-10-23). Charles:
   do the 6 m cubes. `rockMin` 2 -> 3 on Compact and Big Star, so no turned cube

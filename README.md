@@ -81,9 +81,10 @@ swing round a 0.9 m fillet and carry on up the wall; over a rim (an arm's mouth)
 you roll on a `playerRadius` arc onto the face beyond, the way you roll over a
 star's edge. The cube rooms' twelve edges are the same code. A point behind the
 wall you are on is round a corner in another arm, which is over the horizon
-like any other: SPACE crawls you over the rim toward it (within
-`approachTimeout`, 5 s, which a jump from deep in one arm to deep in another
-can outrun: 126 of 150 such jumps launched, the rest timed out on the way).
+like any other: SPACE crawls you over the rim toward it. On a wall that crawl
+has no 5 s `approachTimeout`, since the edge can be a whole arm away: it runs
+while it closes on the target and stops when it does not (150 of 150 scripted
+arm-to-arm star jumps launch, the longest after 11.6 s of crawl).
 
 `tools/maps-check.mjs` checks every map headless against `npm start`: every
 wall lands, a crawl from every wall quad crosses its seam or rim cleanly (no
