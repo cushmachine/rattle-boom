@@ -267,12 +267,6 @@ The bar: it should look and feel epic. Not "the test passes".
 33. **The start screen overflows short windows.** At 500 px tall the title is
    cut off; the class row added about 70 px to a column that was already
    most of that height.
-34. **Bots stall round Corner's corners.** `bots.js _relocate` has its own copy
-   of the horizon rule, so a bot on a wall that picks a star in another arm
-   marks it `blocked`, auto-crawls into the rim and sits there for the whole
-   5 s `approachTimeout`. The player's `resolveAim` got the wall-behind rule
-   (2026-10-23); the bot wants the same: skip a star behind a wall's plane.
-
 35. **Corner's gate lamps blow a nearby rock out to white.** The lamp is 30 m
    out from the gate at the cube's 1400, and in a 28 m tube a star can sit 10 m
    from it. Scaling the lamp with the gate (tried 2026-10-23, 440) did not fix
@@ -301,8 +295,26 @@ The bar: it should look and feel epic. Not "the test passes".
    under a pixel and the 9 m trail is a faint hair. Crisp up close, which was
    the ask; if far rounds get lost in play, `arTrail` and the trail's 0.5
    opacity are the dials, not a sprite.
+44. **Corner's rim bars hide the body as it rolls over a rim.** The neon bar
+   on an arm's mouth stands out of the rim into the room, and the camera,
+   behind and above, sees the figure go behind it for the middle of the roll
+   (screenshot 2026-10-23, crawling over a rim with the seams work). Brief and
+   readable, but it is the one moment of a crossing you cannot see yourself.
+45. **SPACE at a star deep in another of Corner's arms can time out.** Over the
+   horizon now means crawl over the rim (2026-10-23), and from deep in one arm
+   that is further than `approachTimeout` (5 s) covers: 24 of 150 scripted
+   wall-to-star jumps behind the wall's plane gave up on the way, every one of
+   them arm to arm. It still gets you most of the way; a longer timeout for a
+   wall, or a HUD word that it is far, are the dials.
 
 ## Done
+
+- **Bots stall round Corner's corners** (was 34, 2026-10-23). Fell out of
+  crawling over seams and rims: a bot's blocked jump at a star in another arm
+  now crawls over the rim and launches, the way the player's does.
+  `resolveAim`'s round-the-corner rule went with it. Scripted, 126 of 150
+  wall-to-star jumps behind the wall launch (median 1.2 s), 106 land on the
+  star; the rest are Open 45.
 
 - **The smallest turned cubes read as dice** (was 43, 2026-10-23). Charles:
   do the 6 m cubes. `rockMin` 2 -> 3 on Compact and Big Star, so no turned cube

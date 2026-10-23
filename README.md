@@ -75,17 +75,22 @@ and a room the server opened as `classic` all land in Big Star.
 
 Every room is a union of boxes (`world.cells`), and the walls, the neon and the
 gates come off its boundary: one flat mesh per wall plane. In Corner the walls
-are most of what you stand on, and the crawl rules are the cube's: crawling
-runs on unbroken across a whole plane, including a junction wall round an arm's
-mouth, and stops dead at every seam and rim, exactly as at the cube's twelve
-edges. Changing walls is a jump. A point behind the wall you are on is round a
-corner in another arm: the HUD says so and SPACE does nothing, where on a rock
-it would crawl you to the edge.
+are most of what you stand on, and since 2026-10-23 a crawl goes over every
+edge of them, on every map: into a seam (the floor running into a wall) you
+swing round a 0.9 m fillet and carry on up the wall; over a rim (an arm's mouth)
+you roll on a `playerRadius` arc onto the face beyond, the way you roll over a
+star's edge. The cube rooms' twelve edges are the same code. A point behind the
+wall you are on is round a corner in another arm, which is over the horizon
+like any other: SPACE crawls you over the rim toward it (within
+`approachTimeout`, 5 s, which a jump from deep in one arm to deep in another
+can outrun: 126 of 150 such jumps launched, the rest timed out on the way).
 
 `tools/maps-check.mjs` checks every map headless against `npm start`: every
-wall lands and every crawl stops dead at an edge, drones stay inside, Corner's
-arms stay out of each other's sight, the cubes still build six walls and twelve
-bars. It wants playwright installed outside the repo (see its header).
+wall lands, a crawl from every wall quad crosses its seam or rim cleanly (no
+hop, no stall, attached and inside, aim untouched, square on the next wall),
+the seat never jumps, drones stay inside, Corner's arms stay out of each
+other's sight, the cubes still build six walls and twelve bars. It wants
+playwright installed outside the repo (see its header).
 
 ## Rules
 
@@ -428,8 +433,20 @@ Rays are discontinuous across an edge — down-the-old-normal and a fallback
 aimed at the rock's centre find different faces, metres apart — and that was
 the crawl's worst defect. Projection onto a convex body is continuous, and
 because it is 1-Lipschitz a crawl frame can never move you further than the
-step you asked for. Walls are flat planes and keep the straight-down probe, so
-crawling off the end of one stops you.
+step you asked for.
+
+The room's walls are seated the same way, as one surface seen from inside
+(`World._seatInRoom`, 2026-10-23): find the nearest point that is
+`playerRadius + seamFillet` clear of every wall, then stand off back toward
+the body. On a flat wall that is the plain seat. Over a convex rim it rolls you
+on a `playerRadius` arc, like a star's edge; in a concave seam it swings you
+round a `seamFillet` (0.9 m) arc instead of stepping your up through 90 degrees
+at once, which through `surfaceSmooth` was about 225 °/s of camera you did not
+ask for. Crossing every edge of Corner at 1/60, hands off: 85 °/s peak camera
+in a seam, 62 over a rim, worst frame 1.4 degrees, where a star's edge is 75-90.
+The wall under you changes as you cross, and `player.host` follows it. It used
+to be a straight-down ray against the one wall mesh, which missed past its
+edge and stopped you dead at every seam and rim.
 
 **Flying.** Velocity is set once at launch and never changes. Body rotation is
 applied in *body space*, which is what makes it true 6DOF with no gimbal lock

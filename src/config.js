@@ -85,6 +85,7 @@ export const CFG = {
   crouchTime: 0.16,       // gather before every jump. Weight, at the cost of latency.
   approachSpeed: 1.7,     // crawl multiplier while walking itself to an edge
   approachTimeout: 5,     // give up rather than crawl at an unreachable target
+                          // (or one deep in another of Corner's arms)
 
   // --- camera ---
   camDist: 6.0,

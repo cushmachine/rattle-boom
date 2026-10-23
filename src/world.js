@@ -209,12 +209,11 @@ export class World {
     })
 
     // One mesh per flat connected piece of wall, not per box face and not one
-    // inverted box, so a wall is a flat surface the crawl probe can handle —
-    // the centre-probe fallback only works on convex bodies — and crawling
-    // across a wall that is several quads (a junction wall round an arm's
-    // mouth) never stops at a quad seam. Not one per PLANE: two arms' side
-    // walls share one, and a sweep that skips the wall you are on must still
-    // find the other.
+    // inverted box: a mesh is what you are standing on (player.host), what a
+    // jump's sweep skips and what the HUD calls your own wall. The crawl does
+    // not care about meshes at all; it seats on every quad at once
+    // (_seatInRoom). Not one per PLANE: two arms' side walls share one, and a
+    // sweep that skips the wall you are on must still find the other.
     const { walls, outline } = roomBoundary(this.cells)
     const corner = CFG.room === 'corner'
     const H = CFG.roomHalf
@@ -559,16 +558,15 @@ export class World {
       const d = x.distanceToSquared(p)
       if (d < best && this._clear(x, R)) { best = d; e.copy(x) }
     }
-    if (this._clear(p, R)) return e
+    const clear = x => this._clear(x, R)
+    if (clear(p)) return e
     const n = near.length
     for (let i = 0; i < n; i++) {
       const D = quadDist(near[i], p, _seatC, _seatD)
       if (D < R) take(_cand.copy(p).addScaledVector(_seatD, R - D))
       for (let j = i + 1; j < n; j++) {
-        if (solveOn([near[i], near[j]], p, R, _cand)) take(_cand)
-        for (let k = j + 1; k < n; k++) {
-          if (solveOn([near[i], near[j], near[k]], p, R, _cand)) take(_cand)
-        }
+        solveOn([near[i], near[j]], p, R, take, clear)
+        for (let k = j + 1; k < n; k++) solveOn([near[i], near[j], near[k]], p, R, take, clear)
       }
     }
     return e
@@ -681,8 +679,8 @@ function quadDist(q, p, c, dir) {
 }
 
 /**
- * The point nearest p on which every quad in `qs` (two or three) is exactly R
- * away: a crease or a corner of E, written to `out`. False where the
+ * Points near p on which every quad in `qs` (two or three) is exactly R
+ * away, a crease or a corner of E, each handed to `take`. None where the
  * constraints are the same one twice (two quads sharing a rim, or coplanar),
  * or never meet.
  *
@@ -690,8 +688,11 @@ function quadDist(q, p, c, dir) {
  * at its mouth the crease bends round over the rims, and the point where p is
  * square to it right at the mouth plane is the FARTHEST point of that bend,
  * not the nearest: a slide that stopped there put a 0.4 m hop in the seat
- * either side of it. So walk it 2R each way, keep the nearest sample, and
- * only then slide in.
+ * either side of it. So walk it 2R each way and slide in from the nearest
+ * sample that is `clear` of every other wall, as well as from where it
+ * started. Clear matters: walked past the end of a quad, a crease follows
+ * its edge, and that edge can be the mere join to the next quad of the same
+ * wall, where the crease is not in E at all.
  */
 const _gn = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
 const _gg = [0, 0, 0]
@@ -699,13 +700,13 @@ const _tan = new THREE.Vector3()
 const _cc = new THREE.Vector3()
 const _walk = new THREE.Vector3()
 const _bestW = new THREE.Vector3()
-function solveOn(qs, p, R, out) {
-  out.copy(p)
-  if (!settleOn(qs, R, out)) return false
-  if (qs.length === 3) return true
+const _from = new THREE.Vector3()
+function solveOn(qs, p, R, take, clear) {
+  const out = _from.copy(p)
+  if (!settleOn(qs, R, out)) return
+  if (qs.length === 3) return take(out)
   const h = R / 4
-  let best = out.distanceToSquared(p)
-  _bestW.copy(out)
+  let best = Infinity
   for (const sign of [1, -1]) {
     _walk.copy(out)
     for (let k = 0; k < 8; k++) {
@@ -713,16 +714,21 @@ function solveOn(qs, p, R, out) {
       _walk.addScaledVector(_tan, sign * h)
       if (!settleOn(qs, R, _walk)) break
       const d = _walk.distanceToSquared(p)
-      if (d < best) { best = d; _bestW.copy(_walk) }
+      if (d < best && clear(_walk)) { best = d; _bestW.copy(_walk) }
     }
   }
-  out.copy(_bestW)
+  if (slideTo(qs, p, R, out, h)) take(out)
+  if (best < Infinity && slideTo(qs, p, R, _bestW, h)) take(_bestW)
+}
+
+/** Slide along a crease, in place, to where p is square to it. */
+function slideTo(qs, p, R, x, h) {
   for (let it = 0; it < 8; it++) {
-    creaseTangent(qs, out)
-    const t = _tan.dot(_cc.copy(p).sub(out))
-    // Never more than a sample apart: the search already found the basin.
-    out.addScaledVector(_tan, Math.max(-h, Math.min(h, t)))
-    if (!settleOn(qs, R, out)) return false
+    creaseTangent(qs, x)
+    const t = _tan.dot(_cc.copy(p).sub(x))
+    // Never more than a sample at a time: the search already found the basin.
+    x.addScaledVector(_tan, Math.max(-h, Math.min(h, t)))
+    if (!settleOn(qs, R, x)) return false
     if (Math.abs(t) < 1e-7) break
   }
   return true
