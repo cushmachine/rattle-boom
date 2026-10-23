@@ -604,6 +604,7 @@ export class Player {
     this.aimDir.copy(anyTangent(n)).multiplyScalar(Math.cos(REST_PITCH))
       .addScaledVector(n, Math.sin(REST_PITCH)).normalize()
     this.timer = 0
+    this.landT = null // _attach starts a settle; the fallback has none to finish
 
     if (hit && hit.object === star) { this._attach(hit); return }
 

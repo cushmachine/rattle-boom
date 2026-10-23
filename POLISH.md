@@ -281,15 +281,14 @@ The bar: it should look and feel epic. Not "the test passes".
    out from the gate at the cube's 1400, and in a 28 m tube a star can sit 10 m
    from it. Scaling the lamp with the gate (tried 2026-10-23, 440) did not fix
    the hotspot and took the amber arm's colour with it, so it stays. Nearer the
-   gate, or stars kept clear of it, are the next things to try.
+   gate, or stars kept clear of it, are the next things to try. Cutting the
+   lamp's range to armLen (2026-10-23, against light through the walls) did not
+   touch it either.
 
 36. **The crosshair and the jump can disagree about what is in the way.** The
    camera sits behind and above the body, so from a wall the crosshair can be
    on the far wall while a rock is on the body's own straight line to it, and
    the jump lands on the rock. Seen in Corner's narrow arms; not new.
-
-37. **README still says drones are small "against a 264 m room".** No room is
-   264 m since Classic was retired (2026-10-23).
 
 38. **Nothing says which side you are on when you spawn.** In Team mode your
    side shows as the lit half of the HUD's score line, on the board, and as
@@ -307,6 +306,16 @@ The bar: it should look and feel epic. Not "the test passes".
    the screenshots; worth a look in play before anyone shrinks it.
 
 ## Done
+
+- **Review fixes after maps, classes and teams** (2026-10-23). A hello carries
+  `PROTOCOL` and any other build is told to reload; Corner's walls are one mesh
+  per connected piece (21, not 15 planes), so the jump sweep no longer skips a
+  far wall on your own plane; the env cubemap paints the gates where they are
+  and Corner's lamps stop at armLen; `randomInside` stops double-drawing the
+  junction; Marksman bots no longer fire the pistol into a lockout (the guard
+  was the AR's 0.9); a sphere-fallback spawn clears the landing settle.
+- **README still said drones are small "against a 264 m room"** (was 37). Now
+  "a 132 m room or a 100 m arm".
 
 - **Landing took two seconds to stop turning** (2026-10-23). Two causes, not
   one. The body rolled onto the face on `surfaceSmooth`, the edge dial: 1.67 s

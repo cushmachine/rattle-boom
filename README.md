@@ -225,9 +225,9 @@ what you see is what you hit; the gun is posed along that same line. The round
 is *drawn* from the gun in your hand. That's deliberate: it reads as a weapon
 being held rather than as a beam from your navel.
 
-Drones are small against a 264 m room, so each carries an additive halo that
-holds up at 100 m and pulses slowly — movement in the corner of your eye is how
-you notice one drifting up behind you.
+Drones are small across a 132 m room or down a 100 m arm, so each carries an
+additive halo that holds up at 100 m and pulses slowly — movement in the corner
+of your eye is how you notice one drifting up behind you.
 
 They shoot back. 100 hp, 14 a bolt, 2.2 s of not being hit before it recharges
 at 22/s. Every shot is telegraphed for 0.85 s — the halo swells white-hot and

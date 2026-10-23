@@ -247,7 +247,7 @@ export class Bot {
       if (this.burst > 0) {
         this.burst -= dt
         const w = this.weapon
-        if (w.heat < 0.9 || w.hitscan) {
+        if (w.heat + w.heatRate < 1 || w.hitscan) {
           inp.firing = true
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
