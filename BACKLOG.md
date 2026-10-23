@@ -118,7 +118,8 @@ orientation feel good** — nothing else is worth building until that's answered
   4 = 100, **2.5 (default) = 72**, 1.5 = 49. Past roughly 90-120 deg/s is where
   people complain, so the default has headroom. Going lower costs a body that
   visibly lags the surface. Open question is whether 2.5 is *too* lazy in the
-  hand — it's a slider.
+  hand — it's a slider. Landings no longer go through it (2026-10-23): they
+  settle on `landSettle`, 0.3 s, so this dial is edges only.
 
 - **Flight time.** A 115 m gap at 34 m/s is 3.4 seconds of no control. Charles'
   read is that it's tense, not dead — you're scanning, and you can shoot people

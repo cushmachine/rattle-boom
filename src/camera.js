@@ -51,6 +51,12 @@ let reach = CFG.camDist
 let lifted = 0
 // First frame of all, so the spawn below is treated as the teleport it is.
 let fresh = true
+// The landing level roll: player.landT last frame (a fresh landing restarts
+// it), seconds into the roll or null, its length, and its eased progress.
+let landSeen = null
+let landClock = null
+let landDur = 0
+let landS = 0
 // The chase camera's own eased pose, kept apart from the camera because zoom
 // blends the camera away from it: the boom carries on easing underneath, so
 // letting go of the zoom lands back on a chase cam that is already caught up.
@@ -79,6 +85,26 @@ export function boomReach() { return reach }
 // direction is noise and the settle stops rather than spinning on the spot.
 const LEVEL_DEAD = 0.10   // 6 deg off the normal
 const LEVEL_EASE = 2.5    // 1/s, proportional term so it eases out at the end
+
+// A LANDING levels on a clock instead (2026-10-23), alongside the body's own
+// landing settle (player.js _settleLanding), and with its own timing because it
+// was the bigger half of the wait. Measured over 20 scripted landings on Blocks
+// (tools/land.mjs): with the body already settling in 0.27 s the camera still
+// took 1.4 s median, 2.8 p90, to stop turning (now 0.38 and 0.55, the body and
+// this together). Fly in looking down at the face
+// and the level you land in can be 170 deg round the aim from the one you
+// arrived with, and at rollLevel's 92 deg/s that was two seconds of the view
+// slowly turning over while you tried to shoot. Same final horizon as before;
+// it just gets there in landSettle, stretched only so far as keeps the roll
+// under LAND_ROLL at its peak (a smoothstep peaks at 1.5x its average).
+const LAND_ROLL = 540 * Math.PI / 180   // rad/s peak: 9 deg a frame at 60 Hz
+// The chase cam's rotation smoothing while that runs. At camRotSmooth's 7
+// (tau 0.14 s) the view went on turning 0.27 s after the roll had finished; 20
+// left 0.13 s; 40 (tau 0.025) leaves 0.05. A const, not a slider: it only
+// exists to keep up with landSettle.
+const LAND_ROT = 40
+const LAND_TAIL = 0.15    // s the boost outlives the roll, so the slow dial
+                          // takes back over a pose that has caught up
 
 /**
  * Chase cam built on the player's world-space aim, not on their body.
@@ -132,9 +158,25 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   // has a singularity wherever the aim lines up with the surface normal, and
   // crossing an edge walks straight into it. The up vector flips and the whole
   // view snaps over. Carrying it has no such point.
+  //
+  // Except while a landing levels (below), which owns the roll outright. The
+  // body's own swing onto the face is up to 130 deg about whatever axis it
+  // happens to be, and carried into a 0.3 s landing it rolled the view at 611
+  // deg/s — 10 deg in one frame — sometimes the long way round to a level that
+  // was nearer the other way. The carry is there for crawling, frame to frame;
+  // a landing is one known rotation to one known level, and the level roll
+  // below takes it the short way. Nothing is recomputed: it still turns the
+  // carried up, about the aim, by a share of what is left.
+  const landed = player.landT !== null && (landSeen === null || player.landT < landSeen)
+  landSeen = player.landT
+  if (landed) { landClock = 0; landDur = -1; landS = 0 }
+  if (warped || !player.grounded || player.rollCmd) landClock = null
+  else if (landClock !== null) landClock += dt
+  const leveling = landClock !== null && landS < 1
+
   _delta.setFromUnitVectors(_prevUp, player.bodyUp)
   _prevUp.copy(player.bodyUp)
-  _upState.applyQuaternion(_delta)
+  if (!leveling) _upState.applyQuaternion(_delta)
 
   // Q/E while you are gripping a surface. The face has spoken for every axis of
   // the body already — bodyUp IS the normal — so the twist goes on the camera's
@@ -159,6 +201,29 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
     _upState.copy(player.bodyUp)
   } else if (player.grounded && player.rollCmd) {
     _upState.applyAxisAngle(aim, player.rollCmd * CFG.rollSpeed * dt)
+  } else if (leveling) {
+    // Landing: level against the face itself, not the still-rolling bodyUp —
+    // that target swings round the aim as the body comes down (it flipped 160
+    // deg in 0.1 s on a steep landing) where the face's does not. Each frame
+    // takes the eased share of what is LEFT, so a mouse move or an edge along
+    // the way is absorbed and it still ends on the level.
+    _tgt.copy(player.normal).addScaledVector(aim, -player.normal.dot(aim))
+    let a = 0
+    if (_tgt.lengthSq() > LEVEL_DEAD * LEVEL_DEAD) {
+      _tgt.normalize()
+      a = Math.atan2(_axis.crossVectors(_upState, _tgt).dot(aim), _upState.dot(_tgt))
+    }
+    if (landDur < 0) landDur = Math.max(CFG.landSettle, 1.5 * Math.abs(a) / LAND_ROLL)
+    const u = landDur > 0 ? Math.min(1, landClock / landDur) : 1
+    const s = u * u * (3 - 2 * u)
+    // Capped at the same peak, which hands off never reaches. Crawl over an
+    // edge mid-roll and the target jumps; near the end the share is nearly all
+    // of it, which put 11.8 deg on one frame. Whatever the cap holds back is
+    // left to rollLevel once the clock runs out.
+    const turn = a * (s - landS) / (1 - landS)
+    const cap = LAND_ROLL * dt
+    if (turn) _upState.applyAxisAngle(aim, Math.max(-cap, Math.min(cap, turn)))
+    landS = s
   } else if (CFG.rollLevel > 0) {
     // Hands off Q/E, so the horizon settles back level with the frame the body
     // is in: the face you are gripping, or in flight the body itself.
@@ -236,7 +301,8 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   // the view axis are built from the eased value, so the body's place in frame is
   // exactly as fixed as it was; only the clearance arrives a frame or two late,
   // and the sweep is already there for that.
-  lifted = warped ? lift : lifted + (lift - lifted) * (1 - Math.exp(-CFG.camRotSmooth * dt))
+  const rotK = landClock !== null ? Math.max(CFG.camRotSmooth, LAND_ROT) : CFG.camRotSmooth
+  lifted = warped ? lift : lifted + (lift - lifted) * (1 - Math.exp(-rotK * dt))
 
   const look = Math.max(0, lifted - CFG.camLookGive)
   const cl = Math.cos(lifted), sl = Math.sin(lifted)
@@ -282,7 +348,10 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   _m.lookAt(tpPos, _focus, _viewUp)
   _q.setFromRotationMatrix(_m)
   if (warped) tpQuat.copy(_q)
-  else tpQuat.slerp(_q, 1 - Math.exp(-CFG.camRotSmooth * dt))
+  else tpQuat.slerp(_q, 1 - Math.exp(-rotK * dt))
+  // The boost outlives the roll by LAND_TAIL, so the eased pose has caught up
+  // before the slower dial takes back over.
+  if (landClock !== null && landS >= 1 && landClock >= landDur + LAND_TAIL) landClock = null
 
   // RIGHT-CLICK ZOOM. `ads` is 0 at the hip and 1 at the eye, already eased by
   // main.js. At the eye the camera sits in the head and looks EXACTLY down the

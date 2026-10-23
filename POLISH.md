@@ -245,7 +245,42 @@ The bar: it should look and feel epic. Not "the test passes".
 27. **The findBones log prints once per body.** Every avatar and bot logs
    "tuck matched 18/18 joints" as its rig clones. Harmless noise.
 
+28. **Landing staring into the face still asks for a half-turn of roll.** Fly
+   in at -81 deg off the face and the level is decided by a 9 deg tilt, which
+   `LEVEL_DEAD` (6 deg) lets through: the camera rolls up to 170 deg about the
+   aim to reach it. It is quick now (0.5 s, under 9 deg a frame) but it is
+   still the whole view turning over. Whether a landing that steep should
+   level at all, or widen the dead zone for landings only, is a feel call.
+
+29. **Headless, the real render loop stalls after about 8 frames.** Same on
+   `main` before WP1, swiftshader, no page error. Measure with the stepped
+   driver (`tools/step.js`), never against `BR.onFrame` timing.
+
 ## Done
+
+- **Landing took two seconds to stop turning** (2026-10-23). Two causes, not
+  one. The body rolled onto the face on `surfaceSmooth`, the edge dial: 1.67 s
+  median to within 2 deg. Then the camera's level roll, capped at `rollLevel`'s
+  92 deg/s, spent another second or more turning the view up to 170 deg round
+  the aim, because the level it was chasing (bodyUp squared to the aim) swung
+  as the body came down. Now the body settles on a clock (`landSettle` 0.3 s,
+  smoothstep, `_settleLanding`), and the camera levels against the face itself
+  on the same clock, stretched so it never passes 540 deg/s, with the carry
+  paused while it does and `camRotSmooth` boosted to 40. 20 scripted landings
+  per map, `tools/land.mjs`, Blocks / Compact, seed deadbeef:
+
+  | | before | after |
+  |---|---|---|
+  | settled (cam < 10 deg/s, body < 2 deg), median | 2.30 / 2.32 s | 0.38 / 0.35 s |
+  | settled, p90 | 3.32 / 3.00 s | 0.55 / 0.50 s |
+  | worst single frame | 1.7 deg | 8.9 deg |
+  | aim drift 1 s after touchdown, hands off | 0.000 deg | 0.000 deg |
+  | aim elevation within 2 deg, 4 px/frame yaw, median | 0.95 / 0.93 s | 0.12 / 0.12 s |
+  | crawl, worst 50 ms over the 4 biggest rocks | 75.9 / 86.9 deg/s | 75.9 / 87.0 deg/s |
+
+  Tried and dropped: keeping the carry through the landing put the body's own
+  swing on the view, 611 deg/s, 10.2 deg in one frame, sometimes the long way
+  round; boosting the chase cam to 20 left a 0.13 s tail after the roll ended.
 
 - **README stale on weapons and controls** (was 20). Rewritten with the
   multiplayer pass, 2026-09-30.

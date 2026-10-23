@@ -16,6 +16,10 @@ export const CFG = {
   surfaceSmooth: 2.5,       // THE edge-jolt dial. A face normal changes in one
                           // step at an edge; this is how fast the body rolls
                           // onto the new one, and what stops the camera snapping.
+  landSettle: 0.3,        // s. A landing's roll onto the face, on a clock
+                          // instead of surfaceSmooth (player.js _settleLanding).
+                          // Kept apart because a landing starts ~90 deg off,
+                          // and the edge dial took 1.6 s to finish one. 0 = cut.
   poseSmooth: 11,         // stance blending
   stance: 0.35,           // how low you ride while attached. 0 upright, 1 flat
                           // on your belly. Full prone puts your own boot soles
@@ -433,6 +437,7 @@ export const CFG = {
 // most likely to decide whether this is playable go first.
 export const TUNABLES = [
   ['surfaceSmooth',  1,   25,  0.5],
+  ['landSettle',     0,   1.5, 0.02],
   ['camRotSmooth',   1,   25,  0.5],
   ['stance',         0,   1,   0.05],
   ['tuckHip',        0,   150, 1],

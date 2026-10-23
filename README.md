@@ -343,6 +343,14 @@ animation mixer runs — apply it before the mixer and it silently does nothing.
 **Landing.** However you were tumbling is the heading you land with. That's
 deliberate: how you arrive is a skill, not a reset.
 
+What does not survive the landing is the wait. You arrive about 90 degrees off
+the face, and the body rolls onto it on a clock, `landSettle` (0.3 s,
+smoothstep), not on `surfaceSmooth`. The camera levels on the same clock,
+stretched only so far as keeps its roll under 540 °/s. Over 20 scripted
+landings a map, settled (camera under 10 °/s, body within 2 degrees) went from
+2.3 s median to 0.38, p90 from 3.3 to 0.55; the aim does not move. Measure it
+with `tools/land.mjs`.
+
 ## The two things that make it survivable
 
 **Aim does not ride on the body.** `player.aimDir` is a world-space vector the
@@ -355,7 +363,8 @@ breaking it would break the game.
 **The body rolls onto a new face gradually.** A face normal changes in one step
 at an edge — up to 71 degrees in a single frame. `surfaceSmooth` spreads that
 over a fraction of a second. Physics keeps using the exact normal throughout;
-only what you look through is lagged.
+only what you look through is lagged. Edges only: a landing has its own dial
+(above), so moving this one changes crawling and nothing else.
 
 Seating the body against the hull rather than raycasting it took a bite out of
 that on its own: within `playerRadius` of an edge the nearest feature is the

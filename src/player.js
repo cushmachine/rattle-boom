@@ -35,6 +35,8 @@ const _thUp = new THREE.Vector3()
 const PITCH_MAX = 85 * Math.PI / 180   // aim above the face you grip (see _look)
 const PITCH_MIN = -88 * Math.PI / 180  // and into it
 const _thPush = new THREE.Vector3()
+const _landQ = new THREE.Quaternion()   // _settleLanding scratch
+const _landTurn = new THREE.Quaternion()
 
 /**
  * Four states:
@@ -55,6 +57,11 @@ export class Player {
     this.host = null
     this.normal = UP.clone()   // exact surface normal — physics uses this
     this.bodyUp = UP.clone()   // lagged copy — orientation and camera use this
+    // A landing's own settle, apart from the edge lerp: seconds since touchdown
+    // (null when none is running) and the attitude it started from. Local only,
+    // never on the wire; camera.js reads landT to time its own level roll.
+    this.landT = null
+    this.landFrom = UP.clone()
 
     // Where you are looking, in WORLD space. Deliberately not derived from the
     // body: crossing an edge rolls bodyUp, and if aim rode on that, every edge
@@ -175,9 +182,40 @@ export class Player {
    * using the exact normal; only what you look through is lagged.
    */
   _settleUp(dt) {
+    if (this.landT !== null) return this._settleLanding(dt)
     this.bodyUp.lerp(this.normal, 1 - Math.exp(-CFG.surfaceSmooth * dt))
     if (this.bodyUp.lengthSq() < 1e-6) this.bodyUp.copy(this.normal) // near-antipodal
     this.bodyUp.normalize()
+    alignUp(this.orient, this.bodyUp)
+  }
+
+  /**
+   * Touchdown, settled on a clock instead of the edge lerp (2026-10-23).
+   *
+   * You arrive in your flight attitude, typically 90 deg off the face and up to
+   * 130 (flying AT the face puts the body's up square to it). surfaceSmooth was
+   * tuned for edges, where the hull projection already arcs each frame down to
+   * 18 deg, and on a landing it took 1.6 s median to bring the body within 2 deg
+   * — measured over 20 scripted landings on Blocks, tools/land.mjs. Mouse yaw is
+   * about bodyUp, so for all of that the crosshair swept a tilted arc: the aim's
+   * elevation wandered for 0.95 s median under constant yaw. At 0.3 s here,
+   * 0.27 and 0.12.
+   *
+   * A landing is an event you chose and see coming, like a cut, not the
+   * involuntary roll of crawling over an edge that the 90-120 deg/s comfort figure
+   * was measured for. So it gets a smoothstep over CFG.landSettle: eases in, so
+   * no first-frame jolt (a plain exponential at a rate this fast puts 18 deg on
+   * the first frame), and ends exactly, with no tail. The target is the LIVE
+   * normal, so an edge arc crawled into during the settle is followed, and edges
+   * themselves never come through here: only _attach starts one.
+   */
+  _settleLanding(dt) {
+    this.landT += dt
+    const s = CFG.landSettle > 0 ? Math.min(1, this.landT / CFG.landSettle) : 1
+    _landQ.setFromUnitVectors(this.landFrom, this.normal)
+    _landTurn.identity().slerp(_landQ, s * s * (3 - 2 * s))
+    this.bodyUp.copy(this.landFrom).applyQuaternion(_landTurn).normalize()
+    if (s >= 1) this.landT = null
     alignUp(this.orient, this.bodyUp)
   }
 
@@ -528,8 +566,8 @@ export class Player {
     this.pos.copy(hit.point).addScaledVector(this.normal, CFG.playerRadius)
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
-    // bodyUp is left where flight put it, so _settleUp rolls you down onto the
-    // face. AIM IS KEPT: you land looking exactly where you were looking.
+    // bodyUp is left where flight put it, so _settleLanding rolls you down onto
+    // the face. AIM IS KEPT: you land looking exactly where you were looking.
     //
     // It used to be lifted to just above the horizon whenever it pointed into
     // the face — which is nearly every landing, because you fly at the rock you
@@ -549,6 +587,10 @@ export class Player {
       this.aimDir.copy(heading).multiplyScalar(Math.cos(e)).addScaledVector(this.normal, Math.sin(e)).normalize()
     }
     this._seedHeading() // however you were tumbling is the way you set off
+    // Spawns come through here too, which is harmless: the camera warps on a
+    // teleport, and spawn() has already stood bodyUp on the face.
+    this.landFrom.copy(this.bodyUp)
+    this.landT = 0
   }
 
   spawn(star) {
