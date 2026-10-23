@@ -260,10 +260,6 @@ The bar: it should look and feel epic. Not "the test passes".
    the cheek. A one-handed or two-handed pistol pose, or just pushing
    gunRoot forward for it, would sell it. Found 2026-10-23 with classes.
 
-31. **The pistol sounds like the AR.** It takes the AR's projectile path and
-   so the AR's sample (by design, no new bank). A playback-rate multiplier on
-   `sfx.laser`/`shotAt` for the pistol would tell them apart by ear.
-
 32. **Stale player-damage numbers in config.js.** The player-vs-player block
    says the AR is "a 15-round kill, 1.4 s held"; at arPlayerDamage 20 it is
    5 rounds, 0.4 s. README said 15 too (fixed there 2026-10-23).
@@ -300,9 +296,23 @@ The bar: it should look and feel epic. Not "the test passes".
 41. **A teammate's halo is always on and 3.2 m across.** Additive, so a friend
    standing between you and a fight puts a glow over it. Not seen to matter in
    the screenshots; worth a look in play before anyone shrinks it.
+42. **An AR round past about 100 m is only its trail now.** With the tip halo
+   gone (Done, 2026-10-23) nothing at the head survives distance: the slug is
+   under a pixel and the 9 m trail is a faint hair. Crisp up close, which was
+   the ask; if far rounds get lost in play, `arTrail` and the trail's 0.5
+   opacity are the dials, not a sprite.
 
 ## Done
 
+- **The pistol sounds and looks like the AR** (was 31, 2026-10-23). Its own
+  synthesised report, `sfx.pistol` / `shotAt('PISTOL')`: a dry highpass crack,
+  a 1.8 kHz bark, a 170 -> 44 Hz punch and the slide 40 ms on, gone in 0.2 s.
+  Its own round: a stubby fat slug with a short orange trail (`pistolTrail`
+  3.5 m), swapped onto the shared pool in `_launchRound` by weapon name, so
+  bots and remote players fire the same one.
+- **AR rounds read as blobs.** The 0.8 m additive halo sprite on the round's
+  head, which bloom spread into a soft ball; removed, so a round is the slug
+  and its trail and nothing else. Hit flashes and the sniper are untouched.
 - **Corner's home stars were two most of the time** (was 39). `homeStars`
   tops its own arm up to k (three on Corner) from the side's other stars,
   nearest its gate first; twelve seeds now read 3/3, none nearer the enemy.

@@ -845,8 +845,11 @@ export class Combat {
       else sfx.shotAt?.('SNIPER', origin)
       this._snipe(origin, dir, muzzle, w, owner, cosmetic)
     } else {
-      if (mine) sfx.laser()
-      else sfx.shotAt?.('AR', origin)
+      // By NAME, not by slot: a remote shot arrives as weaponByName(m.w) and a
+      // bot's as its own gun, so all three ends hear and see the same pistol.
+      const pistol = w.name === 'PISTOL'
+      if (mine) pistol ? sfx.pistol() : sfx.laser()
+      else sfx.shotAt?.(pistol ? 'PISTOL' : 'AR', origin)
       this._launchRound(origin, dir, w, owner, cosmetic)
     }
   }
@@ -911,7 +914,6 @@ export class Combat {
     // A head AND a trail, and the trail is the half that matters — a 0.4 m dot
     // moving 6 m per frame is a flickering pixel, while a streak dragged behind
     // it is what the eye reads as one object travelling.
-    this.glowCool = glowTexture('170,232,255', '60,170,255')
     // A slug, not a ball (2026-10-01): a 0.26 m sphere in a 2.6 m glow read as
     // a plasma orb. A short bright cylinder laid along the flight line, blunt
     // nose forward, reads as a round — and +Y is the nose, so the whole mesh is
@@ -919,10 +921,32 @@ export class Combat {
     // Slimmed 2026-10-08 (playtest: "too poofy ... they block out a lot of the
     // actual hit visualization"): a thinner slug, a fainter trail, a smaller
     // and dimmer halo.
+    //
+    // No halo at all since 2026-10-23 (Charles: "remove the glow at the tracer
+    // tip"). The 0.8 m additive sprite at the head was the glob: bloom took it
+    // up to a soft ball a metre and more across, so a round read as an orb with
+    // a thread behind it rather than as one streak. It was there to carry the
+    // round past 150 m, where the slug is under a pixel; the trail carries it
+    // now, and a crisp line you lose at the far wall beats a blob you see
+    // everywhere.
     const head = new THREE.CylinderGeometry(0.025, 0.05, 0.95, 6, 1)
     head.translate(0, -0.475, 0) // pivot at the nose
     const tail = new THREE.CylinderGeometry(0.045, 0.004, 1, 6, 1, true)
     tail.translate(0, -0.5, 0)  // pivot at the HEAD, body hanging back along -Y
+    // The pistol's round (2026-10-23): it used to BE this one, so at a glance a
+    // pistol was a slow AR. Its own shape and its own heat instead — half the
+    // length and twice the girth, a stubby slug with a short fat
+    // orange-hot trail where the AR's is a long thin cyan needle. Orange and
+    // not amber: amber is a team. Same pool, same flight: _launchRound swaps
+    // the geometry and the colours on the way out.
+    const pHead = new THREE.CylinderGeometry(0.07, 0.11, 0.5, 8, 1)
+    pHead.translate(0, -0.25, 0)
+    const pTail = new THREE.CylinderGeometry(0.11, 0.01, 1, 8, 1, true)
+    pTail.translate(0, -0.5, 0)
+    this.roundLooks = {
+      AR: { head, tail, core: 0xe8fcff, trail: BEAM, alpha: 0.5, len: () => CFG.arTrail },
+      PISTOL: { head: pHead, tail: pTail, core: 0xfff0d0, trail: 0xff6a1e, alpha: 0.75, len: () => CFG.pistolTrail },
+    }
     this.rounds = []
     // 96, not 28: eight shooters at ten rounds a second, each round up to half
     // a second in the air, is forty live at once before anyone is trying.
@@ -937,22 +961,11 @@ export class Combat {
       }))
       trail.frustumCulled = false // rescaled every frame; culling misjudges it
       m.add(trail)
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: this.glowCool, color: 0xbff0ff, transparent: true, opacity: 0.85,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      }))
-      // Sized off the RANGE it has to survive, not off the round: at 150 m the
-      // slug alone is under a pixel, and a round you cannot see leave is a round
-      // you cannot learn to lead. Halved from the old orb's 2.6 m — big enough to
-      // track, small enough that it no longer IS the round up close.
-      halo.scale.setScalar(0.8)
-      halo.material.opacity = 0.5
-      m.add(halo)
       m.visible = false
       this.scene.add(m)
       this.rounds.push({
         mesh: m, trail, pos: new THREE.Vector3(), dir: new THREE.Vector3(),
-        flown: 0, live: false, w: null, owner: null, cosmetic: false,
+        flown: 0, live: false, w: null, owner: null, cosmetic: false, look: null,
       })
     }
     this.nextRound = 0
@@ -973,6 +986,12 @@ export class Combat {
     r.owner = owner
     r.cosmetic = cosmetic
     r.live = true
+    const look = r.look = this.roundLooks[w.name] ?? this.roundLooks.AR
+    r.mesh.geometry = look.head
+    r.trail.geometry = look.tail
+    r.mesh.material.color.setHex(look.core)
+    r.trail.material.color.setHex(look.trail)
+    r.trail.material.opacity = look.alpha
     r.mesh.position.copy(r.pos)
     r.mesh.visible = false
     r.mesh.quaternion.setFromUnitVectors(_up, r.dir)
@@ -1032,7 +1051,7 @@ export class Combat {
       r.mesh.visible = true
       // The trail cannot be longer than the round has flown, or a point-blank
       // shot draws a streak out of the back of your own head.
-      r.trail.scale.y = Math.min(CFG.arTrail, r.flown)
+      r.trail.scale.y = Math.min(r.look.len(), r.flown)
       if (r.flown >= CFG.arBoltRange) this._kill(r)
     }
   }

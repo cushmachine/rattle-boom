@@ -419,7 +419,8 @@ export const CFG = {
   tagReveal: 2,           // s an enemy's tag and glow show after it fires; 0 = always
   sniperPlayerDamage: 60,
   // The pistol (2026-10-23): both classes' backup on 2. A projectile on the
-  // AR's own round (arBoltSpeed, same trail), so it needs no path of its own.
+  // AR's own path (arBoltSpeed), so it needs no flight code of its own; the
+  // round it draws is its own (pistolTrail, combat.js roundLooks).
   // Slower and heavier per shot than the AR: a sidearm, not a third main.
   pistolInterval: 0.22,   // s between rounds, held. 4.5/s: you hear each one
   pistolDamage: 34,       // drones: 3 rounds (targetHp 100)
@@ -428,6 +429,8 @@ export const CFG = {
   pistolCool: 0.6,        // /s shed once pistolCoolDelay has passed
   pistolCoolDelay: 0.3,   // lockout = 0.3 + 0.7 / (0.6 * ventBoost) = 0.95 s
   adsZoomPistol: 1.4,     // a sidearm's sight: less than the AR's 1.75
+  pistolTrail: 3.5,       // m of trail behind the pistol's round. Short and fat
+                          // against the AR's 9 m needle: what tells them apart
   playerHitRadius: 1.1,   // m. A sphere round the body centre
   // Headshots (2026-10-08), purely a damage thing: no sound or icon of their
   // own. Without them the sniper is always a two-hit kill. A round whose line
@@ -534,6 +537,7 @@ export const TUNABLES = [
   ['arBoltSpeed',  120, 900, 5],
   ['arDamage',       2, 100, 1],
   ['arTrail',        1,  40, 0.5],
+  ['pistolTrail',    0.5, 20, 0.5],
   ['arBoltRange',   50, 900, 10],
   ['sniperInterval', 0.1, 3, 0.05],
   ['sniperDamage',  10, 200, 5],

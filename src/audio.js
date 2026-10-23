@@ -657,6 +657,43 @@ export class Sfx {
   }
 
   /**
+   * The pistol (2026-10-23). It took the AR's round and so the AR's sample, and
+   * by ear it WAS the AR, slowed down. Synthesised instead, and built to be the
+   * opposite of both rifles: one crack with nothing after it. The AR is a
+   * recorded rattle with a laser under it and the sniper is a boom with a room
+   * on the end; this is a 2 ms highpass snap, a hard 1.8 kHz bark, a sub punch
+   * dropping 170 -> 44 Hz that lands in the wrist, and the slide slamming home
+   * 40 ms later — the one mechanical detail, and the thing that says "handgun".
+   * Barely any reverb: at 4.5 a second a tail would make it a slow AR again.
+   */
+  pistol() {
+    if (!this._live() || this._busy(true)) return
+    const t0 = this.ctx.currentTime
+    if (t0 - this._lastLaser < 0.025) return
+    this._lastLaser = t0
+    const v = this._voice('pistol')
+    const out = this._out(v, 0.12)
+    return this._ends(v, this._pistolShot(v, out, t0, 1))
+  }
+
+  _pistolShot(v, dest, t0, k) {
+    const j = 0.96 + Math.random() * 0.08
+    // Crack: broad and very short, then a narrow bark under it. Drier than the
+    // sniper's (12 ms against 30) and pitched lower, so it is a slap, not a whip.
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 2600, gain: 0.55 * k, attack: 0.0003, dur: 0.012, rate: 1.5 })
+    this._hiss(v, dest, t0, { f0: 1800 * j, f1: 900, glide: 0.04, Q: 1.6, gain: 0.42 * k, attack: 0.0005, dur: 0.05 })
+    // Weight. Shorter than the sniper's and higher at the top, so it punches
+    // rather than rolls.
+    this._tone(v, dest, t0, { f0: 170 * j, f1: 44, glide: 0.08, gain: 0.95 * k, attack: 0.0015, dur: 0.2 })
+    this._tone(v, dest, t0, { type: 'square', f0: 320 * j, f1: 110, glide: 0.03, gain: 0.08 * k, attack: 0.001, dur: 0.05, lp: 1400 })
+    // The slide: a knock and a tick, 40 ms on.
+    this._hiss(v, dest, t0 + 0.04, { f0: 3400 * j, Q: 4, gain: 0.07 * k, attack: 0.0005, dur: 0.018 })
+    this._tone(v, dest, t0 + 0.04, { type: 'triangle', f0: 620 * j, f1: 380, glide: 0.02, gain: 0.05 * k, attack: 0.001, dur: 0.03 })
+    // Gas, short. The longest thing here at 0.22 s, so it owns the funeral.
+    return this._hiss(v, dest, t0 + 0.003, { type: 'lowpass', f0: 2200, f1: 260, glide: 0.15, Q: 0.7, gain: 0.24 * k, attack: 0.002, dur: 0.22, rate: 0.9 })
+  }
+
+  /**
    * The sniper. It fires once a second at most, so it gets everything the AR is
    * not allowed: a supersonic crack on the front (two layers, a broad highpass
    * snap and a narrow 5 kHz whip), a blast of lowpassed noise, a sub thump you
@@ -727,10 +764,11 @@ export class Sfx {
       if (t0 - (this._lastRemote ?? -1) < 0.033) return
       this._lastRemote = t0
     }
-    const v = this._voice(sniper ? 'shotAt:sniper' : 'shotAt:ar')
+    const v = this._voice('shotAt:' + kind.toLowerCase())
     const pan = this._pan(v, at)
     return this._ends(v, sniper
       ? this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1)
+      : kind === 'PISTOL' ? this._pistolShot(v, pan, t0, 0.65)
       : this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
   }
 
@@ -1230,7 +1268,7 @@ export class Sfx {
 // once beats a try/catch at every call site in combat.js, and the log is fired
 // once so a fault is findable without flooding the console.
 for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
-  'rifle', 'shotAt', 'overheat', 'swap',
+  'pistol', 'rifle', 'shotAt', 'overheat', 'swap',
   'pop', 'hit', 'hitMarker', 'kill', 'hup', 'damage', 'warpIn', 'playerDown', 'frag',
   'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]

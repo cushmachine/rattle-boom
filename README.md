@@ -173,10 +173,12 @@ The three guns differ in kind (see the weapons block in `config.js`):
   5 kill a player. Past about 75 m you lead a crossing target.
 - **Sniper** — hitscan, one round every 0.85 s. One drone, or 60 of a
   player's 100.
-- **Pistol** — the AR's round on the AR's path, 4.5 a second and heavier per
+- **Pistol** — a round on the AR's path, 4.5 a second and heavier per
   shot: 3 rounds a drone, 4 a player (2 to the head). It locks after 8 rounds
   held and is out for just under a second. Small and slab-sided in the hand,
-  with a little smart-link scope on top.
+  with a little smart-link scope on top. Its round is its own: a short fat
+  slug with an orange-hot trail, where the AR's is a long thin cyan needle,
+  and its report is a dry single crack, not the AR's rattle.
 
 **What you are holding** is the strip above the heat bar, bottom left: both
 slots, always, `1` and `2` with the gun's name. The held one is a lit amber
@@ -323,8 +325,8 @@ bullet hits for taking one yourself, and real explosions for kills. All CC0
 from Freesound, one hit sliced out of each original; `assets/sfx/SOURCES.md`
 links every source. Each sound is a pool of variants picked at random with a
 few percent of pitch jitter, loudness-matched on load so no one file wins.
-The warp-in stays sci-fi (Kenney, CC0) on purpose. Everything else — hit
-ticks, jumps, overheat — and anything whose file fails to load is synthesised
+The warp-in stays sci-fi (Kenney, CC0) on purpose. Everything else — the
+pistol, hit ticks, jumps, overheat — and anything whose file fails to load is synthesised
 at runtime in `src/audio.js`. `sfxSamples` in the tuner A/Bs recordings
 against synth. To try other sounds, drop files in `assets/sfx/` and edit
 `BANK` at the top of `audio.js`.
