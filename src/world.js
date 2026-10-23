@@ -30,6 +30,7 @@ export class World {
     this.surfaces = []     // everything the body and the camera collide with
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
+    this.cells = roomCells() // the room's free space, a union of boxes
     this._environment()
     this._room()
     this._stars()
@@ -181,14 +182,16 @@ export class World {
   // ---------------------------------------------------------------- the room
 
   /**
-   * A closed cube. Two jobs beyond looking good: it gives absolute
+   * A closed room. Two jobs beyond looking good: it gives absolute
    * orientation, which is the thing free rotation otherwise lacks, and it
    * means every jump lands eventually — there is no void left to drift into.
+   *
+   * Built from `this.cells` (2026-10-23), the same way for every map: the walls,
+   * the neon and the gates all come off the boundary of a union of boxes. The
+   * cube is one box and still comes out as six walls, twelve bars and the two
+   * gates at -Z and +Z, pixel for pixel what the six hard-coded planes were.
    */
   _room() {
-    const H = CFG.roomHalf
-    const side = H * 2
-
     const mat = new THREE.MeshStandardMaterial({
       map: panelTexture(),
       emissiveMap: seamTexture(),
@@ -200,56 +203,63 @@ export class World {
       // into them turned the deep navy to flat steel blue, and cost 60 ms.
     })
 
-    // Six planes, each turned to face inward. Kept separate rather than one
-    // inverted box so that a wall is a flat surface the crawl probe can
-    // handle — the centre-probe fallback only works on convex bodies.
-    const faces = [
-      [[0, 0, -H], [0, 0, 0]],
-      [[0, 0, H], [0, Math.PI, 0]],
-      [[-H, 0, 0], [0, Math.PI / 2, 0]],
-      [[H, 0, 0], [0, -Math.PI / 2, 0]],
-      [[0, -H, 0], [-Math.PI / 2, 0, 0]],
-      [[0, H, 0], [Math.PI / 2, 0, 0]],
-    ]
-    for (const [pos, rot] of faces) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(side, side), mat)
-      wall.position.fromArray(pos)
-      wall.rotation.fromArray(rot)
+    // One mesh per wall PLANE, not per box face and not one inverted box, so
+    // a wall is a flat surface the crawl probe can handle — the centre-probe
+    // fallback only works on convex bodies — and crawling across a wall that
+    // is several quads (a junction wall round an arm's mouth) never stops at
+    // a quad seam.
+    const { planes, outline } = roomBoundary(this.cells)
+    const corner = CFG.room === 'corner'
+    const H = CFG.roomHalf
+    // Five plating panels across a cube wall, as ever. Corner's are measured
+    // from the origin, two to an arm's width, so a panel seam runs down the
+    // middle of every arm wall and the rims land on seams.
+    const panel = corner ? CFG.armHalf : H * 2 / 5
+    for (const plane of planes) {
+      const wall = new THREE.Mesh(wallGeometry(plane, panel, corner ? 0 : -H), mat)
       wall.userData.convex = false // flat: straight-down probe only
       this.scene.add(wall)
       this.surfaces.push(wall)
     }
 
-    this._neon(H)
+    this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
-    this.gates = [-1, 1].map(face => ({
-      pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
-      normal: new THREE.Vector3(0, 0, -face), // into the room
-      color: face < 0 ? CYAN : AMBER,
-      w: 58, h: 36,
-    }))
+    if (corner) {
+      // On the end walls of the +X and +Z arms; +Y is open. Sized to the arm.
+      const E = CFG.junctionHalf + CFG.armLen - 0.8, A = CFG.armHalf
+      this.gates = [
+        { pos: new THREE.Vector3(E, 0, 0), normal: new THREE.Vector3(-1, 0, 0), color: CYAN },
+        { pos: new THREE.Vector3(0, 0, E), normal: new THREE.Vector3(0, 0, -1), color: AMBER },
+      ].map(g => ({ ...g, w: 1.3 * A, h: 0.85 * A }))
+    } else {
+      this.gates = [-1, 1].map(face => ({
+        pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
+        normal: new THREE.Vector3(0, 0, -face), // into the room
+        color: face < 0 ? CYAN : AMBER,
+        w: 58, h: 36,
+      }))
+    }
     this._gates(this.gates)
   }
 
-  /** Light strips down all twelve edges of the cube. Pure glow, unlit. */
-  _neon(H) {
-    const T = 1.4
+  /**
+   * Light strips down every edge of the room. Pure glow, unlit. Corner's are
+   * half the cube's 1.4 m: in a 28 m tube that read as beams, not edges, and
+   * on an arm mouth's rim three quarters of the bar stands out in the open, so
+   * a body crawled up to the rim had a slab of glow across the bottom of the
+   * view. One size per room, because where a thick seam bar met a thinner
+   * rim bar its end stuck out past the rim as a tick.
+   */
+  _neon(edges) {
+    const T = CFG.room === 'corner' ? 0.7 : 1.4
     const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
-
-    for (const axis of ['x', 'y', 'z']) {
-      const others = ['x', 'y', 'z'].filter(k => k !== axis)
-      for (const a of [-1, 1]) {
-        for (const b of [-1, 1]) {
-          const size = { x: T, y: T, z: T }
-          size[axis] = H * 2
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), mat)
-          bar.position[others[0]] = a * H
-          bar.position[others[1]] = b * H
-          this.scene.add(bar)
-        }
-      }
+    for (const [a, b] of edges) {
+      const size = b.clone().sub(a)
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x || T, size.y || T, size.z || T), mat)
+      bar.position.copy(a).add(b).multiplyScalar(0.5)
+      this.scene.add(bar)
     }
   }
 
@@ -369,10 +379,16 @@ export class World {
       }
     }
 
+    // Corner deals its stars round the three arms in turn, so each gated arm
+    // gets its share and a team spawn always has rock near its gate. Each sits
+    // at least 3 m off the arm's walls, room to crawl past it.
+    const arms = CFG.room === 'corner' ? this.cells.slice(1) : null
     let field = 0, guard = 0
     while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
       const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
-      const p = randomInBall(CFG.fieldRadius, rng)
+      const p = arms
+        ? randomInBox(arms[field % arms.length], r + 3, rng)
+        : randomInBall(CFG.fieldRadius, rng)
 
       // Leave a real gap between stars — the gaps are the game.
       if (placed.some(o => overlaps(p, r, o))) continue
@@ -462,6 +478,50 @@ export class World {
       .map(e => e[1])
   }
 
+  // Containment. The room is any shape of boxes now, so "inside" is asked of
+  // the world rather than worked out from roomHalf.
+
+  /** Is p inside the room, with every box shrunk by `margin` (negative grows it)? */
+  inside(p, margin = 0) {
+    return this.cells.some(c =>
+      p.x >= c.min.x + margin && p.x <= c.max.x - margin &&
+      p.y >= c.min.y + margin && p.y <= c.max.y - margin &&
+      p.z >= c.min.z + margin && p.z <= c.max.z - margin)
+  }
+
+  /**
+   * Bounce: if p has left every box (shrunk by `margin`), put it back into the
+   * nearest one and reverse vel on the axes it had to be moved along. For the
+   * one-box cube this is exactly the per-axis bounce it replaces.
+   */
+  keepInside(p, vel, margin = 0) {
+    if (this.inside(p, margin)) return
+    let best = null, bestD = Infinity
+    for (const c of this.cells) {
+      _lo.copy(c.min).addScalar(margin)
+      _hi.copy(c.max).subScalar(margin)
+      _cl.copy(p).clamp(_lo, _hi)
+      const d = _cl.distanceToSquared(p)
+      if (d < bestD) { bestD = d; best = _bk.copy(_cl) }
+    }
+    for (const k of AXES) {
+      if (best[k] !== p[k]) { p[k] = best[k]; vel[k] *= -1 }
+    }
+  }
+
+  /** A uniform point inside the room shrunk by `margin`: a box by volume, then in it. */
+  randomInside(rng, margin = 0) {
+    let c = this.cells[0]
+    if (this.cells.length > 1) {
+      const vol = b => Math.max(0, b.max.x - b.min.x - 2 * margin) *
+                       Math.max(0, b.max.y - b.min.y - 2 * margin) *
+                       Math.max(0, b.max.z - b.min.z - 2 * margin)
+      let pick = rng() * this.cells.reduce((s, b) => s + vol(b), 0)
+      for (const b of this.cells) if ((pick -= vol(b)) <= 0) { c = b; break }
+    }
+    return randomInBox(c, margin, rng)
+  }
+
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
   randomStar() {
     return this.stars[(this.play() * this.stars.length) | 0]
@@ -469,6 +529,10 @@ export class World {
 }
 
 const CENTER = new THREE.Vector2(0, 0)
+const _lo = new THREE.Vector3()
+const _hi = new THREE.Vector3()
+const _cl = new THREE.Vector3()
+const _bk = new THREE.Vector3()
 const _nm = new THREE.Matrix3()
 const _q = new THREE.Vector3()
 const _cp = new THREE.Vector3()
@@ -560,6 +624,160 @@ function worldNormal(hit) {
 
 function randomInBall(radius, rng) {
   return randomDir(rng, new THREE.Vector3()).multiplyScalar(radius * Math.cbrt(rng()))
+}
+
+// ------------------------------------------------------------------ the room
+
+/**
+ * The room's free space, as axis-aligned boxes that may overlap.
+ *
+ *   cube    one box, ±roomHalf
+ *   corner  a junction cube, ±junctionHalf, and three square arms of half-width
+ *           armHalf running out along +X, +Y and +Z to junctionHalf + armLen.
+ *           The arms start at 0, inside the junction, so a point moving from
+ *           the junction into an arm is always in some box.
+ */
+function roomCells() {
+  const box = (x0, y0, z0, x1, y1, z1) =>
+    new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1))
+  if (CFG.room === 'corner') {
+    const J = CFG.junctionHalf, A = CFG.armHalf, E = J + CFG.armLen
+    return [
+      box(-J, -J, -J, J, J, J),
+      box(0, -A, -A, E, A, A),   // +X: the cyan gate's
+      box(-A, 0, -A, A, E, A),   // +Y: open
+      box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
+    ]
+  }
+  const H = CFG.roomHalf
+  return [box(-H, -H, -H, H, H, H)]
+}
+
+/** Uniform in a box shrunk by `margin`. */
+function randomInBox(c, margin, rng) {
+  // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
+  // used, so a one-box room draws the very same points from the same stream.
+  const at = k => (c.min[k] + c.max[k]) / 2 + (rng() * 2 - 1) * ((c.max[k] - c.min[k]) / 2 - margin)
+  return new THREE.Vector3(at('x'), at('y'), at('z'))
+}
+
+const AXES = ['x', 'y', 'z']
+
+/**
+ * The boundary of a union of boxes. Every box bound cuts space into a small
+ * grid; a grid cell is free if its centre is in any box, and every grid face
+ * with free space on exactly one side is wall, facing the free side.
+ *
+ *   planes   the wall quads grouped by plane and facing, one list per mesh
+ *   outline  [a, b] segments along every edge of the walls — rims, seams and
+ *            corners — each once, collinear pieces merged
+ */
+function roomBoundary(cells) {
+  const B = AXES.map(k => [...new Set(cells.flatMap(c => [c.min[k], c.max[k]]))].sort((p, q) => p - q))
+  const mid = new THREE.Vector3()
+  const free = idx => {
+    for (let a = 0; a < 3; a++) if (idx[a] < 0 || idx[a] >= B[a].length - 1) return false
+    mid.set(...idx.map((i, a) => (B[a][i] + B[a][i + 1]) / 2))
+    return cells.some(c => c.containsPoint(mid))
+  }
+
+  const planes = new Map()
+  for (let a = 0; a < 3; a++) {
+    const u = (a + 1) % 3, v = (a + 2) % 3 // e_u x e_v = e_a
+    for (let i = 0; i < B[a].length; i++) {
+      for (let j = 0; j < B[u].length - 1; j++) {
+        for (let k = 0; k < B[v].length - 1; k++) {
+          const at = d => { const x = [0, 0, 0]; x[a] = d; x[u] = j; x[v] = k; return x }
+          const below = free(at(i - 1)), above = free(at(i))
+          if (below === above) continue
+          const sign = above ? 1 : -1 // the normal points into the free side
+          const corner = (du, dv) => {
+            const p = new THREE.Vector3()
+            p.setComponent(a, B[a][i])
+            p.setComponent(u, B[u][j + du])
+            p.setComponent(v, B[v][k + dv])
+            return p
+          }
+          // CCW seen from the free side: the material is FrontSide, and the
+          // raycaster culls back faces, so the wrong winding is a wall you fly
+          // straight through.
+          const q = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)]
+          if (sign < 0) q.reverse()
+          const key = `${a} ${B[a][i]} ${sign}`
+          if (!planes.has(key)) planes.set(key, { a, sign, quads: [] })
+          planes.get(key).quads.push(q)
+        }
+      }
+    }
+  }
+
+  // An edge is outline if only one quad of its plane has it; an edge two
+  // planes share (every seam and rim) is kept once.
+  const id = p => `${p.x} ${p.y} ${p.z}`
+  const segs = new Map()
+  for (const { quads } of planes.values()) {
+    const count = new Map()
+    for (const q of quads) {
+      for (let e = 0; e < 4; e++) {
+        const [p, r] = [q[e], q[(e + 1) % 4]].sort((m, n) => id(m) < id(n) ? -1 : 1)
+        const key = `${id(p)}|${id(r)}`
+        const c = count.get(key)
+        count.set(key, c ? [c[0] + 1, p, r] : [1, p, r])
+      }
+    }
+    for (const [key, [n, p, r]] of count) if (n === 1) segs.set(key, [p, r])
+  }
+
+  // Merge collinear touching pieces, so a long edge is one bar, not one per
+  // grid step.
+  const lines = new Map()
+  for (const [p, r] of segs.values()) {
+    const a = AXES.findIndex(k => p[k] !== r[k])
+    const k = AXES[a]
+    const key = `${a} ${AXES.filter(o => o !== k).map(o => p[o]).join(' ')}`
+    if (!lines.has(key)) lines.set(key, { k, base: p, spans: [] })
+    lines.get(key).spans.push([Math.min(p[k], r[k]), Math.max(p[k], r[k])])
+  }
+  const outline = []
+  for (const { k, base, spans } of lines.values()) {
+    spans.sort((m, n) => m[0] - n[0])
+    let [lo, hi] = spans[0]
+    const flush = () => {
+      const a = base.clone(), b = base.clone()
+      a[k] = lo; b[k] = hi
+      outline.push([a, b])
+    }
+    for (const [s0, s1] of spans.slice(1)) {
+      if (s0 <= hi) hi = Math.max(hi, s1)
+      else { flush(); [lo, hi] = [s0, s1] }
+    }
+    flush()
+  }
+
+  return { planes: [...planes.values()], outline }
+}
+
+/**
+ * One plane's quads as a mesh in world space. UVs are world metres over the
+ * panel size, measured from `origin`, so the plating runs on unbroken across
+ * quads and a cube wall still starts on a whole panel at its edge.
+ */
+function wallGeometry({ a, sign, quads }, panel, origin) {
+  const u = (a + 1) % 3, v = (a + 2) % 3
+  const pos = [], nrm = [], uv = []
+  for (const q of quads) {
+    for (const i of [0, 1, 3, 1, 2, 3]) {
+      const p = q[i]
+      pos.push(p.x, p.y, p.z)
+      nrm.push(a === 0 ? sign : 0, a === 1 ? sign : 0, a === 2 ? sign : 0)
+      uv.push((p.getComponent(u) - origin) / panel, (p.getComponent(v) - origin) / panel)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  return geo
 }
 
 // --------------------------------------------------------------- rock shapes
@@ -797,13 +1015,6 @@ function wrapped(canvas) {
   return tex
 }
 
-function repeated(canvas, times) {
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(times, times)
-  return tex
-}
-
 /** Wall plating: dark panels, riveted, with a recessed border. */
 function panelTexture() {
   const N = 256
@@ -823,7 +1034,7 @@ function panelTexture() {
     ctx.arc(x, y, 3.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  return repeated(c, 5)
+  return wrapped(c)
 }
 
 /** The glowing part of the plating — only the channel between panels lights. */
@@ -839,7 +1050,7 @@ function seamTexture() {
   ctx.lineWidth = 5
   ctx.strokeRect(0, 0, N, N)
 
-  return repeated(c, 5)
+  return wrapped(c)
 }
 
 /**

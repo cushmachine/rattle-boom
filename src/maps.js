@@ -47,6 +47,18 @@ export const MAPS = {
     bigCountMin: 2, bigCountMax: 4,
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
+  // CORNER (2026-10-23): a tube. A junction and three square arms, along +X,
+  // +Y and +Z, so no arm sees down another: from 2*armHalf past a mouth the
+  // rest of every other arm is behind a wall. Gates at the ends of the +X
+  // (cyan) and +Z (amber) arms; +Y is open. The walls are most of the floor
+  // here, and every seam and rim stops a crawl: changing walls is a jump.
+  corner: {
+    label: 'CORNER',
+    room: 'corner', junctionHalf: 22, armHalf: 14, armLen: 80,
+    roomHalf: 102,            // the bounding half-extent, junctionHalf + armLen
+    starCount: 9, rockShape: 'cube', rockMin: 3.5, rockMax: 5.5, rockGap: 5,
+    droneSpawnMin: 15, droneSpawnMax: 45,
+  },
 }
 export const DEFAULT_MAP = 'blocks'
 

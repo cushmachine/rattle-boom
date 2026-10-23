@@ -1,8 +1,8 @@
 # Rattle Boom
 
-A null-g third-person shooter. A 264 m cube with a gate at either end, faceted
-rocks floating in it. Crawl a surface, point at another, jump the gap — and
-shoot things on the way across.
+A null-g third-person shooter. A closed room with a gate at either end — a
+cube, or a tube of three arms — and rocks floating in it. Crawl a surface,
+point at another, jump the gap — and shoot things on the way across.
 
 It started as a movement test for one question, and that question still governs
 every decision here:
@@ -38,14 +38,43 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Three arenas, picked on the start screen (or `?map=`): **Blocks**, the default,
-a 116 m room of 14 axis-aligned cubes 8-16 m across (the book's stars are
-cubes, and big flat faces crawl cleanly); **Compact**, a 132 m cube with 18
-rocks; and **Classic**, the original 264 m cube with 26. A map is a handful of numbers in `src/maps.js` (room size, how many
+Four arenas, picked on the start screen (or `?map=`):
+
+- **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
+  across (the book's stars are cubes, and big flat faces crawl cleanly).
+- **Compact**: a 132 m cube with 18 rocks.
+- **Big Star**: Compact's room with one rock of radius 18 dead centre, on the
+  line between the gates, and 2-4 more of 9-12 round it. 14 smaller rocks
+  fill in. The gates never see each other.
+- **Corner**: a tube. A 44 m junction with three square arms, 28 m across and
+  80 m long, out along +X, +Y and +Z. The cyan gate is at the end of one arm,
+  the amber at the end of another, and the third is open. Nine cube stars are
+  dealt round the arms. No arm sees down another: past about 22 m into an arm
+  the rest of every other arm is behind a wall.
+
+A map is a handful of numbers in `src/maps.js` (room shape and size, how many
 rocks, how big, how far apart) written into CFG before the world is built; the
 seed still places every rock. A room keeps the map its first player picked,
 stored with its seed on the server, so everyone who joins builds the same
 arena whatever their own picker says.
+
+Classic, the original 264 m cube with 26 rocks, was retired 2026-10-23. Its
+name is an alias for Big Star, so an old `?map=classic` link, a saved choice
+and a room the server opened as `classic` all land in Big Star.
+
+Every room is a union of boxes (`world.cells`), and the walls, the neon and the
+gates come off its boundary: one flat mesh per wall plane. In Corner the walls
+are most of what you stand on, and the crawl rules are the cube's: crawling
+runs on unbroken across a whole plane, including a junction wall round an arm's
+mouth, and stops dead at every seam and rim, exactly as at the cube's twelve
+edges. Changing walls is a jump. A point behind the wall you are on is round a
+corner in another arm: the HUD says so and SPACE does nothing, where on a rock
+it would crawl you to the edge.
+
+`tools/maps-check.mjs` checks every map headless against `npm start`: every
+wall lands and every crawl stops dead at an edge, drones stay inside, Corner's
+arms stay out of each other's sight, the cubes still build six walls and twelve
+bars. It wants playwright installed outside the repo (see its header).
 
 ## Rules
 
