@@ -71,6 +71,11 @@ edges. Changing walls is a jump. A point behind the wall you are on is round a
 corner in another arm: the HUD says so and SPACE does nothing, where on a rock
 it would crawl you to the edge.
 
+`tools/maps-check.mjs` checks every map headless against `npm start`: every
+wall lands and every crawl stops dead at an edge, drones stay inside, Corner's
+arms stay out of each other's sight, the cubes still build six walls and twelve
+bars. It wants playwright installed outside the repo (see its header).
+
 ## Rules
 
 The game was faster until 2026-10-08. Measured against other shooters, the
