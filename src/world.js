@@ -31,8 +31,8 @@ export class World {
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
     this.cells = roomCells() // the room's free space, a union of boxes
-    this._environment()
     this._room()
+    this._environment() // after _room: it paints the gates
     this._stars()
     this._bodyRig()
     // Raycasts read matrixWorld, and three only fills that in when it renders.
@@ -49,7 +49,7 @@ export class World {
   /**
    * Image-based fill, built out of the room itself: each cube face is that
    * wall as you see it from the middle — dark plating, neon down its border,
-   * the gate where there is one. It is what puts a cold edge on the rock and
+   * a gate on the face it lies along. It is what puts a cold edge on the rock and
    * a warm wash off the amber end without adding a single light. Three PMREMs
    * it lazily on first render, so World never needs the renderer.
    *
@@ -67,8 +67,13 @@ export class World {
   _environment() {
     const F = 96
     const faces = []
-    // CubeTexture order is +X -X +Y -Y +Z -Z. The amber gate is on +Z.
-    for (const side of ['px', 'nx', 'py', 'ny', 'pz', 'nz']) {
+    // CubeTexture order is +X -X +Y -Y +Z -Z. A gate's normal points into the
+    // room, so it paints the face its normal points away from.
+    const paint = new Map(this.gates.map(({ normal, color }) => {
+      const a = AXES.findIndex(k => Math.abs(normal[k]) > 0.5)
+      return [2 * a + (normal.getComponent(a) < 0 ? 0 : 1), color === AMBER ? '#ffbe63' : '#4bd6ff']
+    }))
+    for (let side = 0; side < 6; side++) {
       const [c, ctx] = canvas2d(F)
       ctx.fillStyle = '#080e18'
       ctx.fillRect(0, 0, F, F)
@@ -88,8 +93,8 @@ export class World {
       ctx.lineWidth = 5
       ctx.strokeRect(2.5, 2.5, F - 5, F - 5)
 
-      if (side === 'pz' || side === 'nz') {
-        ctx.fillStyle = side === 'pz' ? '#ffbe63' : '#4bd6ff'
+      if (paint.has(side)) {
+        ctx.fillStyle = paint.get(side)
         ctx.fillRect(F * 0.28, F * 0.36, F * 0.44, F * 0.28)
       }
       faces.push(c)
@@ -203,20 +208,22 @@ export class World {
       // into them turned the deep navy to flat steel blue, and cost 60 ms.
     })
 
-    // One mesh per wall PLANE, not per box face and not one inverted box, so
-    // a wall is a flat surface the crawl probe can handle — the centre-probe
-    // fallback only works on convex bodies — and crawling across a wall that
-    // is several quads (a junction wall round an arm's mouth) never stops at
-    // a quad seam.
-    const { planes, outline } = roomBoundary(this.cells)
+    // One mesh per flat connected piece of wall, not per box face and not one
+    // inverted box, so a wall is a flat surface the crawl probe can handle —
+    // the centre-probe fallback only works on convex bodies — and crawling
+    // across a wall that is several quads (a junction wall round an arm's
+    // mouth) never stops at a quad seam. Not one per PLANE: two arms' side
+    // walls share one, and a sweep that skips the wall you are on must still
+    // find the other.
+    const { walls, outline } = roomBoundary(this.cells)
     const corner = CFG.room === 'corner'
     const H = CFG.roomHalf
     // Five plating panels across a cube wall, as ever. Corner's are measured
     // from the origin, two to an arm's width, so a panel seam runs down the
     // middle of every arm wall and the rims land on seams.
     const panel = corner ? CFG.armHalf : H * 2 / 5
-    for (const plane of planes) {
-      const wall = new THREE.Mesh(wallGeometry(plane, panel, corner ? 0 : -H), mat)
+    for (const piece of walls) {
+      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : -H), mat)
       wall.userData.convex = false // flat: straight-down probe only
       this.scene.add(wall)
       this.surfaces.push(wall)
@@ -289,7 +296,9 @@ export class World {
         g.add(m)
       }
 
-      const lamp = new THREE.PointLight(color, 1400, 300, 2)
+      // A point light casts no shadow, so the cube's 300 m reach lit Corner's
+      // other arms through their walls. There it stops at about an arm.
+      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : 300, 2)
       lamp.position.set(0, 0, 30)
       g.add(lamp)
 
@@ -483,10 +492,7 @@ export class World {
 
   /** Is p inside the room, with every box shrunk by `margin` (negative grows it)? */
   inside(p, margin = 0) {
-    return this.cells.some(c =>
-      p.x >= c.min.x + margin && p.x <= c.max.x - margin &&
-      p.y >= c.min.y + margin && p.y <= c.max.y - margin &&
-      p.z >= c.min.z + margin && p.z <= c.max.z - margin)
+    return this.cells.some(c => inBox(c, p, margin))
   }
 
   /**
@@ -509,17 +515,24 @@ export class World {
     }
   }
 
-  /** A uniform point inside the room shrunk by `margin`: a box by volume, then in it. */
+  /**
+   * A uniform point inside the room shrunk by `margin`: a box by volume, then
+   * a point in it, drawn again if an earlier box holds it too — the boxes
+   * overlap, and counting the overlap twice would crowd the junction.
+   */
   randomInside(rng, margin = 0) {
-    let c = this.cells[0]
-    if (this.cells.length > 1) {
-      const vol = b => Math.max(0, b.max.x - b.min.x - 2 * margin) *
-                       Math.max(0, b.max.y - b.min.y - 2 * margin) *
-                       Math.max(0, b.max.z - b.min.z - 2 * margin)
-      let pick = rng() * this.cells.reduce((s, b) => s + vol(b), 0)
-      for (const b of this.cells) if ((pick -= vol(b)) <= 0) { c = b; break }
+    const cells = this.cells
+    if (cells.length === 1) return randomInBox(cells[0], margin, rng)
+    const vol = b => Math.max(0, b.max.x - b.min.x - 2 * margin) *
+                     Math.max(0, b.max.y - b.min.y - 2 * margin) *
+                     Math.max(0, b.max.z - b.min.z - 2 * margin)
+    const total = cells.reduce((s, b) => s + vol(b), 0)
+    for (;;) {
+      let pick = rng() * total
+      const i = Math.max(0, cells.findIndex(b => (pick -= vol(b)) <= 0))
+      const p = randomInBox(cells[i], margin, rng)
+      if (!cells.slice(0, i).some(c => inBox(c, p, margin))) return p
     }
-    return randomInBox(c, margin, rng)
   }
 
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
@@ -653,6 +666,11 @@ function roomCells() {
   return [box(-H, -H, -H, H, H, H)]
 }
 
+const inBox = (c, p, margin) =>
+  p.x >= c.min.x + margin && p.x <= c.max.x - margin &&
+  p.y >= c.min.y + margin && p.y <= c.max.y - margin &&
+  p.z >= c.min.z + margin && p.z <= c.max.z - margin
+
 /** Uniform in a box shrunk by `margin`. */
 function randomInBox(c, margin, rng) {
   // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
@@ -668,7 +686,8 @@ const AXES = ['x', 'y', 'z']
  * grid; a grid cell is free if its centre is in any box, and every grid face
  * with free space on exactly one side is wall, facing the free side.
  *
- *   planes   the wall quads grouped by plane and facing, one list per mesh
+ *   walls    the wall quads by plane and facing, split into connected pieces,
+ *            one list per mesh
  *   outline  [a, b] segments along every edge of the walls — rims, seams and
  *            corners — each once, collinear pieces merged
  */
@@ -704,18 +723,35 @@ function roomBoundary(cells) {
           const q = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)]
           if (sign < 0) q.reverse()
           const key = `${a} ${B[a][i]} ${sign}`
-          if (!planes.has(key)) planes.set(key, { a, sign, quads: [] })
-          planes.get(key).quads.push(q)
+          if (!planes.has(key)) planes.set(key, { a, sign, quads: new Map() })
+          planes.get(key).quads.set(`${j} ${k}`, q)
         }
       }
     }
   }
 
-  // An edge is outline if only one quad of its plane has it; an edge two
-  // planes share (every seam and rim) is kept once.
+  // Flood each plane's grid into its connected pieces.
+  const walls = []
+  for (const { a, sign, quads } of planes.values()) {
+    while (quads.size) {
+      const wall = { a, sign, quads: [] }, todo = [quads.keys().next().value]
+      while (todo.length) {
+        const key = todo.pop()
+        if (!quads.has(key)) continue
+        wall.quads.push(quads.get(key))
+        quads.delete(key)
+        const [j, k] = key.split(' ').map(Number)
+        todo.push(`${j + 1} ${k}`, `${j - 1} ${k}`, `${j} ${k + 1}`, `${j} ${k - 1}`)
+      }
+      walls.push(wall)
+    }
+  }
+
+  // An edge is outline if only one quad of its wall has it; an edge two
+  // walls share (every seam and rim) is kept once.
   const id = p => `${p.x} ${p.y} ${p.z}`
   const segs = new Map()
-  for (const { quads } of planes.values()) {
+  for (const { quads } of walls) {
     const count = new Map()
     for (const q of quads) {
       for (let e = 0; e < 4; e++) {
@@ -754,11 +790,11 @@ function roomBoundary(cells) {
     flush()
   }
 
-  return { planes: [...planes.values()], outline }
+  return { walls, outline }
 }
 
 /**
- * One plane's quads as a mesh in world space. UVs are world metres over the
+ * One wall's quads as a mesh in world space. UVs are world metres over the
  * panel size, measured from `origin`, so the plating runs on unbroken across
  * quads and a cube wall still starts on a whole panel at its edge.
  */
