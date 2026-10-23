@@ -60,10 +60,14 @@ export class Avatar {
     this.hideUntil = 0 // a kill we predicted: hidden until the owner agrees
     this.tag = nameTag(name)
     scene.add(this.tag)
-    this.halo = enemyHalo()
+    this.halo = halo()
     this.player.mesh.add(this.halo)
     this.lastShot = -1e9 // when it last fired (match.js), for the Tactical reveal
+    this.friendly = false // a teammate's tag and glow never hide (setTeam)
   }
+
+  /** Team colours, from match.js: a TEAMS entry, or null for a deathmatch. */
+  setTeam(team, friendly) { dress(this, team, friendly) }
 
   /** The owner's word on its health. Rounds it has now counted come off pending. */
   observeHp(h, now) {
@@ -148,7 +152,7 @@ export class Avatar {
     p.mesh.quaternion.copy(p.orient)
     const gone = this.down || this.hideUntil > now
     p.mesh.visible = !gone
-    const shown = revealed(this.lastShot, now)
+    const shown = this.friendly || revealed(this.lastShot, now)
     this.tag.visible = !gone && shown
     this.halo.visible = shown
     // Over the head along the body's own up — there is no world up to use.
@@ -160,7 +164,7 @@ export class Avatar {
     this.name = name
     this.scene.remove(this.tag)
     this.tag.material.map.dispose()
-    this.tag = nameTag(name)
+    this.tag = nameTag(name, this.tagColor)
     this.scene.add(this.tag)
   }
 
@@ -185,7 +189,7 @@ export function revealed(lastShot, now) {
  * across the room, but depth-tested, so a rock between you still hides it —
  * a tag you can see through cover is a wallhack.
  */
-export function nameTag(name, color = '#ff8aa6') {
+export function nameTag(name, color = PINK) {
   const c = document.createElement('canvas')
   c.width = 256; c.height = 48
   const g = c.getContext('2d')
@@ -211,31 +215,67 @@ export function nameTag(name, color = '#ff8aa6') {
   return s
 }
 
-let haloTex = null
+// The deathmatch colour of a tag and a glow: everyone is the enemy.
+const PINK = '#ff8aa6'
+
+const haloTex = new Map() // css colour -> texture, one per colour ever asked for
 /**
- * A faint warm glow round an enemy body — the same trick the drones use, for
- * the same reason: a 1.7 m figure is fifteen pixels at 70 m in a 264 m room,
- * and a fight you cannot find is not a fight. Depth-tested, so it does not
- * give away anybody behind a rock.
+ * A faint glow round a body — the same trick the drones use, for the same
+ * reason: a 1.7 m figure is fifteen pixels at 70 m in a 264 m room, and a
+ * fight you cannot find is not a fight. Depth-tested, so it does not give
+ * away anybody behind a rock. Pink in a deathmatch, the team's colour in a
+ * team game.
  */
-export function enemyHalo() {
-  if (!haloTex) {
+export function halo(color = PINK) {
+  if (!haloTex.has(color)) {
     const N = 64
     const c = document.createElement('canvas')
     c.width = c.height = N
     const g = c.getContext('2d')
     const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
-    r.addColorStop(0, 'rgba(255,170,190,0.9)')
-    r.addColorStop(0.3, 'rgba(255,80,120,0.35)')
-    r.addColorStop(1, 'rgba(255,60,110,0)')
+    if (color === PINK) {
+      // The original warm stops, kept exactly: a deathmatch looks as it did.
+      r.addColorStop(0, 'rgba(255,170,190,0.9)')
+      r.addColorStop(0.3, 'rgba(255,80,120,0.35)')
+      r.addColorStop(1, 'rgba(255,60,110,0)')
+    } else {
+      // A white-hot core going over to the colour, the same shape as pink.
+      const k = parseInt(color.slice(1), 16)
+      const rgb = [k >> 16, (k >> 8) & 255, k & 255]
+      const core = rgb.map(v => Math.round(v + (255 - v) * 0.55))
+      r.addColorStop(0, `rgba(${core},0.9)`)
+      r.addColorStop(0.3, `rgba(${rgb},0.35)`)
+      r.addColorStop(1, `rgba(${rgb},0)`)
+    }
     g.fillStyle = r
     g.fillRect(0, 0, N, N)
-    haloTex = new THREE.CanvasTexture(c)
+    haloTex.set(color, new THREE.CanvasTexture(c))
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: haloTex, transparent: true, opacity: 0.55, depthWrite: false, fog: false,
+    map: haloTex.get(color), transparent: true, opacity: 0.55, depthWrite: false, fog: false,
     blending: THREE.AdditiveBlending,
   }))
   s.scale.setScalar(3.2)
   return s
+}
+
+/**
+ * Put a body's tag and glow in its side's colour. Shared by Avatar and Bot,
+ * which both carry `name`, `scene`, `player`, `tag` and `halo`. `team` is a
+ * match.js TEAMS entry, or null for a deathmatch. `friendly` makes the label
+ * permanent: you always know where your own side is, and an enemy still only
+ * shows for tagReveal after it fires.
+ */
+export function dress(o, team, friendly) {
+  o.friendly = !!friendly
+  const color = team?.css ?? PINK
+  if ((o.tagColor ?? PINK) === color) return
+  o.tagColor = color
+  o.scene.remove(o.tag)
+  o.tag.material.map.dispose()
+  o.tag = nameTag(o.name, color)
+  o.scene.add(o.tag)
+  o.player.mesh.remove(o.halo)
+  o.halo = halo(color)
+  o.player.mesh.add(o.halo)
 }

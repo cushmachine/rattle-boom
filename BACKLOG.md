@@ -40,11 +40,19 @@ orientation feel good** — nothing else is worth building until that's answered
   `rockShape: 'cube'` plus a `rockTilt: true` per map, so Blocks can stay
   aligned if that turns out to read better.
 
-- **Teams.** Pinned 2026-10-09. Two sides instead of everyone for themselves:
-  a team per body on the roster (server/worker.js), a colour on the tag and
-  halo (friendlies always labelled, even under tagReveal), no friendly fire
-  (or a toggle), bots picking the smaller side, and the score per team. The
-  natural home for the gates later.
+- ~~**Teams.**~~ Done 2026-10-23. A room is opened in DEATHMATCH or TEAM
+  (picked beside the map, kept with the room like the map and seed). Team:
+  CYAN and AMBER, a side per body on the roster, humans to the side with fewer
+  humans and never moved, bots to the smaller side and moved to keep it within
+  one; tags and halos in the side's colour, friendlies always shown; friendly
+  fire off, no toggle; the score per side, first to 50; each side spawns near
+  its own gate. Solo Team is CYAN at the cyan gate against the drones. See
+  "Multiplayer" in README.md. Original note, pinned 2026-10-09: Two sides
+  instead of everyone for themselves: a team per body on the roster
+  (server/worker.js), a colour on the tag and halo (friendlies always
+  labelled, even under tagReveal), no friendly fire (or a toggle), bots
+  picking the smaller side, and the score per team. The natural home for the
+  gates later.
 
 - **Game timers.** Pinned 2026-10-09. Rounds end on a clock as well as (or
   instead of) the 25-kill limit: a timer the server owns and sends with the
@@ -304,8 +312,8 @@ What shipped: free-for-all deathmatch rooms of up to eight, humans and bots,
 first to 25. Host-authoritative as planned below, and shooter-authoritative on
 hits. Still open:
 
-- **Teams, 4v4 and the gate mode.** The roster and scoreboard are per body;
-  teams are a column and a colour, the gate mode is the real work.
+- **The gate mode.** Teams exist (2026-10-23) and spawn round their gates;
+  a mode that is played AT the gates is the real work.
 - **Lag.** Remote bodies are drawn 110 ms behind the newest snapshot, and the
   shooter decides hits against what IT saw. So at 150 ms ping you can be hit
   up to ~250 ms after reaching cover from your own point of view. Normal for

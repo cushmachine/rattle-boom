@@ -1,0 +1,174 @@
+// Protocol check for modes and teams (2026-10-23): the first hello's `mode`
+// stays with the room, team mode puts a `team` on every roster entry, the
+// sides stay within one of each other through joins, leaves and bot changes
+// (bots move, humans never do), a teammate's kill pays nobody, and the round
+// ends on the team total.
+//
+//   npm run dev                       (or wrangler dev on any port)
+//   node tools/check-teams.mjs [http://localhost:8787]
+//
+// Run the server with `--var TEAM_LIMIT:5` to keep the push to the limit
+// short; it reads the limit from the welcome either way. Node 22+ for the
+// global WebSocket. No dependencies. Lives in tools/, which .assetsignore
+// keeps off the public site.
+
+const base = new URL(process.argv[2] ?? 'http://localhost:8787')
+base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
+const code = tag => tag + Math.random().toString(36).slice(2, 7).toUpperCase()
+
+function client(room, hello) {
+  const ws = new WebSocket(new URL(`room/${room}`, base))
+  const inbox = []
+  const waiters = []
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data)
+    const i = waiters.findIndex(w => w.test(m))
+    if (i >= 0) waiters.splice(i, 1)[0].resolve(m)
+    else inbox.push(m)
+  }
+  const next = (test, ms = 4000) => {
+    const i = inbox.findIndex(test)
+    if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0])
+    return new Promise((resolve, reject) => {
+      const w = { test, resolve }
+      waiters.push(w)
+      setTimeout(() => {
+        const i = waiters.indexOf(w)
+        if (i >= 0) { waiters.splice(i, 1); reject(new Error('timed out')) }
+      }, ms)
+    })
+  }
+  const opened = new Promise(r => { ws.onopen = r })
+  return {
+    ws, next,
+    drain: () => { inbox.length = 0 },
+    send: m => ws.send(JSON.stringify(m)),
+    async hello() { await opened; ws.send(JSON.stringify({ t: 'hello', ...hello })); return next(m => m.t === 'welcome') },
+  }
+}
+
+let failed = 0
+const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failed++ }
+const entry = (roster, id) => roster.find(r => r.id === id)
+const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t).length)
+const fair = roster => Math.abs(sides(roster)[0] - sides(roster)[1]) <= 1 && roster.every(r => r.team === 0 || r.team === 1)
+const show = roster => roster.map(r => `${r.id}${r.bot ? '(bot)' : ''}:${r.team}`).join(' ')
+const roster = (c, test, ms) => c.next(m => m.t === 'roster' && test(m.roster), ms).then(m => m.roster, () => null)
+
+// ---- Team room -------------------------------------------------------------
+const T = code('TM')
+const a = client(T, { name: 'A', map: 'blocks', mode: 'team' })
+const wa = await a.hello()
+const limit = wa.limit
+check(wa.mode === 'team', `first hello { mode: team } -> welcome.mode = ${wa.mode}`)
+check(Array.isArray(wa.teams) && wa.teams.join() === '0,0', `welcome.teams = ${JSON.stringify(wa.teams)}`)
+check(Number.isInteger(limit) && limit > 1, `welcome.limit = ${limit} (TEAM_LIMIT, or the TEAM_LIMIT var)`)
+check(entry(wa.roster, wa.you)?.team === 0, 'first human -> CYAN (0)')
+
+a.drain()
+a.send({ t: 'bots', n: 3 })
+let r = await roster(a, ro => ro.filter(x => x.bot).length === 3)
+check(r && sides(r).join() === '2,2', `1 human + 3 bots -> 2v2: ${r && show(r)}`)
+
+const b = client(T, { name: 'B', mode: 'dm' })
+const wb = await b.hello()
+check(wb.mode === 'team', `a later joiner asking for dm still gets team (${wb.mode})`)
+check(entry(wb.roster, wb.you)?.team === 1, 'second human -> the side with fewer humans (AMBER)')
+check(fair(wb.roster), `sides within one after B: ${show(wb.roster)}`)
+
+const c = client(T, { name: 'C', mode: 'team' })
+const wc = await c.hello()
+const humans0 = id => entry(wc.roster, id)?.team
+check(humans0(wa.you) === 0 && humans0(wb.you) === 1, 'humans never switch on a join')
+check(fair(wc.roster), `sides within one after C (${humans0(wc.you)}): ${show(wc.roster)}`)
+
+for (const n of [5, 1, 0, 4]) {
+  a.drain()
+  a.send({ t: 'bots', n })
+  r = await roster(a, ro => ro.filter(x => x.bot).length === n)
+  const humansStay = r && entry(r, wa.you)?.team === 0 && entry(r, wb.you)?.team === 1 && entry(r, wc.you)?.team === humans0(wc.you)
+  check(r && fair(r) && humansStay, `bots ${n}: ${r && show(r)}`)
+}
+
+a.drain()
+c.ws.close()
+r = await roster(a, ro => !entry(ro, wc.you))
+check(r && fair(r), `C leaves -> bots rebalance: ${r && show(r)}`)
+
+// ---- Credit ----------------------------------------------------------------
+const bots = r.filter(x => x.bot)
+const friendOf = (id, t) => r.find(x => x.id !== id && x.team === t)
+const v = bots[0]
+const mate = friendOf(v.id, v.team)
+const foe = friendOf(v.id, 1 - v.team)
+a.drain(); b.drain()
+a.send({ t: 'died', id: v.id, by: mate.id })
+let d = await b.next(m => m.t === 'died' && m.id === v.id)
+check(d.teams?.join() === '0,0', `a teammate's kill (${mate.id} on ${v.id}) -> teams unchanged ${JSON.stringify(d.teams)}`)
+check((d.scores[mate.id]?.k ?? 0) === 0 && d.scores[v.id].d === 1, 'the death counts, the kill does not')
+
+b.send({ t: 'died', id: wb.you, by: entry(r, wb.you) && r.find(x => x.team === 1 && x.id !== wb.you)?.id })
+d = await a.next(m => m.t === 'died' && m.id === wb.you)
+check(d.teams?.join() === '0,0', 'a forged death "by my teammate" from a client pays nobody')
+
+a.send({ t: 'died', id: v.id, by: foe.id })
+d = await b.next(m => m.t === 'died' && m.id === v.id)
+const want = [0, 0]; want[foe.team] = 1
+check(d.teams?.join() === want.join(), `an enemy's kill -> teams ${JSON.stringify(d.teams)} (${foe.id} is ${foe.team})`)
+
+// Push the killer's side to the limit, alternating victims on the other side.
+const victims = r.filter(x => x.bot && x.team !== foe.team)
+let round = null
+for (let i = 1; i < limit && !round; i++) {
+  a.send({ t: 'died', id: victims[i % victims.length].id, by: foe.id })
+  round = await a.next(m => m.t === 'round', i === limit - 1 ? 3000 : 60).catch(() => null)
+}
+check(round?.round?.over && round.round.team === foe.team && round.teams?.[foe.team] === limit,
+  `team ${foe.team} at ${limit} -> round over, round.team = ${round?.round?.team}, teams ${JSON.stringify(round?.teams)}`)
+const nextRound = await a.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+check(nextRound?.teams?.join() === '0,0' && nextRound.round.n === 2, `after the intermission: round ${nextRound?.round?.n}, teams ${JSON.stringify(nextRound?.teams)}`)
+const wd = client(T, { name: 'D' })
+const wdw = await wd.hello()
+check(wdw.teams?.join() === '0,0', 'a joiner after the reset sees teams 0,0')
+for (const x of [a, b, wd]) x.ws.close()
+
+// ---- Two leave from one side: a bot has to cross ---------------------------
+const M = code('MV')
+const ms = ['A', 'B', 'C', 'D'].map((n, i) => client(M, { name: n, map: 'blocks', mode: 'team' }))
+const mw = []
+for (const x of ms) mw.push(await x.hello())
+ms[0].send({ t: 'bots', n: 4 })
+r = await roster(ms[1], ro => ro.filter(x => x.bot).length === 4)
+check(r && sides(r).join() === '4,4', `4 humans + 4 bots -> 4v4: ${r && show(r)}`)
+const cyanHumans = mw.filter(w => entry(r, w.you)?.team === 0)
+const amberHumans = mw.filter(w => entry(r, w.you)?.team === 1)
+const stay = ms.filter((x, i) => entry(r, mw[i].you)?.team === 1)
+const before = r
+ms[1].drain(); ms[3].drain()
+for (const [i, x] of ms.entries()) if (entry(r, mw[i].you)?.team === 0) x.ws.close()
+r = await roster(stay[0], ro => ro.filter(x => !x.bot).length === 2)
+const crossed = r && r.filter(x => x.bot && entry(before, x.id)?.team !== x.team).length
+check(r && fair(r) && crossed === 1 && amberHumans.every(w => entry(r, w.you)?.team === 1),
+  `both CYAN humans (${cyanHumans.length}) leave -> one bot crosses (${crossed}), humans stay: ${r && show(r)}`)
+for (const x of stay) x.ws.close()
+
+// ---- Deathmatch room -------------------------------------------------------
+const D = code('DM')
+const p = client(D, { name: 'P', map: 'blocks', mode: 'dm' })
+const wp = await p.hello()
+check(wp.mode === 'dm' && wp.limit === 25 && !wp.teams, `dm room: mode ${wp.mode}, limit ${wp.limit}, no teams`)
+p.send({ t: 'bots', n: 2 })
+r = await roster(p, ro => ro.filter(x => x.bot).length === 2)
+check(r && r.every(x => !('team' in x)), 'dm roster has no team field')
+const q = client(D, { name: 'Q', mode: 'team' })
+check((await q.hello()).mode === 'dm', 'a later joiner asking for team still gets dm')
+for (const x of [p, q]) x.ws.close()
+
+// No mode at all (an old client) is a Deathmatch room.
+const O = code('OL')
+const o = client(O, { name: 'O', map: 'blocks' })
+check((await o.hello()).mode === 'dm', 'no mode in the first hello -> dm')
+o.ws.close()
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

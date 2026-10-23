@@ -15,17 +15,29 @@
 // Everything a client sends is broadcast to everyone else with `from` stamped
 // on it. The only messages this object reads are the ones that change what it
 // owns: hello, cls, bots, died.
+//
+// Two modes, picked by the room's first hello and kept with it like the map:
+// 'dm', everybody for themselves, and 'team', two sides named after the gates
+// (0 CYAN, 1 AMBER). In team mode this object deals the sides: a human joins
+// the side with fewer humans and keeps it; bots go where they even things up,
+// and are the only bodies that ever move (_balance).
 
 import { DurableObject } from 'cloudflare:workers'
 
 const CAP = 8            // bodies in a room, humans and bots together
 const KILL_LIMIT = 25    // first to this wins the round
+// The same for a side's total. 50 because a full 4v4 room then plays about as
+// long a round as a deathmatch to 25, which ends with ~90 kills on the board.
+// A dial: `--var TEAM_LIMIT:5` (wrangler dev) shortens it to test the banner.
+const TEAM_LIMIT = 50
 const INTERMISSION = 8e3 // ms on the scoreboard before the next round
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
 // The two classes (src/combat.js CLASSES). Anything else from a client is Assault.
 const CLASSES = ['assault', 'marksman']
 const validCls = c => CLASSES.includes(c)
+// The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
+const MODES = ['dm', 'team']
 
 const BOT_NAMES = ['Wiggin', 'Bean', 'Petra', 'Alai', 'Dink', 'Crazy Tom', 'Shen', 'Hot Soup',
   'Bonzo', 'Fly Molo', 'Carn', 'Vlad']
@@ -46,6 +58,8 @@ export class Room extends DurableObject {
     this.round = (await st.get('round')) ?? { n: 1, over: false, winner: null }
     this.nextId = (await st.get('nextId')) ?? 1
     this.map = (await st.get('map')) ?? null // set by the first hello (see there)
+    this.mode = (await st.get('mode')) ?? null // likewise
+    this.teamKills = (await st.get('teamKills')) ?? [0, 0]
   }
 
   async fetch(req) {
@@ -84,20 +98,27 @@ export class Room extends DurableObject {
         // The first person in picks the arena; it stays with the room, like
         // the seed, so everyone after builds the same one.
         if (!this.map) {
-          this.map = typeof msg.map === 'string' && /^[a-z]{3,16}$/.test(msg.map) ? msg.map : 'classic'
-          await this.ctx.storage.put('map', this.map)
+          this.map = typeof msg.map === 'string' && /^[a-z]{3,16}$/.test(msg.map) ? msg.map : 'blocks'
+          this.mode = MODES.includes(msg.mode) ? msg.mode : 'dm'
+          await this.ctx.storage.put({ map: this.map, mode: this.mode })
         }
+        // A room opened before there were modes has a map and no mode: it was
+        // a deathmatch, so it still is.
+        this.mode ??= 'dm'
+        // Your side, dealt once, before you count as here. Humans never move.
+        if (this.mode === 'team') me.team ??= this._joinSide()
         me.ready = true
         ws.serializeAttachment(me)
         // A human always gets in if there is a body to give up: bots make room.
         await this._fit()
+        if (this._balance()) await this.ctx.storage.put('bots', this.bots)
         this.scores[me.id] ??= { k: 0, d: 0 }
         this.scores[me.id].name = me.name
         await this.ctx.storage.put('scores', this.scores)
         ws.send(JSON.stringify({
-          t: 'welcome', you: me.id, seed: this.seed, map: this.map, cap: CAP, limit: KILL_LIMIT,
+          t: 'welcome', you: me.id, seed: this.seed, map: this.map, mode: this.mode, cap: CAP, limit: this._limit(),
           host: this._host()?.id ?? me.id, roster: this._roster(), scores: this.scores,
-          round: this.round,
+          round: this.round, ...this._teams(),
         }))
         this._broadcastRoster()
         return
@@ -124,10 +145,13 @@ export class Room extends DurableObject {
           const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
           // A coin flip each, so a room of bots is a mix of both classes.
           const bot = { id: 'b' + this.nextId++, name, cls: Math.random() < 0.5 ? 'assault' : 'marksman' }
+          // A new bot evens the sides up.
+          if (this.mode === 'team') bot.team = this._smaller()
           this.bots.push(bot)
           this.scores[bot.id] = { k: 0, d: 0, name, bot: true }
         }
         while (this.bots.length > want) delete this.scores[this.bots.pop().id]
+        this._balance()
         await this.ctx.storage.put({ bots: this.bots, scores: this.scores, nextId: this.nextId })
         this._broadcastRoster()
         return
@@ -142,13 +166,28 @@ export class Room extends DurableObject {
         if (!this._owns(me, victim)) return
         const sv = this.scores[victim] ??= { k: 0, d: 0 }
         sv.d++
-        if (by && by !== victim && this.scores[by]) this.scores[by].k++
-        const winner = by && this.scores[by]?.k >= KILL_LIMIT ? by : null
-        if (winner) this.round = { n: this.round.n, over: true, winner }
-        await this.ctx.storage.put({ scores: this.scores, round: this.round })
-        this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, from: me.id })
-        if (winner) {
-          this._send(null, { t: 'round', round: this.round, scores: this.scores })
+        // In team mode a teammate's kill counts the death and pays nobody.
+        // Friendly fire is off on every client, so this only happens if one
+        // of them is lying or out of date; the room does not take its word.
+        const team = this.mode === 'team'
+        const side = by && this._teamOf(by)
+        const paid = by && by !== victim && this.scores[by] && !(team && side === this._teamOf(victim))
+        if (paid) {
+          this.scores[by].k++
+          if (team && side != null) this.teamKills[side]++
+        }
+        let over = false
+        if (team) {
+          over = paid && side != null && this.teamKills[side] >= this._limit()
+          if (over) this.round = { n: this.round.n, over: true, winner: null, team: side }
+        } else {
+          over = paid && this.scores[by].k >= KILL_LIMIT
+          if (over) this.round = { n: this.round.n, over: true, winner: by }
+        }
+        await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
+        this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
+        if (over) {
+          this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams() })
           await this.ctx.storage.setAlarm(Date.now() + INTERMISSION)
         }
         return
@@ -177,8 +216,10 @@ export class Room extends DurableObject {
       this.bots = []
       this.scores = {}
       this.round = { n: 1, over: false, winner: null }
-    }
-    await this.ctx.storage.put({ scores: this.scores, bots: this.bots, round: this.round })
+      this.teamKills = [0, 0]
+    } else this._balance(ws)
+    // The team totals stay: a side's kills are the side's, not the leaver's.
+    await this.ctx.storage.put({ scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills })
     // ...and retire it in an hour if nobody comes back (see alarm). Replaces a
     // pending intermission, which an empty room has no use for.
     if (empty) await this.ctx.storage.setAlarm(Date.now() + (Number(this.env.RETIRE_MS) || RETIRE))
@@ -202,9 +243,10 @@ export class Room extends DurableObject {
       return
     }
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
+    this.teamKills = [0, 0]
     this.round = { n: this.round.n + 1, over: false, winner: null }
-    await this.ctx.storage.put({ scores: this.scores, round: this.round })
-    this._send(null, { t: 'round', round: this.round, scores: this.scores })
+    await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams() })
   }
 
   // ------------------------------------------------------------------ helpers
@@ -235,11 +277,68 @@ export class Room extends DurableObject {
     if (changed) await this.ctx.storage.put({ bots: this.bots, scores: this.scores })
   }
 
+  _limit() { return this.mode === 'team' ? Number(this.env.TEAM_LIMIT) || TEAM_LIMIT : KILL_LIMIT }
+
+  /** The team totals, for a message, in team mode only. */
+  _teams() { return this.mode === 'team' ? { teams: this.teamKills } : {} }
+
+  /** 0 or 1 for anybody on the roster, else null. */
+  _teamOf(id, without = null) {
+    return this._humans(without).find(h => h.id === id)?.team ?? this.bots.find(b => b.id === id)?.team ?? null
+  }
+
+  /** Bodies on each side: [humans, all] per team. */
+  _count(without = null) {
+    const n = [[0, 0], [0, 0]]
+    for (const h of this._humans(without)) if (h.team != null) { n[h.team][0]++; n[h.team][1]++ }
+    for (const b of this.bots) if (b.team != null) n[b.team][1]++
+    return n
+  }
+
+  /** The side with fewer bodies; a tie is CYAN. */
+  _smaller(without = null) {
+    const n = this._count(without)
+    return n[1][1] < n[0][1] ? 1 : 0
+  }
+
+  /**
+   * Where a joining human goes: fewer humans, then fewer bodies, then CYAN.
+   * Humans first because bots will move to even out the bodies and people
+   * will not, so the humans are the split that sticks.
+   */
+  _joinSide() {
+    const n = this._count()
+    if (n[0][0] !== n[1][0]) return n[1][0] < n[0][0] ? 1 : 0
+    return this._smaller()
+  }
+
+  /**
+   * Bots only, from the bigger side to the smaller, until the sides are within
+   * one. Last in, first moved. A side of humans bigger by two or more stays
+   * that way: nobody is moved off a team they joined. `without` is a socket
+   * on its way out. Writes nothing; returns whether it moved anybody.
+   */
+  _balance(without = null) {
+    if (this.mode !== 'team') return false
+    let moved = false
+    for (const b of this.bots) if (b.team == null) { b.team = this._smaller(without); moved = true }
+    for (;;) {
+      const n = this._count(without)
+      const big = n[0][1] > n[1][1] ? 0 : 1
+      if (n[big][1] - n[1 - big][1] <= 1) break
+      const bot = this.bots.findLast(b => b.team === big)
+      if (!bot) break
+      bot.team = 1 - big
+      moved = true
+    }
+    return moved
+  }
+
   _roster(without = null) {
     return [
-      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false, cls: h.cls ?? 'assault' })),
+      ...this._humans(without).map(h => ({ id: h.id, name: h.name, bot: false, cls: h.cls ?? 'assault', ...side(h) })),
       // ?? because a room stored before classes has bots without one.
-      ...this.bots.map(b => ({ id: b.id, name: b.name, bot: true, cls: b.cls ?? 'assault' })),
+      ...this.bots.map(b => ({ id: b.id, name: b.name, bot: true, cls: b.cls ?? 'assault', ...side(b) })),
     ]
   }
 
@@ -260,6 +359,9 @@ export class Room extends DurableObject {
     }
   }
 }
+
+// `team` only where there is one: a deathmatch roster is exactly what it was.
+const side = x => x.team != null ? { team: x.team } : {}
 
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16)
 

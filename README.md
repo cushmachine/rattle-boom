@@ -247,9 +247,33 @@ five-letter code and puts you in it; **COPY INVITE** gives you the link. Anyone
 who opens it is in the same arena — the room's seed builds the rocks. Up to
 eight bodies, humans and AI pilots together; the room's host (whoever has been
 there longest) adds bots with the **AI pilots − / +** control, and a human
-arriving at a full room bumps a bot. Deathmatch, first to 25, eight seconds on
-the scoreboard, go again. Every body's class is on the roster and on the TAB
-board; bots get theirs from a coin flip when they are added.
+arriving at a full room bumps a bot. Every body's class is on the roster and on
+the TAB board; bots get theirs from a coin flip when they are added.
+
+**Two modes**, picked on the start screen next to the map (or `?mode=dm`,
+`?mode=team`). A room keeps the mode its first player picked, stored with the
+map and the seed, so a later joiner gets the room's whatever their own picker
+says; a room opened before there were modes is a Deathmatch.
+
+- **Deathmatch**: everybody for themselves, first to 25, eight seconds on the
+  scoreboard, go again, as it always was.
+- **Team**: two sides named after the gates, CYAN and AMBER. Each body is
+  dealt a side when it arrives: a human joins the side with fewer humans and
+  keeps it for as long as it stays, and bots join the smaller side and are
+  moved over when a leave or a bot change puts the sides more than one apart.
+  Humans are never moved. Friendly fire is off: your rounds and your crosshair
+  pass straight through your own side (`combat.js`, in both body loops), and
+  the room pays no kill for a teammate's death even if a client claims one.
+  Each side **spawns near its own gate**: on the stars nearest it, of the ones
+  nearer it than the other gate (in Corner, the ones down its own arm). The
+  score is the side's total, first side to 50 (`TEAM_LIMIT` in
+  `server/worker.js`; `--var TEAM_LIMIT:5` shortens it under `wrangler dev`),
+  shown in the HUD's score line, on the TAB board in two blocks with the totals
+  big, and in the round-over banner in the winner's colour. Teammates' tags
+  and halos are in your colour and always on; an enemy's are in theirs and
+  still only show for `tagReveal` after it fires. Solo Team is you on CYAN at
+  the cyan gate, with the drones as the other side: solo has no bots, because
+  only a room's host runs them.
 
 **Who decides what.** `server/worker.js` is one Durable Object per room and it
 is a relay with a scoreboard, nothing more — no physics runs on it. Each client
@@ -274,14 +298,17 @@ few seconds, and run when they are losing.
 A snapshot's weapon `w` is an index into `WEAPON_NAMES` (`AR`, `SNIPER`,
 `PISTOL`, in `combat.js`), not into anybody's own pair: slot 1 is the AR for
 one player and the sniper for the next. `tools/check-classes.mjs` checks the
-class half of the protocol against a running `npm run dev`.
+class half of the protocol against a running `npm run dev`, and
+`tools/check-teams.mjs` the mode and team half: the room keeping its mode, the
+sides staying within one through joins, leaves and bot changes, no credit for
+a teammate, and the round ending on the side's total.
 
 **Remote bodies** (`src/avatar.js`) are Players too, minus the physics: drawn
 110 ms behind the newest snapshot, blended between the two either side, and
 carried along their velocity if a flying body's packets are late. They tuck,
-shoulder and run with the same rig code as you. Each wears a faint warm halo
-and a name tag, both depth-tested, so you can find a fight across the room but
-not see through a rock.
+shoulder and run with the same rig code as you. Each wears a faint halo and a
+name tag, both depth-tested, so you can find a fight across the room but not
+see through a rock: warm pink in a Deathmatch, the side's colour in Team.
 
 The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
 `src/lobby.js` (the start screen), `src/avatar.js`, `src/bots.js`,
@@ -462,8 +489,9 @@ the aim only as far as the aim is worth trusting. See `_settleHeading` in
 
 ## Deliberately absent
 
-Team modes and the gate mode, a scope overlay or viewmodel, anti-cheat. The
-gates are scenery — nothing is wired to them. `BACKLOG.md` has what's decided
+The gate mode, a scope overlay or viewmodel, anti-cheat, a friendly-fire
+toggle or picking your own side. The gates are scenery and spawn anchors —
+nothing else is wired to them. `BACKLOG.md` has what's decided
 and why; `POLISH.md` is the working queue, including which wrong diagnoses have
 already been ruled out with measurements so nobody re-chases them.
 

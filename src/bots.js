@@ -3,7 +3,7 @@ import { CFG } from './config.js'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
 import { makeWeapons, coolWeapon, trigger } from './combat.js'
-import { nameTag, enemyHalo, revealed } from './avatar.js'
+import { nameTag, halo, revealed, dress } from './avatar.js'
 
 // AI pilots. A bot is a real Player — same crawl, same jump, same flight, same
 // two guns with the same heat — driven by a fake Input that this file fills in
@@ -62,9 +62,11 @@ export class Bot {
     this.player.setWeapon(this.weapon.name)
     this.tag = nameTag(name)
     scene.add(this.tag)
-    this.halo = enemyHalo()
+    this.halo = halo()
     this.player.mesh.add(this.halo)
     this.lastShot = -1e9 // for the Tactical reveal
+    this.team = undefined // 0 or 1 in team mode (setTeam); a deathmatch has none
+    this.friendly = false
     this.onFire = null   // fn(weapon, origin, dir)
     this.onDied = null   // fn(by)
     this.rng = Math.random
@@ -92,6 +94,12 @@ export class Bot {
   }
 
   get weapon() { return this.weapons[this.wi] }
+
+  /** As Avatar.setTeam. `team` here is the TEAMS entry; `index` the side. */
+  setTeam(team, friendly, index) {
+    this.team = index
+    dress(this, team, friendly)
+  }
   get alive() { return !this.down }
 
   spawn() {
@@ -170,6 +178,7 @@ export class Bot {
       const now = performance.now()
       for (const b of bodies) {
         if (!b.alive || b.id === this.id) continue
+        if (this.team != null && b.team === this.team) continue // a teammate
         if (!this._notices(b, now)) continue
         if (!this._sees(b.player.pos)) continue
         // Whoever shot us last is worth 60 m of distance.
@@ -254,7 +263,7 @@ export class Bot {
     }
 
     p.update(dt, inp)
-    const shown = revealed(this.lastShot, performance.now())
+    const shown = this.friendly || revealed(this.lastShot, performance.now())
     this.tag.visible = shown
     this.halo.visible = shown
     this.tag.position.copy(p.pos).addScaledVector(_up.set(0, 1, 0).applyQuaternion(p.orient), 1.0)

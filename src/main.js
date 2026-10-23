@@ -8,8 +8,8 @@ import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
-import { wireMenu, joinFromLocation, wireClasses, classPref } from './lobby.js'
-import { Match } from './match.js'
+import { wireMenu, joinFromLocation, wireClasses, classPref, modePref } from './lobby.js'
+import { Match, TEAMS, homeStars } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
 
@@ -39,6 +39,8 @@ if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount 
 // The map sets the room's size and its rocks (src/maps.js): a room's comes
 // from the server, solo's from ?map= or the menu.
 const mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
+// Deathmatch or Team: a room's from the server, solo's from ?mode= or the menu.
+const modeKey = net ? modePref.resolve(net.mode) : modePref.fromLocation('mode') ?? modePref.saved()
 const world = new World(scene, net ? net.seed : seedFromLocation())
 // The seed is shared so the ROCKS match; the play stream must not be, or every
 // client draws the same "random" spawn and the whole room materialises on one
@@ -190,7 +192,7 @@ input.onRespawn = () => {
   // Range cleared: R is "go again", and you keep your rock — the new wave
   // warps in round where you are standing.
   else if (combat.cleared) combat.newWave()
-  else { player.spawn(world.randomStar()); combat.revive() }
+  else { player.spawn(startStar()); combat.revive() }
 }
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
 input.onWeapon = i => { if (!combat.down) combat.selectWeapon(i) }
@@ -213,7 +215,7 @@ combat.fx = fx
 
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player.
-combat.onRespawn = () => { applyClass(); player.spawn(world.randomStar()) }
+combat.onRespawn = () => { applyClass(); player.spawn(startStar()) }
 combat.onDamage = markThreat
 combat.onHit = flashHit
 // The HUD lights the held slot every frame (updateVitals). This fills in the
@@ -239,9 +241,22 @@ combat.setClass(myClass())
 wireClasses(myClass(), c => net ? net.send({ t: 'cls', c }) : combat.setClass(c),
   net ? 'from your next spawn' : '')
 
+// Your side in team mode, else null. Solo Team is CYAN, against the drones:
+// there are no bots solo (only a room's host runs them), so the drones are
+// the other side.
+const myTeam = () => modeKey !== 'team' ? null : net ? net.teamOf(net.you) ?? 0 : 0
+// Where you come back outside a match's own pick (match.spawnStar): any rock,
+// or in team mode one round your own gate.
+function startStar() {
+  const t = myTeam()
+  if (t == null) return world.randomStar()
+  const home = homeStars(world, t)
+  return home[(world.play() * home.length) | 0]
+}
+
 buildTuner()
 buildSeedRow()
-player.spawn(world.randomStar())
+player.spawn(startStar())
 
 const match = net ? new Match({
   net, world, scene, combat, player,
@@ -274,7 +289,7 @@ addEventListener('resize', () => {
 // Declared above the loop because the loop calls BR.onFrame.
 const BR = globalThis.BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
-  combat, net, match,
+  combat, net, match, modeKey, startStar,
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
@@ -702,6 +717,20 @@ function updateIncoming(dt) {
   }
 }
 
+/**
+ * The HUD's third line: the score. In a team room the two sides' totals lead
+ * it, yours lit in its colour and the other dim, then your own kills and
+ * deaths. Solo it is the drone count, Team or not.
+ */
+function scoreLine() {
+  if (!net) return `<span class="dim">${combat.kills} killed   ${combat.dronesLeft}/${combat.targets.length} left   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n`
+  const me = `${net.scores[net.you]?.k ?? 0} kills   ${net.scores[net.you]?.d ?? 0} deaths`
+  if (modeKey !== 'team') return `<span class="dim">${me}   ${combat.accuracy}% hits</span>\n`
+  const t = myTeam()
+  const side = i => `<b class="t${i}${i === t ? ' mine' : ''}">${TEAMS[i].name} ${net.teams?.[i] ?? 0}</b>`
+  return `${side(0)} <span class="dim">·</span> ${side(1)} <span class="dim">· first to ${net.limit}   ${me}</span>\n`
+}
+
 function updateHud() {
   if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
 
@@ -736,11 +765,8 @@ function updateHud() {
 
   hud.innerHTML =
     `<span class="mode">${combat.down ? 'DOWN' : player.mode.toUpperCase()}</span>\n` +
-    `<span class="dim">${line2}</span>\n` +
-    (net
-      ? `<span class="dim">${net.scores[net.you]?.k ?? 0} kills   ${net.scores[net.you]?.d ?? 0} deaths   ${combat.accuracy}% hits</span>\n`
-      : `<span class="dim">${combat.kills} killed   ${combat.dronesLeft}/${combat.targets.length} left   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n`) +
-    `<span class="dim">${MAPS[mapKey].label.toLowerCase()} · seed ${world.seedText}</span>`
+    `<span class="dim">${line2}</span>\n` + scoreLine() +
+    `<span class="dim">${MAPS[mapKey].label.toLowerCase()}${modeKey === 'team' ? ' · team' : ''} · seed ${world.seedText}</span>`
 
   // Safety net. The room is closed, so this shouldn't fire.
   if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())

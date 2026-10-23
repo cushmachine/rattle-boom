@@ -46,6 +46,8 @@ export class Net {
     this.roster = []
     this.scores = {}
     this.round = null
+    this.mode = 'dm'
+    this.teams = null // [CYAN, AMBER] kills, in team mode
     this.limit = 25
     this.cap = 8
     this.handlers = new Map()
@@ -56,7 +58,7 @@ export class Net {
   get isHost() { return this.host === this.you }
 
   /** Resolves with the welcome, or rejects with a reason a person can read. */
-  connect(name, map = null, cls = 'assault') {
+  connect(name, map = null, cls = 'assault', mode = 'dm') {
     // Relative to the page like every other file, so the build finds its rooms
     // wherever it is served, at the root (rattleboom.com, localhost) or under a
     // path (it lived at afterschoolgames.club/rattle-boom/ for three days).
@@ -67,9 +69,9 @@ export class Net {
       let ws
       try { ws = this.ws = new WebSocket(url) } catch (e) { reject(e.message); return }
       const fail = setTimeout(() => { reject('the room did not answer'); try { ws.close() } catch {} }, 8000)
-      // `map` is only a proposal: the room keeps whatever its first player chose.
-      // `cls` is yours alone; the room puts it on the roster for everyone.
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, map, cls }))
+      // `map` and `mode` are only proposals: the room keeps whatever its first
+      // player chose. `cls` is yours alone; the room puts it on the roster.
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', name, map, mode, cls }))
       ws.onerror = () => { clearTimeout(fail); reject('could not reach the room server') }
       ws.onclose = e => {
         clearTimeout(fail)
@@ -85,13 +87,17 @@ export class Net {
           Object.assign(this, {
             you: msg.you, seed: msg.seed >>> 0, map: msg.map, host: msg.host, roster: msg.roster,
             scores: msg.scores, round: msg.round, limit: msg.limit, cap: msg.cap,
+            mode: msg.mode ?? 'dm', teams: msg.teams ?? null,
           })
           this.open = true
           resolve(msg)
           return
         }
         if (msg.t === 'roster') { this.host = msg.host; this.roster = msg.roster; this.scores = msg.scores }
-        if (msg.t === 'died' || msg.t === 'round') this.scores = msg.scores ?? this.scores
+        if (msg.t === 'died' || msg.t === 'round') {
+          this.scores = msg.scores ?? this.scores
+          this.teams = msg.teams ?? this.teams
+        }
         if (msg.t === 'round') this.round = msg.round
         this._emit(msg.t, msg)
       }
@@ -112,6 +118,11 @@ export class Net {
   send(msg) {
     if (!this.open || this.ws.readyState !== 1) return
     this.ws.send(JSON.stringify(msg))
+  }
+
+  /** 0 or 1 in team mode; undefined in a deathmatch, or for nobody we know. */
+  teamOf(id) {
+    return this.roster.find(r => r.id === id)?.team
   }
 
   nameOf(id) {

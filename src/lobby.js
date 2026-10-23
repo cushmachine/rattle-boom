@@ -1,10 +1,14 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
 import { MAPS, savedMap, saveMap, mapFromLocation } from './maps.js'
 import { CLASSES } from './combat.js'
+import { MODES } from './match.js'
 import { choice } from './prefs.js'
 
 /** Assault or Marksman: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
+/** Deathmatch or Team, the same way. It decides solo and any room you create. */
+export const modePref = choice('rattleboom.mode', MODES, 'dm')
+const pickedMode = () => modePref.fromLocation('mode') ?? modePref.saved()
 
 // The front door. Three ways in, all from the start screen:
 //
@@ -19,12 +23,13 @@ export const classPref = choice('rattleboom.class', CLASSES, 'assault')
 
 const $ = id => document.getElementById(id)
 
-function goRoom(code, map = null) {
+function goRoom(code, map = null, mode = null) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', code.toUpperCase())
   // Only a NEW room needs to be told; an existing one already has its own.
   if (map) u.searchParams.set('map', map)
+  if (mode) u.searchParams.set('mode', mode)
   location.href = u
 }
 
@@ -96,8 +101,11 @@ export function wireMenu() {
   // The arena: it decides solo play and any room you create; a room you join
   // keeps its own.
   picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
+  // The mode, the same way: solo Team is you at the cyan gate against the
+  // drones, and a room created on TEAM is a team room for everyone in it.
+  picker($('modes'), MODES, pickedMode(), modePref.save, 'mode')
 
-  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap()) })
+  $('mkroom').addEventListener('click', () => { keep(); if (!savedName()) saveName(defaultName()); goRoom(newRoomCode(), mapFromLocation() ?? savedMap(), pickedMode()) })
   const join = () => {
     const c = $('joinin').value.trim()
     if (!/^[A-Za-z0-9]{3,12}$/.test(c)) { $('menuerr').textContent = 'a room code is 3–12 letters or digits'; return }
@@ -149,7 +157,7 @@ export async function joinFromLocation() {
   status.textContent = `joining room ${code}…`
   const net = new Net(code)
   try {
-    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.fromLocation('class') ?? classPref.saved())
+    await net.connect(name, mapFromLocation() ?? savedMap(), classPref.fromLocation('class') ?? classPref.saved(), pickedMode())
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false
