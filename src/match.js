@@ -5,14 +5,59 @@ import { Bot } from './bots.js'
 import { weaponByName, WEAPON_NAMES } from './combat.js'
 import { sfx } from './audio.js'
 import { inviteLink } from './net.js'
+import { CYAN, AMBER } from './world.js'
 
-// A deathmatch in a room: everybody for themselves, first to the kill limit.
+// A match in a room: a deathmatch, everybody for themselves and first to the
+// kill limit, or a team game, two sides and first SIDE to the team limit.
 //
 // This file is the only place that knows the game is networked. It turns
 // messages into bodies, shots and damage, and turns the local game's events
 // into messages. The rules of who decides what are in server/worker.js; the
 // short version is that every client owns its own body, a shooter owns its
 // own hits, and the host owns the bots.
+
+/** The modes a room can be opened in. The room keeps its first player's pick. */
+export const MODES = {
+  dm: { label: 'DEATHMATCH' },
+  team: { label: 'TEAM' },
+}
+
+/**
+ * The sides, named after the gates they spawn round (world.gates[i]). `color`
+ * is the gate's own, `css` the same for tags, the board and the HUD.
+ */
+export const TEAMS = [
+  { name: 'CYAN', color: CYAN, css: '#2fd8ff' },
+  { name: 'AMBER', color: AMBER, css: '#ffa42e' },
+]
+
+/**
+ * The stars a side spawns on: the k nearest its own gate, of the ones nearer
+ * that gate than any other, so no star is home to both sides. k is a quarter
+ * of the field, and never fewer than three, so a respawn still has a choice.
+ *
+ * A room of several cells (Corner: a junction and three arms) narrows that to
+ * the stars in the gate's own cell and no other, which is down its own arm.
+ * Measured 2026-10-23 over twelve Corner seeds: the plain rule's third-nearest
+ * star was in the junction on eight of them, where both sides meet.
+ */
+export function homeStars(world, team) {
+  const gates = world.gates
+  const home = gates[team].pos
+  const k = Math.max(3, Math.ceil(world.stars.length / 4))
+  const ours = world.starsNear(home, world.stars.length).filter(s => {
+    const d = s.position.distanceToSquared(home)
+    return gates.every((g, i) => i === team || s.position.distanceToSquared(g.pos) > d)
+  })
+  const cells = world.cells ?? []
+  if (cells.length > 1) {
+    const cell = cells.find(c => c.containsPoint(home))
+    const arm = ours.filter(s => cell?.containsPoint(s.position) &&
+      !cells.some(c => c !== cell && c.containsPoint(s.position)))
+    if (arm.length) return arm.slice(0, k)
+  }
+  return ours.length ? ours.slice(0, k) : world.starsNear(home, 1)
+}
 
 const SEND_HZ = 20
 const STALE = 3000 // ms without a snapshot before a remote body stops being shootable
@@ -126,7 +171,32 @@ export class Match {
     a.body = { id, player: a.player, alive: false, vel: new THREE.Vector3() }
     this.combat.bodies.push(a.body)
     this.avatars.set(id, a)
+    this._side(id, a)
     return a
+  }
+
+  get teamMode() { return this.net.mode === 'team' }
+
+  /** Are `a` and `b` on the same side? Never, in a deathmatch. */
+  _mates(a, b) {
+    const t = this.net.teamOf(a)
+    return t != null && t === this.net.teamOf(b)
+  }
+
+  /**
+   * Give a body its side from the roster: `body.team` for Combat's friendly
+   * fire skip and the bots' targeting, the colours for its tag and glow.
+   * `who` is its Avatar or Bot; omitted for our own body.
+   */
+  _side(id, who) {
+    const t = this.net.teamOf(id)
+    const body = who ? who.body : this.me
+    if (body) body.team = t
+    if (!who) return
+    const team = TEAMS[t] ?? null
+    const friendly = t != null && t === this.net.teamOf(this.net.you)
+    if (who instanceof Bot) who.setTeam(team, friendly, t)
+    else who.setTeam(team, friendly)
   }
 
   _drop(id) {
@@ -175,6 +245,11 @@ export class Match {
         this._avatar(r.id)?.rename(r.name)
       }
     }
+    // Sides last, ours first: whether a body is friendly depends on ours, and
+    // a bot moved over to even the sides up (server _balance) changes colour.
+    this._side(net.you)
+    for (const [id, a] of this.avatars) this._side(id, a)
+    for (const [id, b] of this.bots) this._side(id, b)
     this._drawLobby()
     this._drawBoard()
   }
@@ -239,6 +314,9 @@ export class Match {
   }
 
   _hit(m) {
+    // Friendly fire is off. Every client already lets its rounds pass through
+    // its own side (combat.js), so this is a stale or lying client's word.
+    if (this._mates(m.by, m.to)) return
     const src = m.src ? v3(m.src) : null
     if (m.to === this.net.you) { this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
@@ -298,6 +376,7 @@ export class Match {
     this.feed.push({
       t: performance.now(), killer: name(m.by), victim: name(m.id),
       mine: m.by === this.net.you || m.id === this.net.you,
+      kt: this.net.teamOf(m.by), vt: this.net.teamOf(m.id),
     })
     if (this.feed.length > 5) this.feed.shift()
     this._drawBoard()
@@ -306,8 +385,10 @@ export class Match {
   _round(m) {
     const r = m.round
     if (r.over) {
-      const who = r.winner === this.net.you ? 'YOU WIN' : `${this.net.nameOf(r.winner)} WINS`
-      this._banner(`${who} — next round in a moment`, 8)
+      const side = TEAMS[r.team]
+      const who = side ? `${side.name} WINS`
+        : r.winner === this.net.you ? 'YOU WIN' : `${this.net.nameOf(r.winner)} WINS`
+      this._banner(`${who} — next round in a moment`, 8, side ? r.team : null)
       this.ui.board.classList.add('on')
     } else {
       this._banner(`ROUND ${r.n} — FIRST TO ${this.net.limit}`, 3)
@@ -325,13 +406,17 @@ export class Match {
    * farthest, or everybody queues up on the same two corner rocks.
    */
   spawnStar(id) {
-    const stars = this.world.stars
+    // Team mode: only the stars round your own gate, and only the other side
+    // repels. The roster rather than the body, because a bot spawns once in
+    // its constructor, before it has a body to carry a team.
+    const team = this.net.teamOf(id)
+    const stars = team != null ? homeStars(this.world, team) : this.world.stars
     let best = null, bestD = -1
     for (let i = 0; i < 6; i++) {
       const s = stars[(this.world.play() * stars.length) | 0]
       let near = Infinity
       for (const b of this.combat.bodies) {
-        if (!b.alive || b.id === id) continue
+        if (!b.alive || b.id === id || (team != null && b.team === team)) continue
         near = Math.min(near, b.player.pos.distanceTo(s.position))
       }
       if (near > bestD) { bestD = near; best = s }
@@ -350,8 +435,11 @@ export class Match {
 
   // -------------------------------------------------------------------- UI
 
-  _banner(text, secs) {
+  /** `team` colours it: the winning side's, on a team round's end. */
+  _banner(text, secs, team = null) {
     this.ui.banner.textContent = text
+    this.ui.banner.classList.toggle('t0', team === 0)
+    this.ui.banner.classList.toggle('t1', team === 1)
     this.ui.banner.classList.add('on')
     this.bannerT = secs
   }
@@ -363,11 +451,13 @@ export class Match {
    */
   _drawFeed(now) {
     const live = this.feed.filter(f => now - f.t < 5000)
+    // In team mode each name wears its side's colour (t0/t1 in index.html).
+    const tc = t => t != null ? ` class="t${t}"` : ''
     const html = live.map(f => {
       const op = Math.min(1, (5000 - (now - f.t)) / 1000).toFixed(1)
       const line = f.killer && f.killer !== f.victim
-        ? `<b>${esc(f.killer)}</b> killed <span>${esc(f.victim)}</span>`
-        : `<span>${esc(f.victim)}</span> died`
+        ? `<b${tc(f.kt)}>${esc(f.killer)}</b> killed <span${tc(f.vt)}>${esc(f.victim)}</span>`
+        : `<span${tc(f.vt)}>${esc(f.victim)}</span> died`
       return `<div class="${f.mine ? 'mine' : ''}" style="opacity:${op}">${line}</div>`
     }).join('')
     if (html !== this._feedHtml) { this.ui.feed.innerHTML = html; this._feedHtml = html }
@@ -377,11 +467,25 @@ export class Match {
     const net = this.net
     const rows = net.roster.map(r => ({ ...r, ...(net.scores[r.id] ?? { k: 0, d: 0 }) }))
       .sort((a, b) => b.k - a.k || a.d - b.d)
+    const row = r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.cls ? ` <i class="cls">${r.cls}</i>` : ''}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`
+    const head = '<tr><th></th><th>kills</th><th>deaths</th></tr>'
+    let body
+    if (this.teamMode) {
+      // Two blocks, a side each, headed by its name and its total: the total
+      // is the score, so it is the biggest thing on the board. Your side's
+      // block is marked, because the colours alone do not say which you are.
+      const mine = net.teamOf(net.you)
+      const lead = net.teams && net.teams[0] !== net.teams[1] ? (net.teams[0] > net.teams[1] ? 0 : 1) : null
+      body = TEAMS.map((t, i) =>
+        `<section class="side t${i}${i === mine ? ' mine' : ''}${i === lead ? ' lead' : ''}">` +
+        `<header><b>${t.name}</b>${i === mine ? '<i>your side</i>' : ''}<em>${net.teams?.[i] ?? 0}</em></header>` +
+        `<table>${head}${rows.filter(r => r.team === i).map(row).join('')}</table></section>`).join('')
+    } else {
+      body = `<table>${head}${rows.map(row).join('')}</table>`
+    }
     this.ui.board.innerHTML =
-      `<h3>ROOM ${net.code} <span>first to ${net.limit}</span></h3>` +
-      '<table><tr><th></th><th>kills</th><th>deaths</th></tr>' +
-      rows.map(r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.cls ? ` <i class="cls">${r.cls}</i>` : ''}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`).join('') +
-      '</table><p>hold TAB for this</p>'
+      `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}first to ${net.limit}</span></h3>` +
+      body + '<p>hold TAB for this</p>'
   }
 
   _drawLobby() {
@@ -391,11 +495,12 @@ export class Match {
     l.querySelector('.code').textContent = net.code
     l.querySelector('.link').value = inviteLink(net.code)
     l.querySelector('.who').innerHTML = net.roster.map(r =>
-      `<span class="${r.bot ? 'bot' : ''}${r.id === net.you ? ' me' : ''}">${esc(r.name)}</span>`).join('')
-    l.querySelector('.count').textContent = `${net.roster.length}/${net.cap} · ${humans} human${humans === 1 ? '' : 's'}`
+      `<span class="${r.bot ? 'bot' : ''}${r.id === net.you ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}">${esc(r.name)}</span>`).join('')
+    const mode = MODES[net.mode]?.label ?? MODES.dm.label
+    l.querySelector('.count').textContent = `${mode} · ${net.roster.length}/${net.cap} · ${humans} human${humans === 1 ? '' : 's'}`
     l.querySelector('.bots').hidden = !net.isHost
     l.querySelector('.botn').textContent = this.botCount
-    this.ui.status.textContent = `ROOM ${net.code} · ${net.roster.length}/${net.cap}`
+    this.ui.status.textContent = `ROOM ${net.code} · ${mode} · ${net.roster.length}/${net.cap}`
   }
 }
 

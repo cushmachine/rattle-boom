@@ -407,6 +407,29 @@
     font-size: 20px; letter-spacing: .25em; color: var(--accent); text-shadow: 0 0 12px rgba(255,179,71,.5), 0 1px 3px #000;
     opacity: 0; transition: opacity .3s; white-space: nowrap; }
   #banner.on { opacity: 1; }
+  /* Teams (2026-10-23). The two gate colours, everywhere a side is named:
+     the board, the banner, the feed, the lobby and the HUD's score line. */
+  :root { --t0: #2fd8ff; --t1: #ffa42e; }
+  .t0 { --team: var(--t0); --team-glow: rgba(47, 216, 255, .45); }
+  .t1 { --team: var(--t1); --team-glow: rgba(255, 164, 46, .45); }
+  #feed div .t0, #feed div .t1 { color: var(--team); }
+  #lobby .who span.t0, #lobby .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
+  #lobby .who span.me.t0, #lobby .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
+  #hud b.t0, #hud b.t1 { color: color-mix(in srgb, var(--team) 40%, var(--dim)); font-weight: 600; letter-spacing: .06em; }
+  #hud b.mine { color: var(--team); text-shadow: 0 0 10px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
+  /* A side on the board: a rule down its edge in the colour, its name and its
+     total big on the header line. The total is the score; the rows are who
+     got it. The leading side's total glows. */
+  #board .side { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--team); }
+  #board .side header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+  #board .side header b { color: var(--team); letter-spacing: .24em; font-weight: 700; font-size: 15px; }
+  #board .side header i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+  #board .side header em { margin-left: auto; font-style: normal; font-size: 26px; font-weight: 700; line-height: 1; color: var(--team); }
+  #board .side.lead header em { text-shadow: 0 0 14px var(--team-glow); }
+  #board .side.mine { background: linear-gradient(90deg, color-mix(in srgb, var(--team) 9%, transparent), transparent 70%); }
+  #board .side td:first-child { color: color-mix(in srgb, var(--team) 70%, var(--ink)); }
+  #board .side tr.me td { color: var(--accent); }
+  #banner.t0, #banner.t1 { color: var(--team); text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
   #roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
     pointer-events: none; text-shadow: 0 1px 3px #000; }
 </style>
@@ -487,6 +510,7 @@ T tuning (frees the cursor) · ESC back to the lobby</div>
     <div id="menu" class="panel">
       <input id="namein" maxlength="16" spellcheck="false" autocomplete="off">
       <div id="maps" class="maps"></div>
+      <div id="modes" class="maps"></div>
       <div class="btns">
         <button id="mkroom" class="primary">CREATE ROOM</button>
         <button id="solo">PLAY SOLO</button>

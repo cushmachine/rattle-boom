@@ -291,6 +291,21 @@ The bar: it should look and feel epic. Not "the test passes".
 37. **README still says drones are small "against a 264 m room".** No room is
    264 m since Classic was retired (2026-10-23).
 
+38. **Nothing says which side you are on when you spawn.** In Team mode your
+   side shows as the lit half of the HUD's score line, on the board, and as
+   the colour of your teammates' tags, but there is no "YOU ARE CYAN" moment
+   on joining or at a round start. Your own figure is not tinted either.
+39. **Corner's home stars are two most of the time.** Nine stars dealt round
+   three arms leave about two in each gated arm past the junction, so a Team
+   respawn there picks from two (measured over twelve seeds, 2026-10-23). The
+   best-of-6 against enemies has little to choose from.
+40. **A bot moved to the other side carries on where it is.** `_balance` moves
+   bots between sides mid-life; the bot changes colour and targets at once,
+   but stays deep in what is now enemy ground until its next death.
+41. **A teammate's halo is always on and 3.2 m across.** Additive, so a friend
+   standing between you and a fight puts a glow over it. Not seen to matter in
+   the screenshots; worth a look in play before anyone shrinks it.
+
 ## Done
 
 - **Landing took two seconds to stop turning** (2026-10-23). Two causes, not
