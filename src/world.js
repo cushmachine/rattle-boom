@@ -318,7 +318,6 @@ export class World {
     })
 
     const placed = []
-    let guard = 0
 
     // Cubes or rocks, by map (src/maps.js). For a cube `r` is its HALF-SIDE,
     // and two cubes are kept apart by an exact box test rather than their
@@ -330,12 +329,7 @@ export class World {
         Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
       : p.distanceTo(o.p) < r + o.r + CFG.rockGap
 
-    while (this.stars.length < CFG.starCount && guard++ < CFG.starCount * 60) {
-      const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
-      const p = randomInBall(CFG.fieldRadius, rng)
-
-      // Leave a real gap between stars — the gaps are the game.
-      if (placed.some(o => overlaps(p, r, o))) continue
+    const place = (p, r) => {
       placed.push({ p, r })
 
       const tint = TINTS[(rng() * TINTS.length) | 0]
@@ -357,6 +351,33 @@ export class World {
       this.scene.add(mesh)
       this.stars.push(mesh)
       this.surfaces.push(mesh)
+    }
+
+    // Big Star (2026-10-23): one big rock dead centre, on the line between the
+    // gates, and a few more big ones round it. Placed first, from the same
+    // build stream, so the field below packs round them and a (map, seed) pair
+    // still names one arena.
+    if (CFG.bigCentre > 0) {
+      place(new THREE.Vector3(), CFG.bigCentre)
+      const n = CFG.bigCountMin + Math.floor(rng() * (CFG.bigCountMax - CFG.bigCountMin + 1))
+      for (let made = 0, tries = 0; made < n && tries < n * 60; tries++) {
+        const r = CFG.bigMin + rng() * (CFG.bigMax - CFG.bigMin)
+        const p = randomInBall(CFG.fieldRadius - r, rng)
+        if (placed.some(o => overlaps(p, r, o))) continue
+        place(p, r)
+        made++
+      }
+    }
+
+    let field = 0, guard = 0
+    while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
+      const r = CFG.rockMin + rng() * (CFG.rockMax - CFG.rockMin)
+      const p = randomInBall(CFG.fieldRadius, rng)
+
+      // Leave a real gap between stars — the gaps are the game.
+      if (placed.some(o => overlaps(p, r, o))) continue
+      place(p, r)
+      field++
     }
   }
 
