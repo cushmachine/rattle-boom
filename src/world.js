@@ -215,8 +215,8 @@ export class World {
     // from the origin, two to an arm's width, so a panel seam runs down the
     // middle of every arm wall and the rims land on seams.
     const panel = corner ? CFG.armHalf : H * 2 / 5
-    for (const quads of planes) {
-      const wall = new THREE.Mesh(wallGeometry(quads, panel, corner ? 0 : -H), mat)
+    for (const plane of planes) {
+      const wall = new THREE.Mesh(wallGeometry(plane, panel, corner ? 0 : -H), mat)
       wall.userData.convex = false // flat: straight-down probe only
       this.scene.add(wall)
       this.surfaces.push(wall)
