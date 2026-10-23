@@ -75,6 +75,12 @@ export class Match {
     this.confirmed = new Map() // id -> when WE predicted killing it (instant confirm)
     this.sendT = 0
     this.bannerT = 0
+    // False until you first go in from the lobby (main.js, deploy). Until then
+    // your body is not sent and not a target, so sitting in the lobby choosing
+    // a class cannot get you killed; nobody else's screen has you on it yet.
+    // Once in, it stays true: ESC back to the lobby leaves the body out there,
+    // because a menu you could hide in would be a free escape from any fight.
+    this.deployed = false
 
     combat.localId = net.you
     this.me = { id: net.you, player, alive: true, vel: new THREE.Vector3() }
@@ -115,7 +121,7 @@ export class Match {
 
   update(dt) {
     const now = performance.now()
-    this.me.alive = !this.combat.down
+    this.me.alive = this.deployed && !this.combat.down
 
     for (const a of this.avatars.values()) {
       a.update(dt, now)
@@ -147,14 +153,14 @@ export class Match {
       // `w` names the GUN, not the slot: slot 0 is the AR for an Assault and
       // the sniper for a Marksman, so a slot index means a different gun on
       // every client that does not know your class.
-      const list = [pack(this.net.you, this.player, {
+      const list = this.deployed ? [pack(this.net.you, this.player, {
         w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
         h: Math.round(this.combat.hp), // so a shooter can tell its round is the lethal one
-      })]
+      })] : []
       for (const b of this.bots.values()) {
         list.push(pack(b.id, b.player, { w: WEAPON_NAMES.indexOf(b.weapon.name), f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0, h: Math.round(b.hp) }))
       }
-      this.net.send({ t: 's', b: list })
+      if (list.length) this.net.send({ t: 's', b: list })
     }
 
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) this.ui.banner.classList.remove('on')
@@ -292,7 +298,7 @@ export class Match {
     const dir = this._dir(at, src)
     let killed = false
     if (body.id === this.net.you) {
-      this.combat.hurt(dmg, src, owner, head)
+      if (this.deployed) this.combat.hurt(dmg, src, owner, head)
     } else if (this.bots.has(body.id)) {
       const bot = this.bots.get(body.id)
       const was = bot.down
@@ -317,7 +323,7 @@ export class Match {
     // its own side (combat.js), so this is a stale or lying client's word.
     if (this._mates(m.by, m.to)) return
     const src = m.src ? v3(m.src) : null
-    if (m.to === this.net.you) { this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
+    if (m.to === this.net.you) { if (this.deployed) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
     if (!bot) return
     const was = bot.down

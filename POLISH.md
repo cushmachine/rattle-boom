@@ -264,9 +264,6 @@ The bar: it should look and feel epic. Not "the test passes".
    says the AR is "a 15-round kill, 1.4 s held"; at arPlayerDamage 20 it is
    5 rounds, 0.4 s. README said 15 too (fixed there 2026-10-23).
 
-33. **The start screen overflows short windows.** At 500 px tall the title is
-   cut off; the class row added about 70 px to a column that was already
-   most of that height.
 34. **Bots stall round Corner's corners.** `bots.js _relocate` has its own copy
    of the horizon rule, so a bot on a wall that picks a star in another arm
    marks it `blocked`, auto-crawls into the rim and sits there for the whole
@@ -304,6 +301,28 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **The start screen overflows short windows** (was 33, 2026-10-23). The
+  column was centred with `place-content: center`, which pushes the top of
+  anything taller than the window off-screen where it cannot be scrolled to.
+  Now a scrolling flexbox with `margin: auto`, plus a tighter layout under
+  640 px tall: 1280 x 500 holds the whole column with no scroll.
+- **The start screen was disordered** (2026-10-23, Charles). One column in
+  the order you decide things (callsign, game, map, class, then Create room /
+  Play solo / Join), every row a label in a fixed gutter and a control. The
+  segmented pickers draw one border on the track and 1 px gaps for dividers,
+  so the lit button's outline is never cut by its neighbour. The intro is one
+  line; the class blurb moved under the class row. CLICK TO ENTER and the
+  seed line went: buttons go in, and the seed is in the HUD and the tuner.
+- **A game ran behind the menu** (2026-10-23, Charles). Solo started on page
+  load and the drones killed you while you picked a class. Now nothing runs
+  against you until you go in: the arena is a backdrop (an orbit round your
+  body, drones drifting, Combat handed no player), and in a room your body is
+  not sent until you go in. ESC pauses solo; a room cannot pause and the
+  lobby says so in red over BACK TO THE FIGHT.
+- **No way to change class in the game** (2026-10-23, Charles). `C` cycles the
+  class for your next life, solo and in a room (same `{ t: 'cls' }`); the HUD
+  says MARKSMAN next life beside the guns and the death screen says what `C`
+  does. Applies at the next spawn, never mid-life; solo now queues too.
 - **The smallest turned cubes read as dice** (was 43, 2026-10-23). Charles:
   do the 6 m cubes. `rockMin` 2 -> 3 on Compact and Big Star, so no turned cube
   is under 6 m across; Corner's were already 7+.

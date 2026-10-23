@@ -3,7 +3,7 @@ import { CFG, TUNABLES } from './config.js'
 import { World, CYAN, AMBER } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
-import { Combat } from './combat.js'
+import { Combat, CLASSES } from './combat.js'
 import { attachModel } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
@@ -179,25 +179,32 @@ const arcLen = arcPaths.map(a => a.getTotalLength())
 let aim = null
 let tuneOpen = false
 
-const input = new Input(renderer.domElement, document.getElementById('gate'))
+const input = new Input(renderer.domElement)
 input.onJump = () => {
-  if (combat.down) return
+  if (!inGame() || combat.down) return
   if (aim?.unreachable && player.mode === 'attached') return // round a corner: see resolveAim
   player.requestJump(aim)
 }
 // In a match R is a self-destruct rather than a free teleport: it costs you a
 // death, the same as it would in any deathmatch that lets you do it.
+// Never from the menu: an R that reached the window from a room's lobby was a
+// death on the board.
 input.onRespawn = () => {
+  if (!inGame()) return
   if (net) combat.hurt(1e4, null, null)
   // Range cleared: R is "go again", and you keep your rock — the new wave
   // warps in round where you are standing.
   else if (combat.cleared) combat.newWave()
-  else { player.spawn(startStar()); combat.revive() }
+  // Through onRespawn like every other spawn, so a queued class lands here.
+  else { combat.onRespawn(); combat.revive() }
 }
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
-input.onWeapon = i => { if (!combat.down) combat.selectWeapon(i) }
-input.onCycleWeapon = d => { if (!combat.down) combat.cycleWeapon(d) }
+input.onWeapon = i => { if (inGame() && !combat.down) combat.selectWeapon(i) }
+input.onCycleWeapon = d => { if (inGame() && !combat.down) combat.cycleWeapon(d) }
+// Not from the start screen: an open tuner counts as in (isIn, below), so a T
+// there would have started the game.
 input.onToggleTune = () => {
+  if (!started) return
   tuneOpen = !tuneOpen
   tunePanel.style.display = tuneOpen ? 'block' : 'none'
   // Pointer lock owns the mouse, so the panel is unreachable while it's on.
@@ -230,17 +237,77 @@ combat.onWeapon = w => {
   combat.weapons.forEach((g, i) => { weapSlots[i].querySelector('b').textContent = g.name })
 }
 
-// Your class. Solo it is the picker's, and a pick swaps your guns on the spot.
-// In a room it is your roster entry's: a pick only tells the room, and the
-// change lands at your next spawn (applyClass, from both respawn paths), so
-// nobody can swap mains mid-fight by opening the menu.
-const myClass = () => net
-  ? classPref.resolve(net.roster.find(r => r.id === net.you)?.cls)
-  : classPref.picked('class')
-const applyClass = () => { if (combat.cls !== myClass()) combat.setClass(myClass()) }
-combat.setClass(myClass())
-wireClasses(myClass(), c => net ? net.send({ t: 'cls', c }) : combat.setClass(c),
-  net ? 'from your next spawn' : '')
+// --- in, or not ---------------------------------------------------------------
+// Nothing runs against you until you are in (2026-10-23: a solo game used to
+// start behind the start screen, and the drones killed you while you were
+// still picking a class). Three states, read off the pointer lock every frame
+// (the loop, below):
+//
+//   BACKDROP — never been in. The arena renders and the drones drift, but
+//              Combat is handed no player (no aim, no return fire, no health),
+//              your body stands on its rock with a camera circling it, and in
+//              a room it is not sent at all, so nobody can see it or shoot it.
+//   IN       — locked, or the tuner is up. The first frame of it is a spawn
+//              like any other (deploy): a fresh rock, the class you picked.
+//   MENU     — been in, ESC'd back out. Solo that is a pause: nothing steps.
+//              A room cannot pause for one person; it carries on, and the
+//              menu says so in red.
+//
+// A test with no pointer lock gets IN by setting BR.input.locked = true, which
+// is also what input.held() reads.
+let started = false
+const isIn = () => input.locked || input.suppressGate
+const inGame = () => started && isIn()
+if (net) document.body.classList.add('room')
+
+// Your class, one rule solo and in a room (2026-10-23). A pick — the menu's
+// class row, or C in the game — is for your NEXT LIFE: it lands at the next
+// spawn (applyClass, from every one of them: going in, a death, R, a new
+// round) and never mid-life, so nobody swaps mains in the middle of a fight.
+// In a room the pick also goes to the server ({ t: 'cls' }), which keeps it on
+// the roster for everyone's scoreboard. Solo used to swap on the spot; it
+// queues like a room now, and R is the instant way to take it.
+//
+// Ours, not read back off the roster: hello carried this same value, and the
+// roster's copy is a round trip behind a second C.
+let wantClass = classPref.picked('class')
+const classRow = wireClasses(wantClass, c => {
+  wantClass = c
+  net?.send({ t: 'cls', c })
+  drawClassNote()
+})
+const applyClass = () => {
+  if (combat.cls !== wantClass) combat.setClass(wantClass)
+  drawClassNote()
+}
+combat.setClass(wantClass)
+// C cycles, and goes through the row so the menu shows the same pick. Dead
+// counts: the death screen is the obvious moment, and it says so.
+const CLASS_KEYS = Object.keys(CLASSES)
+const nextClass = k => CLASS_KEYS[(CLASS_KEYS.indexOf(k) + 1) % CLASS_KEYS.length]
+input.onClass = () => { if (inGame()) classRow.pick(nextClass(wantClass)) }
+const nextCls = document.getElementById('nextcls')
+const downCls = document.getElementById('downcls')
+/** "MARKSMAN next life" beside the guns, on the death screen, and in the menu. */
+function drawClassNote() {
+  const pending = started && wantClass !== combat.cls
+  const label = CLASSES[wantClass].label
+  const other = CLASSES[nextClass(wantClass)].label
+  nextCls.hidden = !pending
+  nextCls.textContent = `${label} next life`
+  downCls.textContent = pending ? `${label} next life · C to change` : `C for ${other} next life`
+  classRow.note(wantClass, pending)
+}
+drawClassNote()
+
+/** The first frame in: a spawn like any other, so the class you picked lands. */
+function deploy() {
+  started = true
+  document.body.classList.add('started')
+  if (match) match.deployed = true
+  combat.onRespawn()
+  combat.revive()
+}
 
 // Your side in team mode, else null. Solo Team is CYAN, against the drones:
 // there are no bots solo (only a room's host runs them), so the drones are
@@ -283,6 +350,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix()
   renderer.setSize(innerWidth, innerHeight)
   composer?.setSize(innerWidth, innerHeight)
+  viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
 
 // Dev handle: poke at the sim from the console, and let the tests drive it.
@@ -290,6 +358,8 @@ addEventListener('resize', () => {
 const BR = globalThis.BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
   combat, net, match, modeKey, startStar,
+  started: () => started,
+  wantClass: () => wantClass,
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
@@ -307,6 +377,75 @@ renderer.setAnimationLoop(now => {
   last = now
   lastDt = dt
 
+  const nowIn = isIn()
+  if (nowIn && !started) deploy()
+  showMenu(!nowIn)
+  if (!started) backdrop(dt)
+  else if (nowIn || net) play(dt)
+  // else: solo, in the menu. Paused — nothing steps, the last frame is redrawn.
+
+  if (composer) composer.render()
+  else renderer.render(scene, camera)
+
+  BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
+})
+
+// --- the backdrop -----------------------------------------------------------
+// Behind the start screen, before you have been in: your body standing on its
+// rock, and a camera circling it once every couple of minutes. Not the chase
+// cam: that one is built to sit behind an aim, and with nobody aiming it was
+// left staring off a side face with the body below the bottom of the screen.
+// This one only ever looks AT the body, from a little above the face it stands
+// on, and pulls in short of any rock the same way the boom does.
+const ORBIT = 0.05      // rad/s
+const ORBIT_DIST = 6    // m
+let orbitT = 0
+const _oa = new THREE.Vector3()
+const _ob = new THREE.Vector3()
+const _odir = new THREE.Vector3()
+const _oat = new THREE.Vector3()
+function backdrop(dt) {
+  player.update(dt, NO_INPUT)
+  combat.update(dt) // no player: drones drift, nothing aims, nothing hurts
+  match?.update(dt)
+  fx.update(dt)
+
+  orbitT += dt
+  const up = player.bodyUp
+  // Any two directions across the face, then round them.
+  _oa.set(1, 0, 0).cross(up)
+  if (_oa.lengthSq() < 0.1) _oa.set(0, 0, 1).cross(up)
+  _oa.normalize()
+  _ob.crossVectors(up, _oa)
+  const a = orbitT * ORBIT
+  _odir.copy(_oa).multiplyScalar(Math.cos(a)).addScaledVector(_ob, Math.sin(a)).addScaledVector(up, 0.5).normalize()
+  _oat.copy(player.pos).addScaledVector(up, 0.9)
+  const hit = world.sweep(_oat, _odir, ORBIT_DIST + 0.5)
+  const d = hit ? Math.max(1.5, hit.point.distanceTo(_oat) - 0.5) : ORBIT_DIST
+  camera.position.copy(_oat).addScaledVector(_odir, d)
+  camera.up.copy(up)
+  camera.lookAt(_oat)
+}
+
+/**
+ * body.menu hides the HUD and shows the start screen (index.html). On a wide
+ * window the view is also pushed right and up, so the body and the rock it is
+ * on sit in the open part of the screen and not under the column or on the
+ * bottom edge; setViewOffset shifts the projection only, so nothing about the
+ * aim or the boom moves.
+ */
+let menuUp = null
+let viewShift = null
+function showMenu(on) {
+  if (on !== menuUp) document.body.classList.toggle('menu', (menuUp = on))
+  const shift = on && innerWidth > 760 ? -Math.round(innerWidth * 0.2) : 0
+  if (shift === viewShift) return
+  viewShift = shift
+  if (shift) camera.setViewOffset(innerWidth, innerHeight, shift, Math.round(innerHeight * 0.14), innerWidth, innerHeight)
+  else camera.clearViewOffset()
+}
+
+function play(dt) {
   // Dead is dead: the body still drifts where it was going, but nothing you
   // press reaches it until the respawn. Bots get the same rule by skipping
   // their update outright (bots.js).
@@ -331,12 +470,7 @@ renderer.setAnimationLoop(now => {
   updateHud()
   updateVitals(dt)
   updateIncoming(dt)
-
-  if (composer) composer.render()
-  else renderer.render(scene, camera)
-
-  BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
-})
+}
 
 // --- your own body in the way -----------------------------------------------
 // Crawl in among crowded rocks, or aim so the boom collides, and the sweep pulls
@@ -794,7 +928,6 @@ function buildSeedRow() {
   })
   document.getElementById('seedgo').addEventListener('click', () => go(typed()))
   document.getElementById('seedroll').addEventListener('click', () => go(randomSeed()))
-  document.getElementById('gateseed').textContent = `SEED ${world.seedText}`
 }
 
 function buildTuner() {

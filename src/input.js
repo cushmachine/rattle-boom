@@ -5,29 +5,27 @@
 const WHEEL_NOTCH = 40
 
 export class Input {
-  constructor(canvas, gate) {
+  constructor(canvas) {
     this.keys = new Set()
     this.dx = 0
     this.dy = 0
     this.locked = false
-    this.suppressGate = false // tuning panel is up; don't cover it
+    this.suppressGate = false // tuning panel is up: the cursor is free, but it is not the menu
     this.firing = false
     this.ads = false          // right mouse held: zoom
     this.onJump = () => {}
     this.onRespawn = () => {}
     this.onToggleTune = () => {}
+    this.onClass = () => {}         // C: the other class, for your next life
     this.onWeapon = () => {}        // fn(index) — 1 and 2, outright
     this.onCycleWeapon = () => {}   // fn(+1 | -1) — the wheel
     this._wheel = 0
 
-    // Chrome rejects a re-lock made too soon after Esc; swallow it rather
-    // than throw, the player can just click again.
-    gate.addEventListener('click', () => {
-      Promise.resolve(canvas.requestPointerLock()).catch(() => {})
-    })
+    // The lock is taken by the start screen's buttons (lobby.js), not by a
+    // click anywhere on it, and whether the menu is up is main.js's call off
+    // `locked` — see the loop there.
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas
-      gate.style.display = (this.locked || this.suppressGate) ? 'none' : 'grid'
       if (!this.locked) { this.keys.clear(); this.firing = false; this.ads = false }
     })
 
@@ -65,6 +63,9 @@ export class Input {
       if (e.code === 'Space') { e.preventDefault(); this.onJump() }
       if (e.code === 'KeyR') this.onRespawn()
       if (e.code === 'KeyT') this.onToggleTune()
+      // C for class: under the left hand and not spoken for (WASD, Q/E, R, T
+      // and the digits are). It only ever queues: see main.js, applyClass.
+      if (e.code === 'KeyC') this.onClass()
       // Swapping has to be cheap and one-handed, and the left hand is spoken
       // for: Q/E roll, SHIFT walks, WASD crawls. The digits and the wheel are
       // what is left that never asks you to let go of anything.

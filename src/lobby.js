@@ -10,16 +10,19 @@ export const classPref = choice('rattleboom.class', CLASSES, 'assault')
 export const modePref = choice('rattleboom.mode', MODES, 'dm')
 const pickedMode = () => modePref.picked('mode')
 
-// The front door. Three ways in, all from the start screen:
+// The front door. It reads top to bottom in the order you decide things
+// (2026-10-23): callsign, game, map, class, then one of three ways in:
 //
-//   PLAY SOLO    — the drone range, as it always was.
 //   CREATE ROOM  — make up a code, put it in the URL, reload into it. There is
 //                  nothing to "create" on the server: the first person through
 //                  a code's door brings the room into existence.
+//   PLAY SOLO    — the drone range, as it always was.
 //   JOIN         — type a friend's code, or just open the link they sent.
 //
-// Everything in here is DOM. The panels swallow their own clicks, because a
-// click anywhere else on the start screen is "enter the game" (input.js).
+// Everything in here is DOM. Nothing behind it runs against you until one of
+// those buttons is pressed (main.js, the loop): a click on the backdrop no
+// longer counts as "enter", because it used to start a game you were still
+// choosing the class for.
 
 const $ = id => document.getElementById(id)
 
@@ -34,7 +37,8 @@ function goRoom(code, map = null, mode = null) {
 }
 
 /**
- * A segmented picker: one button per entry, the current one lit. Only a click
+ * A segmented picker: one button per entry, the current one lit. An entry's
+ * `sub` is a quieter second word (the class's gun). Only a click
  * saves — highlighting the current choice on load must not pin it, or a change
  * of default never reaches anyone who has opened the game once.
  *
@@ -44,38 +48,63 @@ function goRoom(code, map = null, mode = null) {
  * place so a reload keeps it, and `onPick` hands the key over.
  */
 function picker(el, entries, current, save, param, { reload = true, onPick } = {}) {
-  const light = k => { for (const b of el.querySelectorAll('button')) b.classList.toggle('on', b.dataset.k === k) }
+  const light = k => {
+    for (const b of el.querySelectorAll('button')) {
+      b.classList.toggle('on', b.dataset.k === k)
+      b.setAttribute('aria-pressed', b.dataset.k === k)
+    }
+  }
+  const pick = key => {
+    save(key)
+    light(key)
+    const u = new URL(location.href)
+    u.searchParams.set(param, key)
+    if (reload) { location.href = u; return }
+    history.replaceState(history.state, '', u)
+    onPick?.(key)
+  }
   for (const [key, e] of Object.entries(entries)) {
     const b = document.createElement('button')
     b.dataset.k = key
     b.textContent = e.label
-    b.addEventListener('click', () => {
-      save(key)
-      light(key)
-      const u = new URL(location.href)
-      u.searchParams.set(param, key)
-      if (reload) { location.href = u; return }
-      history.replaceState(history.state, '', u)
-      onPick?.(key)
-    })
+    if (e.sub) b.append(Object.assign(document.createElement('small'), { textContent: e.sub }))
+    b.addEventListener('click', () => pick(key))
     el.append(b)
   }
   light(current)
+  return pick
+}
+
+/** What each class is for, under the row. The README's Classes, in one line. */
+const CLASS_NOTES = {
+  assault: 'Rifle rounds take time to arrive: lead the target. Pistol on 2.',
+  marksman: 'Sniper rounds land the instant you fire. Pistol on 2.',
 }
 
 /**
- * The class row. It sits in the start screen outside both the menu and the
- * room lobby, so it is there solo and in a room; main.js calls this once
- * Combat exists, because a pick has to reach it. Each button names the main
- * gun as well as the class, so nobody has to guess what MARKSMAN carries.
- * `note` is the room's "from your next spawn".
+ * The class row. It sits between the choices above it and the buttons below,
+ * the same in solo and in a room; main.js calls this once Combat exists,
+ * because a pick has to reach it. Each button names the main gun as well as
+ * the class, so nobody has to guess what MARKSMAN carries.
+ *
+ * Returns `pick(key)`, which is exactly a click on that button: C in the game
+ * calls it, so the key and the row can never disagree about what you chose.
+ * `note(text)` replaces the line under the row; main.js uses it for "from
+ * your next life" once you have been in.
  */
-export function wireClasses(current, onPick, note = '') {
+export function wireClasses(current, onPick) {
   const row = $('classes')
-  const entries = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, { label: `${c.label} · ${c.main}` }]))
-  picker(row.querySelector('.maps'), entries, current, classPref.save, 'class', { reload: false, onPick })
-  row.querySelector('.when').textContent = note
+  const entries = Object.fromEntries(Object.entries(CLASSES).map(([k, c]) => [k, { label: c.label, sub: c.main }]))
+  const line = row.querySelector('.note')
+  const pick = picker(row.querySelector('.seg'), entries, current, classPref.save, 'class', { reload: false, onPick })
   row.hidden = false
+  return {
+    pick,
+    note: (key, pending) => {
+      line.textContent = CLASS_NOTES[key] ?? ''
+      if (pending) line.append(' ', Object.assign(document.createElement('b'), { textContent: 'From your next life.' }))
+    },
+  }
 }
 
 function defaultName() {
@@ -84,19 +113,18 @@ function defaultName() {
 
 /** Wire the solo menu. Returns nothing; its buttons navigate. */
 export function wireMenu() {
-  const menu = $('menu')
-  for (const el of [menu, $('lobby'), $('namebox'), $('classes')]) {
-    el.addEventListener('click', e => e.stopPropagation())
-    // The game's keys live on window: typing a name with an R in it must not
-    // respawn anybody, and a T must not open the tuner.
-    el.addEventListener('keydown', e => e.stopPropagation())
-    el.addEventListener('keyup', e => e.stopPropagation())
-  }
+  // The game's keys live on window: typing a name with an R in it must not
+  // respawn anybody, a T must not open the tuner, and a C must not swap class.
+  const gate = $('gate')
+  gate.addEventListener('keydown', e => e.stopPropagation())
+  gate.addEventListener('keyup', e => e.stopPropagation())
   const name = $('namein')
   name.value = savedName()
-  name.placeholder = 'callsign'
+  name.placeholder = 'Pilot-000'
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
-  name.addEventListener('change', keep)
+  // On every keystroke, not only on change: a map or game pick reloads the
+  // page, and a name typed but not yet blurred went with it.
+  name.addEventListener('input', keep)
 
   // The arena: it decides solo play and any room you create; a room you join
   // keeps its own.
@@ -115,10 +143,16 @@ export function wireMenu() {
   }
   $('joingo').addEventListener('click', join)
   $('joinin').addEventListener('keydown', e => { if (e.key === 'Enter') join() })
-  $('solo').addEventListener('click', () => {
-    keep()
-    Promise.resolve(document.querySelector('canvas')?.requestPointerLock()).catch(() => {})
-  })
+  $('solo').addEventListener('click', () => { keep(); enter() })
+}
+
+/**
+ * Into the game: take the pointer. The loop in main.js sees the lock and does
+ * the rest — the first time, that is your spawn. Chrome rejects a re-lock made
+ * too soon after Esc; swallow it, the button can just be pressed again.
+ */
+function enter() {
+  Promise.resolve(document.querySelector('canvas')?.requestPointerLock()).catch(() => {})
 }
 
 /** Ask for a callsign once, the first time someone arrives through a link. */
@@ -126,7 +160,6 @@ function askName() {
   const box = $('namebox')
   const input = $('namefirst')
   box.hidden = false
-  $('menu').hidden = true
   input.value = defaultName()
   input.focus()
   input.select()
@@ -151,7 +184,9 @@ function askName() {
 export async function joinFromLocation() {
   const code = roomFromLocation()
   if (!code) return null
+  // The room has its own game and map, so those rows and the solo buttons go.
   $('menu').hidden = true
+  $('soloacts').hidden = true
   const name = savedName() || await askName()
   const status = $('gatestatus')
   status.textContent = `joining room ${code}…`
@@ -161,12 +196,16 @@ export async function joinFromLocation() {
   } catch (why) {
     status.textContent = ''
     $('menu').hidden = false
+    $('soloacts').hidden = false
     $('menuerr').textContent = `could not join ${code}: ${why}`
     return null
   }
   status.textContent = ''
   const lobby = $('lobby')
   lobby.hidden = false
+  const acts = $('roomacts')
+  acts.hidden = false
+  $('enter').addEventListener('click', enter)
   lobby.querySelector('.copy').addEventListener('click', async () => {
     const link = inviteLink(code)
     try { await navigator.clipboard.writeText(link) } catch {
@@ -176,7 +215,7 @@ export async function joinFromLocation() {
     lobby.querySelector('.copy').textContent = 'COPIED'
     setTimeout(() => { lobby.querySelector('.copy').textContent = 'COPY INVITE' }, 1500)
   })
-  lobby.querySelector('.leave').addEventListener('click', () => {
+  acts.querySelector('.leave').addEventListener('click', () => {
     const u = new URL(location.href)
     u.search = ''
     location.href = u

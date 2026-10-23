@@ -107,7 +107,7 @@ The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 
 Every star in the room — where it sits, how big it is, which way it is
 turned, even the grain of its texture — comes out of one 32-bit number. The
-HUD shows it, the start screen shows it, and `?seed=deadbeef` in the URL builds
+HUD shows it, the tuner shows it, and `?seed=deadbeef` in the URL builds
 that exact room again. The tuner panel (**T**) has a box to type one in and a
 **roll** button for a room nobody has seen.
 
@@ -136,12 +136,40 @@ the rock table rather than the seed.
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |
 | `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol |
-| `1` / `2` / wheel | your main / the pistol (the class picker on the start screen decides the main) |
+| `1` / `2` / wheel | your main / the pistol (your class decides the main) |
+| `C` | swap class for your next life — Assault and Marksman in turn; dead is the free moment |
 | `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
 | `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
 | `T` | tuning panel — frees the cursor so you can reach it |
+| `ESC` | back to the start screen — pauses solo; a room carries on without you |
+
+## The start screen
+
+One column, read top to bottom in the order you decide things (2026-10-23):
+
+1. **callsign** — remembered (`rattleboom.name`).
+2. **game** — Deathmatch or Team.
+3. **map** — Blocks, Compact, Big Star or Corner. Game and map reload the
+   page, so the arena behind the menu is the one you picked.
+4. **class** — Assault or Marksman, with a line under it on what the main gun
+   does.
+5. **play** — CREATE ROOM, PLAY SOLO, or a code and JOIN.
+
+Through an invite link it is a callsign (first visit only), then the room's
+lobby — code, invite link, pilots, AI pilots for the host — then class and
+ENTER THE FIGHT. The room's own game and map stand.
+
+**Nothing runs against you on it.** Behind the menu the arena renders, a
+camera circles your body on its rock and the drones drift, but Combat is not
+given a player, so nothing aims, hits or scores; in a room your body is not
+sent until you go in, so nobody can see or shoot it. Going in is a spawn like
+any other: a fresh rock and the class you picked. ESC brings the menu back:
+solo that is a pause (PLAY SOLO reads RESUME), and a room cannot pause for one
+person, so the lobby says so in red over BACK TO THE FIGHT and your body stays
+where it was. A click on the backdrop does nothing any more; the buttons are
+the way in.
 
 ## The crosshair
 
@@ -173,10 +201,13 @@ main on `1` and a pistol on `2`. Nobody carries both mains.
 - **Assault** — the AR and the pistol.
 - **Marksman** — the sniper and the pistol.
 
-Solo, a pick swaps your guns at once. In a room it goes on the roster and
-lands at your next spawn, so opening the menu mid-fight cannot change what is
-in your hands. `?class=marksman` picks from the URL; the last pick is
-remembered (`rattleboom.class`).
+Change it on the start screen or with `C` in the game. Either way it is for
+your **next life**: it lands at your next spawn (going in, a death, `R`, a new
+round) and never mid-life, solo and in a room alike. Until then the HUD says
+MARKSMAN next life beside the guns, and the death screen says what `C` would
+give you. In a room the pick goes to the server as `{ t: 'cls' }` and onto the
+roster, so the TAB board shows it straight away. `?class=marksman` picks from
+the URL; the last pick is remembered (`rattleboom.class`).
 
 The three guns differ in kind (see the weapons block in `config.js`):
 
@@ -263,7 +294,7 @@ there longest) adds bots with the **AI pilots − / +** control, and a human
 arriving at a full room bumps a bot. Every body's class is on the roster and on
 the TAB board; bots get theirs from a coin flip when they are added.
 
-**Two modes**, picked on the start screen next to the map (or `?mode=dm`,
+**Two modes**, picked on the start screen above the map (or `?mode=dm`,
 `?mode=team`). A room keeps the mode its first player picked, stored with the
 map and the seed, so a later joiner gets the room's whatever their own picker
 says; a room opened before there were modes is a Deathmatch.
@@ -630,3 +661,8 @@ debugged from the console. Left readable on purpose.
 `window.BR` exposes `{ player, world, camera, scene, renderer, input, CFG }`
 and `BR.dt()` from the browser console. `BR.world.seedText` is the room you are
 standing in.
+
+The sim only steps once you are in (see The start screen), and a headless
+browser has no pointer lock: a test goes in with `BR.input.locked = true`,
+which is also what `input.held()` reads. `BR.started()` says whether the first
+spawn has happened, `BR.wantClass()` what the next one will be.
