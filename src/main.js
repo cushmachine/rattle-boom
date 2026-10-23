@@ -371,17 +371,28 @@ if (match) {
  * would be simpler and cannot be had: everyone reloading at once empties the
  * room for a moment, and an empty room forgets its bots and its host.
  *
- * Nothing is disposed. A map change is a handful a session, and the stars'
- * textures are shared across builds (world.js), so freeing them is a risk for
- * no gain worth having.
+ * The old world's GPU side is freed (disposeArena): every World paints its own
+ * textures, so nothing of it is reused, but the free is still checked against
+ * what the scene holds afterwards, which is what keeps a shared asset safe if
+ * one is ever added.
  */
 function setArena(map, seed, mode) {
-  for (const o of arenaObjects) scene.remove(o)
+  const old = arenaObjects, oldEnv = world.envMap
+  for (const o of old) scene.remove(o)
   mapKey = applyMap(map)
   modeKey = modePref.resolve(mode)
   const before = scene.children.slice()
   world = new World(scene, seed)
   arenaObjects = scene.children.filter(o => !before.includes(o))
+  // The one thing of the old world's that lives outside it: its room
+  // reflection, hung on your suit by its body rig (world.js _bodyRig). The new
+  // rig re-dresses the suit on its first tick, but this frame's render comes
+  // first, and a disposed texture that is drawn again is quietly uploaded
+  // again, which is a leak. So swap it now.
+  player.mesh.traverse(o => {
+    for (const m of [o.material ?? []].flat()) if (m.envMap === oldEnv) m.envMap = world.envMap
+  })
+  disposeArena(old)
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
   BR.modeKey = modeKey
@@ -452,6 +463,32 @@ function pauseSound(now) {
   if (!now) return
   sfx.thrust(0)
   sfx.cancelAll()
+}
+
+/**
+ * Free the GPU side of objects that have left the scene: geometries,
+ * materials, and every texture those materials hold (maps, the env cube and
+ * the PMREM three built from it, which goes with the texture's dispose). Not
+ * anything the scene still uses: the keep sets are taken off the live scene,
+ * so an asset shared with whatever replaced them survives.
+ */
+function disposeArena(objects) {
+  const collect = (roots, geos, mats, texs) => {
+    for (const r of roots) r.traverse(o => {
+      if (o.geometry) geos.add(o.geometry)
+      for (const m of [o.material ?? []].flat()) {
+        mats.add(m)
+        for (const v of Object.values(m)) if (v?.isTexture) texs.add(v)
+      }
+    })
+  }
+  const keepG = new Set(), keepM = new Set(), keepT = new Set()
+  collect([scene], keepG, keepM, keepT)
+  const geos = new Set(), mats = new Set(), texs = new Set()
+  collect(objects, geos, mats, texs)
+  for (const g of geos) if (!keepG.has(g)) g.dispose()
+  for (const m of mats) if (!keepM.has(m)) m.dispose()
+  for (const t of texs) if (!keepT.has(t)) t.dispose()
 }
 
 // --- the backdrop -----------------------------------------------------------
