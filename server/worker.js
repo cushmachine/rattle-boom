@@ -19,9 +19,10 @@
 //
 // A hello puts you in the room, on the roster and (team mode) on a side; `in`
 // is the first time you leave the lobby for the arena (main.js, deploy). Only
-// humans who are in are BODIES: they are what the cap and the side balance
-// count, so a player sitting in the lobby neither pushes a bot out nor leaves
-// their side a pilot short (2026-10-23). In is for good: ESC back to the lobby
+// humans who are in count toward the CAP, so a player sitting in the lobby
+// pushes no bot out (2026-10-23). The sides count every human on the roster,
+// in or not (2026-10-26), so each bot added evens them up as the roster shows
+// them. In is for good: ESC back to the lobby
 // leaves the body out there (match.js, deployed), so it keeps its slot.
 //
 // The room's GAME and MAP are the host's (2026-10-23, protocol 5). The first
@@ -557,13 +558,14 @@ export class Room extends DurableObject {
   }
 
   /**
-   * Each side: [humans, bodies]. Humans counts everybody dealt to the side,
-   * lobby or not, because that is the split that sticks (_joinSide). Bodies
-   * counts only who is in, because that is who plays.
+   * [humans, bodies] per side. A human on the roster counts as a body whether
+   * or not they are in yet (2026-10-26, Charles: every bot you add should even
+   * the sides up): the sides are balanced as the roster shows them, not as the
+   * field happens to look while someone is still choosing a loadout.
    */
   _count(without = null) {
     const n = [[0, 0], [0, 0]]
-    for (const h of this._humans(without)) if (h.team != null) { n[h.team][0]++; if (h.in) n[h.team][1]++ }
+    for (const h of this._humans(without)) if (h.team != null) { n[h.team][0]++; n[h.team][1]++ }
     for (const b of this.bots) if (b.team != null) n[b.team][1]++
     return n
   }

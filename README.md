@@ -326,9 +326,10 @@ five-letter code and puts you in it, as its host; **COPY INVITE** gives you the 
 who opens it is in the same arena — the room's seed builds the rocks. Up to
 eight bodies, humans and AI pilots together; the room's host (whoever has been
 there longest) adds bots with the **AI pilots − / +** control, and a human
-going in to a full room bumps a bot. Only humans who have gone in count: one
-still in the lobby is on the roster and dealt a side, but takes no body's
-slot and leaves no side a pilot short until going in sends `in`. Every
+going in to a full room bumps a bot. Only humans who have gone in count
+toward the cap: one still in the lobby is on the roster and dealt a side, but
+bumps no bot until going in sends `in`. The sides, though, count everyone on
+the roster, so each bot added goes where it evens them up. Every
 body's class is on the roster and on the TAB board; bots get theirs from a
 coin flip when they are added.
 

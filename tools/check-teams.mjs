@@ -73,8 +73,8 @@ function client(room, hello) {
 let failed = 0
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failed++ }
 const entry = (roster, id) => roster.find(r => r.id === id)
-// Bodies a side has in play: its bots, and its humans who are in.
-const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t && (r.bot || r.in)).length)
+// A side's size as the roster shows it: its bots and all its humans, in or not.
+const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t).length)
 const fair = roster => Math.abs(sides(roster)[0] - sides(roster)[1]) <= 1 && roster.every(r => r.team === 0 || r.team === 1)
 const show = roster => roster.map(r => `${r.id}${r.bot ? '(bot)' : ''}:${r.team}`).join(' ')
 const roster = (c, test, ms) => c.next(m => m.t === 'roster' && test(m.roster), ms).then(m => m.roster, () => null)
@@ -170,8 +170,9 @@ for (const x of [a, b, wd]) x.ws.close()
 
 // ---- The lobby is not a body -----------------------------------------------
 // A full team room, then a second human who has only said hello. They are on
-// the roster and dealt a side, but no bot goes and the sides stay 4v4 until
-// they go in; then the last bot makes room and the sides even up round them.
+// the roster and dealt a side, and count toward the sides at once (a bot
+// crosses to keep them within one), but push no bot out until they go in;
+// then the last bot makes room and the sides even up round them.
 const L = code('LB')
 let lr
 const la = client(L, { name: 'A', map: 'blocks', mode: 'team' })
@@ -182,8 +183,9 @@ check(lr && sides(lr).join() === '4,4', `1 human in + 7 bots -> 4v4: ${lr && sho
 const lb = client(L, { name: 'B', mode: 'team' })
 const lwb = await lb.hello({ enter: false })
 const lme = entry(lwb.roster, lwb.you)
-check(lwb.roster.filter(x => x.bot).length === 7 && sides(lwb.roster).join() === '4,4' && lme && !lme.in && lme.team === 1,
-  `B in the lobby: dealt AMBER, pushes no bot out, holds no slot: ${show(lwb.roster)}`)
+lr = await roster(la, ro => entry(ro, lwb.you) && fair(ro), 3000)
+check(lr && lr.filter(x => x.bot).length === 7 && !entry(lr, lwb.you).in && entry(lr, lwb.you).team === 1 && fair(lr),
+  `B in the lobby: dealt AMBER, pushes no bot out, sides within one: ${lr && show(lr)}`)
 la.drain()
 la.send({ t: 'bots', n: 7 })
 lr = await roster(la, ro => ro.filter(x => x.bot).length === 7)
@@ -468,6 +470,19 @@ const O = code('OL')
 const o = client(O, { name: 'O', map: 'blocks' })
 check((await o.hello()).mode === 'dm', 'no mode in the first hello -> dm')
 o.ws.close()
+
+// Every bot added evens the sides, counting a host still in setup.
+const E = code('EV')
+const e = client(E, { name: 'E', map: 'blocks', mode: 'team' })
+await e.hello({ enter: false })
+for (const n of [1, 2, 3]) {
+  e.drain()
+  e.send({ t: 'bots', n })
+  const er = await roster(e, ro => ro.filter(x => x.bot).length === n)
+  const want = n % 2 ? `${(n + 1) / 2},${(n + 1) / 2}` : null
+  check(er && (want ? sides(er).join() === want : fair(er)), `host in setup + ${n} bot(s) -> sides within one: ${er && show(er)}`)
+}
+e.ws.close()
 
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
