@@ -11,3 +11,4 @@ package-lock.json
 wrangler.jsonc
 .assetsignore
 .gitignore
+.claude/
