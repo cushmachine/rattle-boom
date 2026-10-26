@@ -60,31 +60,13 @@ The bar: it should look and feel epic. Not "the test passes".
 
 
 
-6. **The support hand never reaches the foregrip.** The gun is rigidly in the
-    right hand and the barrel runs down the right forearm, so the weapon sits in
-    the right shoulder pocket; the left hand gets to about 0.35 m short of it and
-    stops, because that is the arm's reach across the chest. It reads at
-    chase distance and does not close up. Fixing it properly means two-bone IK on
-    the left arm against a target taken off the gun, or a second grip point.
-
-
-
-
-
 7. **From directly behind, the raise is carried by the right elbow alone.** The
     left arm is tucked under the barrel — correct — and the body hides it, so
     what actually reads is the right elbow coming up to shoulder height and the
     muzzle glow moving from hip to head. That is legible but thin. The camera
     already sits dead behind; a small `camShoulder` would earn its keep here.
-
-
-
-
-
-8. **Firing in flight shows nothing.** `_shoulder` is faded out by the tuck
-    weight on purpose — both poses drive the same arm chain and stacking them
-    reads as a broken rig — so holding the trigger mid-jump moves no bones. Either
-    the tuck grows its own weapon-up variant, or it stays a ground-only pose.
+    (2026-10-26: there is no raise any more — the gun is always shouldered — so
+    this is now only "from behind, the gun is a block off the right shoulder".)
 
 
 
@@ -255,11 +237,6 @@ The bar: it should look and feel epic. Not "the test passes".
 29. **Headless, the real render loop stalls after about 8 frames.** Same on
    `main` before WP1, swiftshader, no page error. Measure with the stepped
    driver (`tools/step.js`), never against `BR.onFrame` timing.
-30. **The pistol is held like a rifle.** It sits in the right hand at the
-   rifle's shoulder pose, so from behind it reads as a small dark block at
-   the cheek. A one-handed or two-handed pistol pose, or just pushing
-   gunRoot forward for it, would sell it. Found 2026-10-23 with classes.
-
 32. **Stale player-damage numbers in config.js.** The player-vs-player block
    says the AR is "a 15-round kill, 1.4 s held"; at arPlayerDamage 20 it is
    5 rounds, 0.4 s. README said 15 too (fixed there 2026-10-23).
@@ -299,6 +276,29 @@ The bar: it should look and feel epic. Not "the test passes".
    readable, but it is the one moment of a crossing you cannot see yourself.
 
 ## Done
+
+- **The gun swung with the run and took over the arm** (2026-10-26, Charles:
+  "held in such a weird unnatural way … preferable would be some kind of
+  Rainbow Six-style stance where the figure is just always in the firing
+  position"; was 6, 8 and 30). A bone mask now: after `mixer.update()`,
+  `_holdUpper` lays the standing clip's first frame back over every bone from
+  the spine up (captured once at load by `upperHold` in `model.js`), with the
+  spine solved against the hips so the chest is held in the BODY's frame while
+  the run clip rolls the pelvis under it. Legs and hips keep the locomotion
+  clips and the tuck; the tuck no longer touches the arms, and `_shoulder` is no
+  longer faded out by it, so the gun is up and on the aim standing, crawling,
+  running and in flight (barrel-vs-aim 0.0 deg in all four, all three guns).
+  The support hand is two-bone IK (`reach`) to a `support` point each gun now
+  carries, after rolling the left shoulder forward `supportReach` 25 deg:
+  fingertips land 5-7 cm off the foregrip on the AR and sniper (the wrist was
+  35 cm short). The pistol is two-handed at arm's length: `_pistol` pushes the
+  firing hand `pistolReach` 0.3 m out along the aim, turns the wrist back onto
+  it, and the left hand cups the grip. `tuckArms` is gone. Shots:
+  `scratchpad/stance/grid-before.png` / `grid-after.png`, run strip
+  `strip-before.png` / `strip-after.png`. Still open: the run clip's hip bob
+  carries the whole steady upper body up and down about 14 cm (it reads as a
+  jog, not a swing), the stance is still bladed (3), and in flight the curled
+  chest leaves the support hand 30-40 cm short.
 
 - **Nobody could choose a side** (2026-10-26, Charles: "can we make it so
   clicking a bot changes their team? also how do humans change teams or

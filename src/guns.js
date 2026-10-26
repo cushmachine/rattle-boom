@@ -81,6 +81,19 @@ function muzzleTip(parent, z, y) {
 }
 
 /**
+ * Where the SUPPORT hand's wrist goes, in the gun's own frame: under the
+ * foregrip on a long gun, cupped under the grip on the pistol. An empty node,
+ * so it rides the gun wherever the firing hand takes it; player.js reaches the
+ * left arm to it every frame (see _support).
+ */
+function supportAt(parent, x, y, z) {
+  const o = new THREE.Object3D()
+  o.position.set(x, y, z)
+  parent.add(o)
+  return o
+}
+
+/**
  * SRS99-ish. Bullpup: the magazine sits BEHIND the grip, so the receiver runs
  * back past the hand into the stock and almost all of the length forward of the
  * hand is barrel. Big two-bell scope on top, slotted brake on the end.
@@ -141,7 +154,7 @@ function sniper() {
   tube(g, M.glow, 0.045, 0.045, -0.40, -0.405, SY, 12)
 
   const tip = muzzleTip(g, -1.09, BORE)
-  return { root: g, tip }
+  return { root: g, tip, support: supportAt(g, 0, -0.06, -0.30) }
 }
 
 /**
@@ -184,7 +197,7 @@ function rifle() {
   tube(g, M.black, 0.017, 0.017, -0.47, -0.53, BORE, 8)
 
   const tip = muzzleTip(g, -0.54, BORE)
-  return { root: g, tip }
+  return { root: g, tip, support: supportAt(g, 0, -0.06, -0.17) }
 }
 
 /**
@@ -226,5 +239,5 @@ function pistol() {
   tube(g, M.glow, 0.019, 0.019, -0.14, -0.143, SY, 10)
 
   const tip = muzzleTip(g, -0.235, BORE)
-  return { root: g, tip }
+  return { root: g, tip, support: supportAt(g, -0.04, -0.08, 0.05) }
 }

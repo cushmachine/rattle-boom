@@ -486,6 +486,19 @@ part that stops the feet skating. If you swap the `.glb`, re-measure
 ground speeds those clips were authored at, and everything about the footfall
 hangs off them.
 
+**The stance is a bone mask.** The clips only drive the legs and hips. After
+the mixer runs, everything from the spine up is laid back to the standing
+clip's first frame (`_holdUpper` in `player.js`; captured once at load by
+`upperHold` in `model.js`), with the spine held in the body's frame so the
+chest does not ride the run clip's hip swing. On top of that, `_shoulder`
+shoulders the gun and measures the barrel back onto the aim, the left arm
+reaches the gun's `support` point by two-bone IK (`_support`), and the pistol
+is pushed out to a two-handed stance at arm's length (`_pistol`). So the gun is
+always up and on the aim — standing, crawling, running and in flight — and the
+arms never swing with the stride. A rig whose spine does not hang straight off
+the hips gets no mask and falls back to the clips. Dials: `aim*`,
+`supportReach`, `pistolReach`.
+
 Where to get one:
 
 - **[Mixamo](https://www.mixamo.com)** — free, Adobe. Rigged characters plus
@@ -511,7 +524,7 @@ That's the probe, not a fault.
 
 `assets/player.glb` is three.js's own **Soldier.glb**: Mixamo's *Vanguard by
 T. Choonyung*, clips `Idle` / `Run` / `TPose` / `Walk`, 2.1 MB. It matches
-18/18 tuck joints and holds the gun, so the model path above is no longer
+20/20 rig joints and holds the gun, so the model path above is no longer
 theoretical.
 
 **Its licence has not been checked for public distribution.** three.js is MIT;
