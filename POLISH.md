@@ -277,10 +277,6 @@ The bar: it should look and feel epic. Not "the test passes".
    on the far wall while a rock is on the body's own straight line to it, and
    the jump lands on the rock. Seen in Corner's narrow arms; not new.
 
-38. **Nothing says which side you are on when you spawn.** In Team mode your
-   side shows as the lit half of the HUD's score line, on the board, and as
-   the colour of your teammates' tags, but there is no "YOU ARE CYAN" moment
-   on joining or at a round start. Your own figure is not tinted either.
 40. **A bot moved to the other side carries on where it is.** `_balance` moves
    bots between sides mid-life; the bot changes colour and targets at once,
    but stays deep in what is now enemy ground until its next death.
@@ -299,6 +295,8 @@ The bar: it should look and feel epic. Not "the test passes".
    readable, but it is the one moment of a crossing you cannot see yourself.
 
 ## Done
+
+- **Nothing said which side you were on at spawn** (2026-10-26). `#side` flashes "YOU ARE CYAN/AMBER" in the side's colour for 1.5 s at every team-room spawn (`flashSide`, main.js); the figure is still untinted.
 
 - **Nobody could choose a side** (2026-10-26, Charles: "can we make it so
   clicking a bot changes their team? also how do humans change teams or

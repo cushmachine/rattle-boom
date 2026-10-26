@@ -230,7 +230,19 @@ combat.fx = fx
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player. In a room the match picks
 // the rock; nothing asks before the loop runs, so `match` exists by then.
-combat.onRespawn = () => { applyClass(); applySide(); player.spawn(match ? match.spawnStar(net.you) : startStar()) }
+combat.onRespawn = () => { applyClass(); applySide(); player.spawn(match ? match.spawnStar(net.you) : startStar()); flashSide() }
+// "YOU ARE CYAN" at every spawn in a team room: one element, its CSS animation
+// restarted by dropping and re-adding the class (the reflow read restarts it).
+const sideEl = document.getElementById('side')
+function flashSide() {
+  sideEl.classList.remove('on', 't0', 't1')
+  const t = teamRoom() ? net.teamOf(net.you) : null
+  if (t == null) return
+  sideEl.textContent = `YOU ARE ${TEAMS[t].name}`
+  sideEl.classList.add(`t${t}`)
+  void sideEl.offsetWidth
+  sideEl.classList.add('on')
+}
 combat.onDamage = markThreat
 combat.onHit = flashHit
 // The HUD lights the held slot every frame (updateVitals). This fills in the

@@ -645,6 +645,14 @@
   #board .side td:first-child { color: color-mix(in srgb, var(--team) 70%, var(--ink)); }
   #board .side tr.me td { color: var(--accent); }
   #banner.t0, #banner.t1 { color: var(--team); text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
+  /* "YOU ARE CYAN": a flash at every spawn in a team room. Re-triggered by
+     removing and re-adding .on; sits above the crosshair, below the banner. */
+  #side { position: fixed; left: 50%; top: 20%; transform: translateX(-50%); pointer-events: none; opacity: 0;
+    font-size: 26px; letter-spacing: .3em; font-weight: 700; white-space: nowrap; color: var(--team);
+    text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; }
+  #side.on { animation: sideflash 1.5s ease-out; }
+  @keyframes sideflash { 0%, 70% { opacity: 1 } 100% { opacity: 0 } }
+  body.menu #side { display: none; }
   #roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
     pointer-events: none; text-shadow: 0 1px 3px #000; }
 </style>
@@ -845,6 +853,7 @@ ESC back to the room — it does not pause</div>
   <div id="feed"></div>
   <div id="board"></div>
   <div id="banner"></div>
+  <div id="side"></div>
   <div id="clock"></div>
   <div id="roomstat"></div>
 
