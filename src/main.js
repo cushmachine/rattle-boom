@@ -230,7 +230,7 @@ combat.fx = fx
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player. In a room the match picks
 // the rock; nothing asks before the loop runs, so `match` exists by then.
-combat.onRespawn = () => { applyClass(); player.spawn(match ? match.spawnStar(net.you) : startStar()) }
+combat.onRespawn = () => { applyClass(); applySide(); player.spawn(match ? match.spawnStar(net.you) : startStar()) }
 combat.onDamage = markThreat
 combat.onHit = flashHit
 // The HUD lights the held slot every frame (updateVitals). This fills in the
@@ -278,6 +278,7 @@ if (net) document.body.classList.add('room')
 // Ours, not read back off the roster: hello carried this same value, and the
 // roster's copy is a round trip behind a second C.
 let wantClass = classPref.picked('class')
+let wantSide = null // your side for your next life, in a team room (chooseSide, below)
 // The loadout screen (lobby.js) is the big pick, right before your first
 // spawn; C and the death screen's pill are the small ones after that.
 const loadout = wireLoadout(wantClass, c => {
@@ -300,14 +301,54 @@ const downPill = [...document.querySelectorAll('#downcls i')]
 const downHint = document.getElementById('downhint')
 /** "MARKSMAN next life" beside the guns, and the death screen's pill. */
 function drawClassNote() {
-  const pending = started && wantClass !== combat.cls
-  const label = CLASSES[wantClass].label
-  nextCls.hidden = !pending
-  nextCls.textContent = `${label} next life`
+  const cls = started && wantClass !== combat.cls ? CLASSES[wantClass].label : null
+  const side = wantSide != null ? TEAMS[wantSide].name : null
+  nextCls.hidden = !cls && !side
+  nextCls.textContent = `${[cls, side].filter(Boolean).join(' · ')} next life`
   for (const i of downPill) i.classList.toggle('on', i.dataset.k === wantClass)
   downHint.textContent = `next life · C to switch`
 }
 drawClassNote()
+
+// --- your side, in a team room (2026-10-26) ------------------------------------
+// Picked by clicking your own chip in the pilots row, or on the loadout. The
+// same rule as the class: before you are in, or before the START, at once; in
+// a running round it waits for your next spawn (applySide, from onRespawn) and
+// the HUD says CYAN next life. The room only ever hears it when it lands, so
+// the roster, the colours and everybody's tags change at the spawn and never
+// mid-life. Your own roster entry is changed here first, so the spawn that
+// follows already picks a rock round your new gate.
+const teamRoom = () => !!net && modeKey === 'team'
+function chooseSide(t) {
+  if (!teamRoom() || (t !== 0 && t !== 1)) return
+  const cur = net.teamOf(net.you)
+  if (started && net.started && match.deployed && t !== cur) wantSide = t
+  else if (t !== cur) { wantSide = t; applySide() }
+  else wantSide = null
+  drawSide()
+}
+function applySide() {
+  if (wantSide == null || !teamRoom()) { wantSide = null; return }
+  const me = net.roster.find(r => r.id === net.you)
+  if (me && me.team !== wantSide) {
+    me.team = wantSide
+    net.send({ t: 'side', id: net.you, team: wantSide })
+  }
+  wantSide = null
+  match?._sync()
+  drawSide()
+}
+const loSide = [...document.querySelectorAll('#loside button')]
+/** Everywhere your side shows: the chip, the loadout, the next-life note. */
+function drawSide() {
+  document.body.classList.toggle('teamroom', teamRoom())
+  if (!teamRoom()) wantSide = null // the host made it a deathmatch
+  if (match) { match.wantSide = wantSide; match._drawLobby() }
+  const t = wantSide ?? net?.teamOf(net.you)
+  for (const b of loSide) b.classList.toggle('on', +b.dataset.t === t)
+  drawClassNote()
+}
+for (const b of loSide) b.addEventListener('click', () => chooseSide(+b.dataset.t))
 
 /** The first frame in: a spawn like any other, so the class you picked lands. */
 function deploy() {
@@ -365,11 +406,24 @@ if (match) {
   // START (host, before the round) or ENTER: the loadout the first time, then
   // just back in. START is sent first, so the room has started by the time
   // the `in` from deploy() arrives.
+  // A click on a pilot chip: a bot (the host's to move) or yourself. The
+  // room checks it too; this only sends what it would accept.
+  const who = document.querySelector('#gate .who')
+  const chip = e => {
+    const id = e.target.closest('span.can')?.dataset.id
+    if (!id) return
+    if (id === net.you) chooseSide(1 - (wantSide ?? net.teamOf(net.you) ?? 0))
+    else net.send({ t: 'side', id })
+  }
+  who.addEventListener('click', chip)
+  who.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chip(e) } })
+  for (const t of ['roster', 'settings', 'round']) net.on(t, drawSide)
   roomUi = wireRoom(() => net, () => {
     if (!net.started && net.isHost) net.send({ t: 'start' })
     if (started) enter()
     else loadout.show()
   })
+  drawSide()
   ingameUi = wireInGame({
     onResume: () => { if (!switching) enter() },
     onSwitch: code => switchRoom(code),
@@ -413,6 +467,9 @@ async function switchRoom(code) {
   BR.net = net
   BR.match = match
   roomUi.attach(net)
+  wantSide = null
+  for (const t of ['roster', 'settings', 'round']) net.on(t, drawSide)
+  drawSide()
   ingameUi.clear()
   drawClassNote()
   // Whatever happened to the pointer meanwhile, you start the new room on its

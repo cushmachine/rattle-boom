@@ -83,6 +83,7 @@ export class Match {
     // Once in, it stays true: ESC back to the lobby leaves the body out there,
     // because a menu you could hide in would be a free escape from any fight.
     this.deployed = false
+    this.wantSide = null // main.js: your side for your next life, if it waits
 
     combat.localId = net.you
     this.me = { id: net.you, player, alive: true, vel: new THREE.Vector3() }
@@ -592,8 +593,23 @@ export class Match {
     const humans = net.roster.filter(r => !r.bot).length
     l.querySelector('.code').textContent = net.code
     l.querySelector('.link').value = inviteLink(net.code)
-    l.querySelector('.who').innerHTML = net.roster.map(r =>
-      `<span class="${r.bot ? 'bot' : ''}${r.id === net.you ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}">${esc(r.name)}</span>`).join('')
+    // Team mode: a chip you may move is a button (main.js takes the click).
+    // The host may move any bot; anybody may move themselves; nobody moves
+    // another human. Your own chip carries your next-life side if one waits.
+    const team = this.teamMode
+    const mine = r => r.id === net.you
+    const can = r => team && (mine(r) || (r.bot && net.isHost))
+    const other = r => TEAMS[1 - (r.team ?? 0)].name
+    l.querySelector('.who').innerHTML = net.roster.map(r => {
+      const pend = mine(r) && team && this.wantSide != null && this.wantSide !== r.team
+      return `<span data-id="${esc(r.id)}" class="${r.bot ? 'bot' : ''}${mine(r) ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}` +
+        `${can(r) ? ' can' : ''}${pend ? ' pend' : ''}"` +
+        (can(r) ? ` role="button" tabindex="0" title="move to ${other(r)}"` : '') +
+        (pend ? ` data-to="${TEAMS[this.wantSide].name}"` : '') + `>${esc(r.name)}</span>`
+    }).join('')
+    l.querySelector('#sidenote').textContent = !team ? ''
+      : net.isHost ? 'Click a bot, or your own name, to move it to the other side.'
+        : 'Click your own name to switch sides.'
     const mode = MODES[net.mode]?.label ?? MODES.dm.label
     // Bodies: bots, and the humans who are in. Somebody still in the lobby is
     // on the roster but takes no slot (server, `in`).

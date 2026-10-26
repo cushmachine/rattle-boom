@@ -300,6 +300,11 @@ The bar: it should look and feel epic. Not "the test passes".
 
 ## Done
 
+- **Nobody could choose a side** (2026-10-26, Charles: "can we make it so
+  clicking a bot changes their team? also how do humans change teams or
+  select team?"). The host clicks a bot's chip, anyone clicks their own, and
+  the loadout has a CYAN | AMBER picker; mid-round your own switch waits for
+  your next spawn. After the first hand placement the room stops rebalancing.
 - **ESC mid-game was the setup screen with a red warning** (2026-10-23,
   Charles: "This feels hacky, how do you switch rooms … or maps anyway"). ESC
   in a room you have been in is now its own menu: RESUME first, a LIVE tag

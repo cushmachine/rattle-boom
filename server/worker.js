@@ -40,7 +40,16 @@
 // intermission; a round running, it is that round's clock running out.
 //
 // Two modes: 'dm', everybody for themselves, and 'team', two sides named after
-// the gates (0 CYAN, 1 AMBER). In team mode this object deals the sides: a human joins
+// the gates (0 CYAN, 1 AMBER).
+//
+// Sides (2026-10-26, protocol 7). The room deals them — a joining human to
+// the side with fewer humans, a new bot to the smaller side, a removed bot
+// off the bigger one — and evens them up by moving bots when people leave.
+// Until somebody places a body BY HAND (`side`: the host moves a bot, or a
+// human moves themselves): from then on the room (`manual`) moves nobody,
+// and uneven sides are allowed. It still deals new arrivals. It forgets the
+// flag when it empties, or when the host changes the mode and everyone is
+// dealt again. In team mode this object deals the sides: a human joins
 // the side with fewer humans and keeps it; bots go where they even things up,
 // and are the only bodies that ever move (_balance).
 
@@ -96,6 +105,7 @@ export class Room extends DurableObject {
     this.teamKills = (await st.get('teamKills')) ?? [0, 0]
     this.started = (await st.get('started')) ?? false // the host has pressed START
     this.pending = (await st.get('pending')) ?? null  // { map, mode } for the next round
+    this.manual = (await st.get('manual')) ?? false   // somebody has placed a side by hand
     // A round running from before rounds had a clock (protocol 5) has no end:
     // it would run forever. Give it one from now, once, and arm it.
     if (this.started && !this.round.over && !this.round.ends) {
@@ -240,6 +250,32 @@ export class Room extends DurableObject {
         return
       }
 
+      case 'side': {
+        // Over to the other side. A bot, by the host; yourself, by anybody.
+        // Never somebody else. The client times its own: at once before it
+        // is in or before START, at its next spawn mid-round (main.js).
+        if (this.mode !== 'team') return
+        const id = String(msg.id ?? me.id)
+        const isBot = this.bots.some(b => b.id === id)
+        if (isBot ? this._host()?.id !== me.id : id !== me.id) return
+        const now = Date.now()
+        this.sideAt ??= new Map()
+        if (now - (this.sideAt.get(id) ?? 0) < SETTINGS_GAP) return
+        this.sideAt.set(id, now)
+        const body = isBot ? this.bots.find(b => b.id === id) : me
+        const team = msg.team === 0 || msg.team === 1 ? msg.team : 1 - (body.team ?? 0)
+        if (body.team === team) return
+        body.team = team
+        if (!isBot) ws.serializeAttachment(me)
+        // Its kills stay with the side it left; its row starts over here.
+        const sc = this.scores[id]
+        if (sc) sc.k = sc.d = 0
+        this.manual = true
+        await this.ctx.storage.put({ bots: this.bots, scores: this.scores, manual: true })
+        this._broadcastRoster()
+        return
+      }
+
       case 'cls': {
         // A class change. Kept on the roster and not relayed: the change
         // itself applies at the player's next spawn (main.js), and the roster
@@ -266,7 +302,7 @@ export class Room extends DurableObject {
           this.bots.push(bot)
           this.scores[bot.id] = { k: 0, d: 0, name, bot: true }
         }
-        while (this.bots.length > want) delete this.scores[this.bots.pop().id]
+        while (this.bots.length > want) this._dropBot()
         this._balance()
         await this.ctx.storage.put({ bots: this.bots, scores: this.scores, nextId: this.nextId })
         this._broadcastRoster()
@@ -336,11 +372,12 @@ export class Room extends DurableObject {
       // Back to setup: whoever opens it next is the host, and starts it.
       this.started = false
       this.pending = null
+      this.manual = false
     } else this._balance(ws)
     // The team totals stay: a side's kills are the side's, not the leaver's.
     await this.ctx.storage.put({
       scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills,
-      started: this.started, pending: this.pending,
+      started: this.started, pending: this.pending, manual: this.manual,
     })
     // ...and retire it in an hour if nobody comes back (see alarm). Replaces a
     // pending intermission, which an empty room has no use for.
@@ -462,7 +499,7 @@ export class Room extends DurableObject {
   async _fit() {
     let changed = false
     while (this._playing().length + this.bots.length > CAP && this.bots.length) {
-      delete this.scores[this.bots.pop().id]
+      this._dropBot()
       changed = true
     }
     if (changed) await this.ctx.storage.put({ bots: this.bots, scores: this.scores })
@@ -493,6 +530,7 @@ export class Room extends DurableObject {
       const humans = this._humans()
       for (const h of humans) { delete h.team; this._attach(h) }
       for (const b of this.bots) delete b.team
+      this.manual = false // everyone is dealt again, so nobody's placement stands
       if (mode === 'team') {
         // In arrival order, the way they would have been dealt joining.
         for (const h of humans) { h.team = this._joinSide(); this._attach(h) }
@@ -500,7 +538,7 @@ export class Room extends DurableObject {
       }
     }
     await this.ctx.storage.put({
-      map, mode, seed: this.seed, pending: null, teamKills: this.teamKills, bots: this.bots,
+      map, mode, seed: this.seed, pending: null, teamKills: this.teamKills, bots: this.bots, manual: this.manual,
     })
   }
 
@@ -558,6 +596,7 @@ export class Room extends DurableObject {
     if (this.mode !== 'team') return false
     let moved = false
     for (const b of this.bots) if (b.team == null) { b.team = this._smaller(without); moved = true }
+    if (this.manual) return moved // placed by hand: nobody is moved back
     for (;;) {
       const n = this._count(without)
       const big = n[0][1] > n[1][1] ? 0 : 1
@@ -571,6 +610,24 @@ export class Room extends DurableObject {
       moved = true
     }
     return moved
+  }
+
+  /**
+   * One bot out: the last one in, or in team mode the last one on the bigger
+   * side, so taking bots away never makes the sides more uneven.
+   */
+  _dropBot() {
+    let i = this.bots.length - 1
+    if (this.mode === 'team') {
+      const n = this._count()
+      const big = n[0][1] > n[1][1] ? 0 : n[1][1] > n[0][1] ? 1 : null
+      if (big != null) {
+        const j = this.bots.findLastIndex(b => b.team === big)
+        if (j >= 0) i = j
+      }
+    }
+    const [bot] = this.bots.splice(i, 1)
+    delete this.scores[bot.id]
   }
 
   _roster(without = null) {

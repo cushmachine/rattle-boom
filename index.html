@@ -615,6 +615,21 @@
   #feed div .t0, #feed div .t1 { color: var(--team); }
   #gate .who span.t0, #gate .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
   #gate .who span.me.t0, #gate .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
+  /* A chip you may move to the other side (team mode): it is a button, so it
+     looks like one under the pointer, and the swap glyph says what a click
+     does. A side waiting for your next life shows where you are going. */
+  #gate .who span.can { cursor: pointer; transition: background-color .12s, box-shadow .12s; }
+  #gate .who span.can::after { content: ' ⇄'; opacity: 0; transition: opacity .12s; }
+  #gate .who span.can:hover, #gate .who span.can:focus-visible {
+    outline: none; background: color-mix(in srgb, var(--team, var(--accent)) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--team, var(--accent));
+  }
+  #gate .who span.can:hover::after, #gate .who span.can:focus-visible::after { opacity: .85; }
+  #gate .who span.pend { border-style: dashed; }
+  #gate .who span.pend::after { content: ' → ' attr(data-to); opacity: .9; }
+  /* The loadout's side picker, in the gate colours; only in a team room. */
+  body:not(.teamroom) #loside { display: none; }
+  #loside .seg button.on.t0, #loside .seg button.on.t1 { color: var(--team); box-shadow: inset 0 0 0 1px var(--team); background: color-mix(in srgb, var(--team) 14%, #0b1422); }
   #hud b.t0, #hud b.t1 { color: color-mix(in srgb, var(--team) 40%, var(--dim)); font-weight: 600; letter-spacing: .06em; }
   #hud b.mine { color: var(--team); text-shadow: 0 0 10px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
   /* A side on the board: a rule down its edge in the colour, its name and its
@@ -735,7 +750,7 @@ ESC back to the room — it does not pause</div>
           <div class="row" id="r-invite"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
           <div class="row" id="r-game"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
           <div class="row" id="r-map"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
-          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div></div>
+          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div><p class="note" id="sidenote"></p></div>
           <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
         </div>
 
@@ -808,6 +823,11 @@ ESC back to the room — it does not pause</div>
         <div class="gatebar" aria-hidden="true"></div>
         <p class="tag">Pick the gun you drop in with. Both carry a pistol on 2.</p>
       </header>
+      <!-- Team rooms: which side you drop in on. The room dealt you one; this
+           is where a joiner can choose before the first spawn. -->
+      <div class="row" id="loside"><span class="lab">side</span><div class="seg">
+        <button class="t0" data-t="0">CYAN</button><button class="t1" data-t="1">AMBER</button>
+      </div></div>
       <div class="cards">
         <button class="card" data-k="assault">
           <kbd>1</kbd><b>ASSAULT</b><i>AR</i>

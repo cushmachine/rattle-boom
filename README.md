@@ -375,7 +375,21 @@ round, so the clock survives the room hibernating.
   dealt a side when it arrives: a human joins the side with fewer humans and
   keeps it for as long as it stays, and bots join the smaller side and are
   moved over when a leave or a bot change puts the sides more than one apart.
-  Humans are never moved. Friendly fire is off: your rounds and your crosshair
+  Humans are never moved by the room.
+  **Picking sides** (2026-10-26, protocol 7): in the pilots row (setup screen
+  and in-game menu) the host clicks a bot's chip to move it to the other side,
+  and anybody clicks their own chip to switch — the chips you may move light
+  up under the pointer with a ⇄, and a line under the row says what you can
+  click. A joiner can also pick on the LOADOUT screen. Your own switch lands at
+  once before you are in or before START; in a running round it waits for your
+  next spawn ("AMBER next life", the chip shows → AMBER) and never happens
+  mid-life. Nobody can move another human. The rule after that is simple:
+  **once anybody places a side by hand, the room stops moving anyone** — new
+  joiners and new bots still go to the smaller side and removed bots still
+  come off the bigger one, but leaves are not rebalanced and uneven sides are
+  allowed. The room forgets that when it empties, or when the host changes the
+  mode and everybody is dealt again. A moved body's row starts over on its new
+  side; its kills stay with the side it left. Friendly fire is off: your rounds and your crosshair
   pass straight through your own side (`combat.js`, in both body loops), and
   the room pays no kill for a teammate's death even if a client claims one.
   Each side **spawns near its own gate**: on the stars nearest it, of the ones

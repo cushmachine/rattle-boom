@@ -14,7 +14,9 @@
 // (`settings`): at once before the start, at the next round after it.
 // Since protocol 6: rounds are timed, not to a kill limit; the host can end
 // one early (`end`) or switch the arena now (`settings` with `now`), and the
-// result is VICTORY/DEFEAT/DRAW on the score as it stands.
+// result is VICTORY/DEFEAT/DRAW on the score as it stands. Since protocol 7:
+// `side` places a body by hand (the host a bot, anybody themselves, nobody
+// another human), and after that the room moves nobody on its own.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
@@ -297,6 +299,58 @@ gb.send({ t: 'settings', map: 'corner', mode: 'dm' })
 const s3 = await gb.next(m => m.t === 'settings').catch(() => null)
 check(s3?.pending?.map === 'corner', 'the host leaves -> the next one owns the settings')
 gb.ws.close()
+
+// ---- Sides by hand ---------------------------------------------------------
+{
+  const H = code('SD')
+  const ha = client(H, { name: 'A', map: 'blocks', mode: 'team' })
+  const hwa = await ha.hello()
+  const hb = client(H, { name: 'B' })
+  const hwb = await hb.hello()
+  ha.send({ t: 'bots', n: 2 })
+  let ro = await roster(hb, x => x.filter(y => y.bot).length === 2 && x.filter(y => y.in).length === 2)
+  const [x1, x2] = ro.filter(y => y.bot)
+  const teamOf = (r, id) => entry(r, id)?.team
+  hb.drain()
+  hb.send({ t: 'side', id: x1.id })
+  check(!(await hb.next(m => m.t === 'roster', 700).catch(() => null)), "a guest cannot move a bot")
+  hb.send({ t: 'side', id: hwa.you })
+  check(!(await hb.next(m => m.t === 'roster', 700).catch(() => null)), "nobody can move another human")
+  ha.send({ t: 'side', id: x1.id })
+  ha.send({ t: 'side', id: x1.id }) // inside 250 ms: dropped, or it would go straight back
+  ro = await roster(hb, r => teamOf(r, x1.id) !== x1.team)
+  const back = await hb.next(m => m.t === 'roster' && teamOf(m.roster, x1.id) === x1.team, 700).catch(() => null)
+  check(ro && !back, `the host moves a bot to the other side (once for a double click): ${ro && show(ro)}`)
+  const lop = sides(ro)
+  check(lop[0] !== lop[1], `uneven sides are allowed, nothing evens them: ${lop.join(' v ')}`)
+  // A bot added goes to the smaller side; the hand-placed one stays put.
+  ha.send({ t: 'bots', n: 3 })
+  ro = await roster(hb, r => r.filter(y => y.bot).length === 3)
+  check(ro && teamOf(ro, x1.id) === 1 - x1.team, `a new bot does not undo it: ${ro && show(ro)}`)
+  // Yourself, before START: at once.
+  const bt = teamOf(ro, hwb.you)
+  hb.send({ t: 'side', id: hwb.you })
+  ro = await roster(ha, r => teamOf(r, hwb.you) === 1 - bt)
+  check(!!ro, `a human moves themselves before START: ${ro && show(ro)}`)
+  // ...and mid-round, when its client sends it (at that player's next spawn): row zeroed.
+  ha.send({ t: 'start' })
+  await hb.next(m => m.t === 'round' && m.started)
+  hb.send({ t: 'died', id: hwb.you, by: x2.id })
+  await ha.next(m => m.t === 'died' && m.id === hwb.you)
+  await new Promise(r => setTimeout(r, 300))
+  ha.drain()
+  hb.send({ t: 'side', id: hwb.you, team: bt })
+  const mid = await ha.next(m => m.t === 'roster' && teamOf(m.roster, hwb.you) === bt).catch(() => null)
+  check(mid && mid.roster.filter(y => y.bot).length === 3 && !mid.scores[hwb.you]?.d, `mid-round the switch lands when sent, and the row starts over: ${mid && JSON.stringify(mid.scores[hwb.you])}`)
+  // B leaves: the room still moves nobody.
+  const before = mid.roster
+  ha.drain()
+  hb.ws.close()
+  ro = await roster(ha, r => !entry(r, hwb.you))
+  const kept = ro && ro.filter(y => y.bot)
+  check(kept?.length === 3 && kept.every(y => teamOf(ro, y.id) === teamOf(before, y.id)), `a leave rebalances nothing once sides are hand-placed: ${ro && show(ro)} (was ${show(before)})`)
+  ha.ws.close()
+}
 
 // ---- Spoofing --------------------------------------------------------------
 // The room's own messages are not relayed from a client, and a hit must come
