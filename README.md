@@ -45,9 +45,9 @@ Four arenas, picked by a room's host in the room (or seeded by `?map=`):
   across (the book's stars are cubes, and big flat faces crawl cleanly).
 - **Compact**: a 132 m cube with 18 cubes 6-12 m across, each turned to a
   random angle.
-- **Big Star**: Compact's room with one 20 m cube dead centre, on the line
-  between the gates, and 2-4 more of 10-13 m round it. 14 smaller ones, 6-8 m,
-  fill in. All of them turned at random. The gates never see each other.
+- **Big Star**: Compact's room with one 40 m cube dead centre, on the line
+  between the gates, and up to 4 more of 9-11 m in the shell round it. 14
+  smaller ones, 6-8 m, fill in. All of them turned at random. The gates never see each other.
 - **Corner**: a tube. A 44 m junction with three square arms, 28 m across and
   80 m long, out along +X, +Y and +Z. The cyan gate is at the end of one arm,
   the amber at the end of another, and the third is open. Nine cubes, 7-11 m

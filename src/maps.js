@@ -55,10 +55,10 @@ export const MAPS = {
   // Compact, or the big ones stop reading as big.
   bigstar: {
     label: 'BIG STAR',
-    roomHalf: 66, fieldRadius: 48, starCount: 14, rockTilt: true,
+    roomHalf: 66, fieldRadius: 58, starCount: 14, rockTilt: true,
     rockMin: 3, rockMax: 4, rockGap: 7,     // 6-8 m, the same floor as Compact
-    bigCentre: 10,            // half-side of the star at the origin (a rock of 18)
-    bigMin: 5, bigMax: 6.5,   // the others (9-12)
+    bigCentre: 20,            // half-side of the star at the origin: 40 m (was 20; Charles, 2026-10-26: twice as big)
+    bigMin: 4.5, bigMax: 5.5, // the others, 9-11 m: what still fits round a 40 m centre
     bigCountMin: 2, bigCountMax: 4,
     droneSpawnMin: 22, droneSpawnMax: 60,
   },
