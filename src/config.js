@@ -50,7 +50,6 @@ export const CFG = {
                           // the whole reason there is a splay at all
   tuckAnkle: 45,          // toes pulled up, so the SOLES face the threat and not
                           // the shins. This is the part that is literally armor
-  tuckArms: 55,           // elbows in, weapon held inside the ball
 
   // --- shouldering the rifle ---
   // Degrees, at full weight. The Idle clip is a LOW-READY rifle stance: the
@@ -78,6 +77,11 @@ export const CFG = {
                           // shoulder goes that far, so past this the gun lags
   aimRise: 16,            // 1/s while the trigger is down. Fast — this is a snap
   aimFall: 3.2,           // 1/s settling back. Slow, and the asymmetry is the feel
+  supportReach: 25,       // deg the support shoulder rolls forward before the left
+                          // hand reaches for the foregrip. See _support.
+  pistolReach: 0.3,       // m the pistol hand is pushed out along the aim from the
+                          // cheek, into a two-handed stance at arm's length. The
+                          // arm stops at full reach whatever this says. See _pistol.
   aimHold: 0.45,          // s the rifle stays up after the last shot, so a burst
                           // can't pump the shoulder between rounds
 
@@ -480,7 +484,6 @@ export const TUNABLES = [
   ['tuckCurl',       0,   90,  1],
   ['tuckSplay',      0,   60,  1],
   ['tuckAnkle',      0,   90,  1],
-  ['tuckArms',       0,   120, 1],
   ['aimElbow',       0,   140, 1],
   ['aimFlare',       0,   90,  1],
   ['aimShoulder',  -30,   60,  1],
@@ -492,6 +495,8 @@ export const TUNABLES = [
   ['aimTurn',        0,   90,  1],
   ['aimRise',        2,   40,  0.5],
   ['aimFall',        0.5, 20,  0.5],
+  ['pistolReach',    0,   0.6, 0.02],
+  ['supportReach',   0,   45,  1],
   ['aimHold',        0,   2,   0.05],
   ['camPosSmooth',   2,   30,  0.5],
   ['jumpSpeed',      8,   90,  1],

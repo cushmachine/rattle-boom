@@ -43,6 +43,7 @@ const TUCK_BONES = {
   armL:   'mixamorigLeftArm',    armR:   'mixamorigRightArm',
   foreL:  'mixamorigLeftForeArm', foreR: 'mixamorigRightForeArm',
   shldL:  'mixamorigLeftShoulder', shldR: 'mixamorigRightShoulder',
+  handL:  'mixamorigLeftHand',   handR:  'mixamorigRightHand',
 }
 
 /**
@@ -109,7 +110,9 @@ export async function attachModel(player, url = PLAYER_GLB) {
 
   player.mesh.userData.pose.visible = false // retire the blocks
   player.mesh.add(root)
-  player.model = { root, mixer, actions, current: null, bones: findBones(root) }
+  const bones = findBones(root)
+  player.model = { root, mixer, actions, current: null, bones,
+    hold: upperHold(bones, actions.attached?.getClip()) }
 
   // Move the gun into the right hand if the rig has one to hold it. Undo the
   // bone's whole world scale, not just modelScale: a Mixamo rig is authored in
@@ -183,6 +186,32 @@ function findBones(root) {
   console.info(`[model] ${all.size} bones; tuck matched ${want - missing.length}/${want} joints` +
     (missing.length ? `, missing ${missing.join(', ')}` : ''))
   return bones
+}
+
+/**
+ * The upper body's fixed stance: every bone from the spine up — chest, neck,
+ * head, both arms, every finger — as the standing clip has it on its first
+ * frame. player.js lays it back over whatever the locomotion clip did to them
+ * every frame (see _holdUpper), so the legs walk and run and the arms never
+ * swing. Read straight off the clip's first keyframes, so it costs one pass
+ * at load and nothing per frame; a bone the clip does not animate keeps its
+ * bind pose. The hips' own first-frame rotation comes along because the
+ * spine is held in the BODY's frame, not the pelvis's: see _holdUpper.
+ */
+function upperHold(bones, clip) {
+  if (!clip || !bones.spine || bones.spine.parent !== bones.hips) return null
+  const first = new Map()
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.')
+    if (t.name.slice(dot + 1) === 'quaternion') first.set(t.name.slice(0, dot), t.values)
+  }
+  const at = b => {
+    const v = first.get(b.name)
+    return v ? new THREE.Quaternion(v[0], v[1], v[2], v[3]) : b.quaternion.clone()
+  }
+  const list = []
+  bones.spine.traverse(o => { if (o.isBone) list.push(o) })
+  return { bones: list, quats: list.map(at), hips: at(bones.hips) }
 }
 
 function findHand(root) {

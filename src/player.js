@@ -114,6 +114,7 @@ export class Player {
     this.cam = null
 
     this.mesh = buildBody()
+    this.weaponName = 'AR'     // which gun is out; the pose differs for the pistol
     this.model = null // set by attachModel() if a rigged .glb is present
   }
 
@@ -133,6 +134,8 @@ export class Player {
     if (!guns?.[name]) return
     for (const [k, g] of Object.entries(guns)) g.root.visible = k === name
     this.mesh.userData.gun = guns[name].tip
+    this.mesh.userData.support = guns[name].support
+    this.weaponName = name
   }
 
   /** World position of the gun's tip — where a bolt should appear to come from. */
@@ -762,17 +765,96 @@ Player.prototype._poseModel = function (dt) {
   }
 
   m.mixer.update(dt)
-  this._tuck(this.pose.tuck) // AFTER the mixer. See _tuck.
-  // Faded out by the tuck rather than added to it. Both poses drive the same arm
-  // chain, and two of them pulling on it at once reads as a broken rig, not as a
-  // man aiming while he falls — in flight the shield posture wins, which is what
-  // the design says the arms are for there.
+  // Everything below is posed AFTER the mixer, which rewrites every animated
+  // bone outright (see _tuck). The order is the bone mask:
+  //   legs and hips — the locomotion clip, then the flight tuck on top;
+  //   spine and up  — a fixed stance (_holdUpper), then the gun put on the aim.
+  // The arms never see the walk or run clip, so they cannot swing with it.
+  //
+  // The IK below works in world space, and update() only copies the body's
+  // place onto the mesh after this returns; copy it first so the bones and the
+  // aim agree about where the body is THIS frame.
+  this.mesh.position.copy(this.pos)
+  this.mesh.quaternion.copy(this.orient)
+  this._holdUpper()
+  this._tuck(this.pose.tuck)
+  // The shoulder is NOT faded by the tuck any more: the tuck no longer touches
+  // the arms, so the gun stays up and on the aim through a jump as well.
   //
   // Carry and trigger are the LOUDER of the two, never the sum: they are one
   // pose at two weights, and adding them would fold the elbow twice and put the
   // measured barrel correction past its own cap. So walking shoulders the rifle
   // and firing takes it the rest of the way, with no seam where they meet.
-  this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim) * (1 - this.pose.tuck))
+  this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim))
+  if (this.weaponName === 'PISTOL') this._pistol()
+  this._support()
+}
+
+/**
+ * The bone mask's upper half. Lays the standing clip's first frame back over
+ * every bone from the spine up (captured once at load, see upperHold in
+ * model.js), so whatever the walk or run clip did to the chest and arms is
+ * gone and _shoulder always starts from the same shape.
+ *
+ * The spine is held in the BODY's frame, not the pelvis's: its rotation is
+ * solved against what the hips are doing this frame, so the chest stays put
+ * while the run clip rolls and twists the pelvis underneath it. Held in the
+ * pelvis's frame instead, every hip swing of the stride would be carried up
+ * the chain and out of the end of the barrel. Allocation-free: copies only.
+ */
+Player.prototype._holdUpper = function () {
+  const hold = this.model.hold
+  if (!hold) return
+  const { bones, quats } = hold
+  for (let i = 1; i < bones.length; i++) bones[i].quaternion.copy(quats[i])
+  // hips_now⁻¹ · hips_stand · spine_stand: the spine's pose in the body frame
+  // equals the standing clip's, whatever the pelvis under it is doing.
+  bones[0].quaternion.copy(this.model.bones.hips.quaternion).invert()
+    .multiply(hold.hips).multiply(quats[0])
+}
+
+/**
+ * Two hands on the pistol. _shoulder has already brought the gun up to the
+ * cheek and onto the aim, rifle-fashion; this pushes the firing hand out along
+ * the aim to arm's length and turns the wrist so the barrel lies on the aim
+ * again. _support then brings the left hand in under the grip — an isosceles
+ * pistol stance rather than a rifle held at the cheek.
+ */
+Player.prototype._pistol = function () {
+  const b = this.model.bones
+  if (!b.armR || !b.foreR) return
+  const hand = this.mesh.userData.gunRoot.parent
+  if (!hand?.isBone) return
+  _aimW.copy(this.shotAim ?? this.aimDir).normalize()
+  hand.getWorldPosition(_ikT).addScaledVector(_aimW, CFG.pistolReach)
+  _pole.set(0.5, -1, 0).applyQuaternion(this.orient)
+  reach(b.armR, b.foreR, hand, _ikT, _pole)
+  // The wrist, last: the barrel runs down the fingers, so after the reach it
+  // points along the forearm; turn the hand so it points down the aim.
+  const gun = this.mesh.userData.gunRoot
+  gun.updateWorldMatrix(true, false)
+  _barrelW.set(0, 0, -1).transformDirection(gun.matrixWorld)
+  _delta.setFromUnitVectors(_barrelW, _aimW)
+  turnWorld(hand, _delta)
+}
+
+/**
+ * The support hand on the gun. Two-bone IK on the left arm, reaching its
+ * wrist for the gun's own support point (guns.js) — under the foregrip on a
+ * long gun, under the grip on the pistol — with the elbow hinted down and out.
+ * Out of reach, the arm straightens toward it and stops short; it never
+ * stretches.
+ */
+Player.prototype._support = function () {
+  const b = this.model.bones
+  const grip = this.mesh.userData.support
+  if (!b.armL || !b.foreL || !b.handL || !grip) return
+  // The support shoulder rolls forward first, the way a shooter's does: the gun
+  // is out past the right shoulder and the arm is short of it otherwise.
+  if (b.shldL) flex(b.shldL, -CFG.supportReach * Math.PI / 180, this.model.root, TUCK_UP)
+  grip.getWorldPosition(_ikT)
+  _pole.set(-0.6, -1, 0).applyQuaternion(this.orient)
+  reach(b.armL, b.foreL, b.handL, _ikT, _pole)
 }
 
 // Joints are turned about the BODY's own axes — +X right, -Z the way you are
@@ -815,7 +897,6 @@ Player.prototype._tuck = function (w) {
   const hip = CFG.tuckHip * D
   const knee = CFG.tuckKnee * D
   const curl = CFG.tuckCurl * D
-  const arm = CFG.tuckArms * D
   const splay = CFG.tuckSplay * D
   const ankle = CFG.tuckAnkle * D
   const turn = (bone, angle, axis) => flex(bone, angle, root, axis)
@@ -854,13 +935,8 @@ Player.prototype._tuck = function (w) {
   // ...and pick the head back up out of it, or he flies looking at his own boots.
   turn(b.neck, curl * 0.45); turn(b.head, curl * 0.45)
 
-  // Elbows in, weapon held inside the ball rather than waved out of it. The
-  // arms are pulled across the chest as well as forward: the clip underneath is
-  // holding a rifle at a standing width, and left spread like that they are the
-  // widest thing on screen, which is the one thing the legs have to be.
-  turn(b.armL, -arm * 0.35, TUCK_FWD); turn(b.armR, arm * 0.35, TUCK_FWD)
-  turn(b.armL, arm * 0.4); turn(b.armR, arm * 0.4)
-  turn(b.foreL, arm); turn(b.foreR, arm)
+  // The arms are not the tuck's: the gun stays shouldered and on the aim in
+  // flight as on the ground (_shoulder, after this).
 }
 
 // How much of the turn that puts the barrel on the aim is taken at the chest
@@ -982,6 +1058,71 @@ function flex(bone, angle, root, about = TUCK_RIGHT) {
   bone.quaternion.premultiply(_delta.setFromAxisAngle(_axis, angle))
 }
 
+const _ikA = new THREE.Vector3()
+const _ikB = new THREE.Vector3()
+const _ikC = new THREE.Vector3()
+const _ikT = new THREE.Vector3()
+const _ikU = new THREE.Vector3()
+const _ikV = new THREE.Vector3()
+const _ikN = new THREE.Vector3()
+const _pole = new THREE.Vector3()
+const _aimW = new THREE.Vector3()
+const _barrelW = new THREE.Vector3()
+const _ikQ = new THREE.Quaternion()
+const _ikQ2 = new THREE.Quaternion()
+const _parentQ = new THREE.Quaternion()
+
+/**
+ * Rotate `bone` by the world-space rotation `q`, on top of what it has:
+ * local' = parent⁻¹ · q · parent · local.
+ */
+function turnWorld(bone, q) {
+  bone.parent.getWorldQuaternion(_parentQ)
+  bone.quaternion.premultiply(_ikQ2.copy(_parentQ).premultiply(q).premultiply(_parentQ.invert()))
+}
+
+/**
+ * Two-bone IK, analytic, world space: bend `fore` so shoulder-to-wrist is the
+ * distance to `target`, swing `upper` so the wrist lands on it, then roll the
+ * whole arm about that line so the elbow points toward `pole`. Bone lengths
+ * are measured live, so it works at whatever scale the rig is at.
+ */
+function reach(upper, fore, hand, target, pole) {
+  upper.updateWorldMatrix(true, true)
+  upper.getWorldPosition(_ikA); fore.getWorldPosition(_ikB); hand.getWorldPosition(_ikC)
+  const l1 = _ikA.distanceTo(_ikB), l2 = _ikB.distanceTo(_ikC)
+  if (l1 < 1e-5 || l2 < 1e-5) return
+  const d = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, _ikA.distanceTo(target)))
+
+  // 1. The elbow. Interior angle now, and the one that spans d.
+  _ikU.subVectors(_ikA, _ikB); _ikV.subVectors(_ikC, _ikB)
+  _ikN.crossVectors(_ikU, _ikV)
+  if (_ikN.lengthSq() < 1e-12) _ikN.crossVectors(_ikU, pole) // straight arm: bend toward the pole
+  if (_ikN.lengthSq() < 1e-12) return
+  _ikN.normalize()
+  const now = _ikU.angleTo(_ikV)
+  const want = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))))
+  _ikQ.setFromAxisAngle(_ikN, want - now)
+  turnWorld(fore, _ikQ)
+  _ikC.sub(_ikB).applyQuaternion(_ikQ).add(_ikB) // where the wrist went
+
+  // 2. Swing the upper arm so the wrist lands on the target...
+  _ikU.subVectors(_ikC, _ikA).normalize()
+  _ikV.subVectors(target, _ikA).normalize()
+  _ikQ.setFromUnitVectors(_ikU, _ikV)
+  _ikB.sub(_ikA).applyQuaternion(_ikQ) // the elbow, relative to the shoulder
+
+  // 3. ...then roll about the shoulder-target line to put the elbow toward the
+  // pole. Both projected flat onto the plane across that line first.
+  _ikB.addScaledVector(_ikV, -_ikB.dot(_ikV))
+  _ikN.copy(pole).addScaledVector(_ikV, -pole.dot(_ikV))
+  if (_ikB.lengthSq() > 1e-12 && _ikN.lengthSq() > 1e-12) {
+    _ikB.normalize(); _ikN.normalize()
+    _ikQ.premultiply(_ikQ2.setFromUnitVectors(_ikB, _ikN))
+  }
+  turnWorld(upper, _ikQ)
+}
+
 /** Rotate `q` so its local +Y lands on `n`, disturbing the heading as little as possible. */
 function alignUp(q, n) {
   const cur = UP.clone().applyQuaternion(q)
@@ -1054,6 +1195,6 @@ function buildBody() {
   }
   pose.add(legs)
 
-  root.userData = { pose, legs, gun: guns.AR.tip, gunRoot: gun, guns, ...arms }
+  root.userData = { pose, legs, gun: guns.AR.tip, support: guns.AR.support, gunRoot: gun, guns, ...arms }
   return root
 }
