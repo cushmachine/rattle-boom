@@ -257,9 +257,10 @@ function pistol() {
 // as fractions of its turned bounding box — x 0..1 left to right, y 0..1
 // bottom to top, z 0..1 muzzle to butt — so they survive any rescale.
 export const GUN_MODELS = {
-  AR: null,
-  SNIPER: null,
-  PISTOL: null,
+  // All three are modelled muzzle-toward +Z, top up: half a turn about Y.
+  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [0.5, 0.6, 0.35] },
+  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [0.5, 0.42, 0.3] },
+  PISTOL: { file: 'absolute-357.glb', euler: [0, 180, 0], length: 0.30, grip: [0.5, 0.45, 0.87],  muzzle: [0.5, 0.72, 0], support: [0.3, 0.2, 0.9] },
 }
 const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
 const LOADS = {}

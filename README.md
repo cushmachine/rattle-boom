@@ -250,10 +250,20 @@ The three guns differ in kind (see the weapons block in `config.js`):
   player's 100.
 - **Pistol** — a round on the AR's path, 4.5 a second and heavier per
   shot: 3 rounds a drone, 4 a player (2 to the head). It locks after 8 rounds
-  held and is out for just under a second. Small and slab-sided in the hand,
-  with a little smart-link scope on top. Its round is its own: a short fat
+  held and is out for just under a second. A chunky sci-fi revolver with a
+  red-dot sight, held out two-handed. Its round is its own: a short fat
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
   and its report is a dry single crack, not the AR's rattle.
+
+**The models** (2026-11-16) are textured CC-BY guns by Frostoise on Sketchfab:
+the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper (1.12 m) and
+the Absolute 357 revolver (0.30 m), at real size in a 1.7 m pilot's hands.
+They replaced boxes and cylinders built in code, which were twice the size so
+they would read at 40 m and looked it up close. `GUN_MODELS` in `guns.js`
+places each one by numbers read off the model (its turn, its length, and its
+grip, muzzle and support points as fractions of its box); the primitives stay
+underneath as the fallback if a file fails to load. Credits and the repack
+recipe: `assets/guns/SOURCES.md`.
 
 **What you are holding** is the strip above the heat bar, bottom left: both
 slots, always, `1` and `2` with the gun's name. The held one is a lit amber
@@ -776,6 +786,7 @@ closure of the five addons this game imports, not the whole ~5 MB
 | `assets/player.glb` | 2.1 MB | 1.34 MB |
 | `vendor/three/three.module.js` | 1.2 MB | 258 KB |
 | `vendor/three/addons/` | 216 KB | 35 KB |
+| `assets/guns/` (3 models) | 2.9 MB | 2.9 MB |
 | `src/` | 184 KB | 53 KB |
 
 Nothing silly, but two things to know. The character is **78% of the download**

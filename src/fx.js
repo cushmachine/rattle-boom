@@ -189,7 +189,15 @@ export class Fx {
   corpse(player, dir, { headless = false } = {}) {
     const src = player.mesh
     if (!src) return
-    const m = cloneSkinned(src)
+    // Object3D.copy deep-copies userData through JSON.stringify, and the body's
+    // userData holds the guns themselves (player.js buildBody), so every kill
+    // serialised three gun models, textures and all, through toDataURL: a
+    // frame of a quarter second once the guns were textured (2026-11-16). The
+    // corpse needs none of it; set it aside for the clone.
+    const ud = src.userData
+    src.userData = {}
+    let m
+    try { m = cloneSkinned(src) } finally { src.userData = ud }
     m.visible = true
     const mats = []
     const drop = []
