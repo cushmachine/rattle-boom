@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
+import { dressGuns } from './guns.js'
 
 /**
  * Optional rigged character. Drop a .glb at `assets/player.glb` and it takes
@@ -138,7 +139,61 @@ export async function attachModel(player, url = PLAYER_GLB) {
 
   if (first) console.info(`[model] ${url} loaded.`,
     `${gltf.animations.length} clips, mapped:`, report)
+  // The textured guns (guns.js), when their files are there. Not awaited: the
+  // body is usable with the primitives until they land.
+  if (player.mesh.userData.guns) player.gunsReady = dressGuns(player.mesh.userData.guns).then(() => { player.gunsDone = true })
+  // A side dealt before the rig finished loading.
+  if (player.tint !== undefined) setTint(player, player.tint)
   return true
+}
+
+/**
+ * Wear a side's colour on the armour (2026-11-16: in the trailer you could not
+ * tell whose pilot you were following). Only the LIGHT parts of the texture
+ * take it — the plates — so the dark cloth, webbing and boots stay dark and
+ * the figure still reads as the same soldier. `color` is the side's colour
+ * as a linear RGB (THREE.Color; brighter than 1 is fine, it is scaled by the
+ * texel's own brightness) or null for the untinted kit. Safe to call before
+ * the rig has loaded: attachModel applies whatever was asked for last.
+ *
+ * The rig's materials are shared between every clone of the .glb, so the first
+ * tint gives this body its own copies. The gun is not armour and is left out.
+ */
+const PLAIN = new THREE.Color(1, 1, 1)
+export function setTint(player, color) {
+  player.tint = color ?? null
+  const m = player.model
+  if (!m) return
+  if (!m.tintMats) {
+    m.tintMats = []
+    const gun = new Set()
+    player.mesh.userData.gunRoot?.traverse(o => gun.add(o))
+    m.root.traverse(o => {
+      if (!o.isMesh || !o.material || gun.has(o)) return
+      const mats = [o.material].flat().map(mt => { const c = mt.clone(); armTint(c); m.tintMats.push(c); return c })
+      o.material = mats.length === 1 ? mats[0] : mats
+    })
+  }
+  for (const mt of m.tintMats) mt.userData.tint.value.copy(color ?? PLAIN)
+}
+
+/** Teach a material to multiply its bright texels by a uniform colour. */
+export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
+  mt.userData.tint = uniform
+  mt.onBeforeCompile = sh => {
+    sh.uniforms.uTint = uniform
+    sh.fragmentShader = 'uniform vec3 uTint;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        // Colourise, not multiply: the plates are a pale, low-saturation tan,
+        // and tan times cyan is grey. Their brightness keeps the shading and
+        // the scuffs; the side supplies the hue. Plain (1,1,1) is untouched.
+        float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float on = step(0.001, distance(uTint, vec3(1.0)));
+        vec3 dyed = mix(diffuseColor.rgb, lum * uTint, 0.9);
+        diffuseColor.rgb = mix(diffuseColor.rgb, dyed, on * smoothstep(0.035, 0.14, lum));
+      }`)
+  }
+  mt.customProgramCacheKey = () => 'team-tint'
 }
 
 /** Loose name match: first `names` entry that any clip contains. */

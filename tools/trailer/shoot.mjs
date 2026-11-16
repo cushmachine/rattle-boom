@@ -97,6 +97,7 @@ if (mode === 'scout') {
     const pre = Math.min(take.at, take.preroll ?? 30)
     await ff(page, take.at - pre)
     if (take.title) await page.evaluate(t => globalThis.cine.titleSetup(t), take.title)
+    if (take.hud) await page.evaluate(h => globalThis.cine.hudSetup(h), take.hud)
     await page.evaluate(s => globalThis.cine.setShot(s), take.shot)
     await page.evaluate(n => globalThis.cine.run(n), pre) // let the camera settle into its smoothing
     const startEv = await page.evaluate(() => { globalThis.cine.camLog = []; return globalThis.cine.events.length })
@@ -110,8 +111,8 @@ if (mode === 'scout') {
       if (take.title) await page.evaluate(t => globalThis.cine.title(t), i / 60 - (take.title.at ?? 0))
       if (mode === 'dry' || (want && !want.has(i))) { await page.evaluate(ms => globalThis.cine.run(1, ms), ms); continue }
       let buf
-      if (take.title) {
-        // The title is DOM over the canvas: a screenshot carries both.
+      if (take.title || take.hud) {
+        // The title and the crosshair are DOM over the canvas: a screenshot carries both.
         await page.evaluate(ms => globalThis.__vt.step(ms), ms)
         buf = await page.screenshot({ type: 'jpeg', quality: 93, scale: 'device' })
       } else {

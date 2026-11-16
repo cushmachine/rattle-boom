@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Player } from './player.js'
-import { attachModel } from './model.js'
+import { attachModel, setTint } from './model.js'
 import { WEAPON_NAMES } from './combat.js'
 
 // Someone else's body, drawn from what their client says about it.
@@ -261,6 +261,19 @@ export function halo(color = PINK) {
 }
 
 /** A fresh tag for a new name or colour. */
+// The armour's side colours, laid over the plates' own brightness (model.js
+// setTint), so a plate keeps its shading and scuffs and takes the hue. Picked
+// against the gates' CYAN and AMBER, a step darker so the gates stay loudest.
+const ARMOUR = {
+  CYAN: new THREE.Color(0.22, 0.95, 1.55),
+  AMBER: new THREE.Color(1.7, 0.62, 0.13),
+}
+
+/** Put a body in its side's armour; a deathmatch (no team) wears the plain kit. */
+export function wear(player, team) {
+  setTint(player, team ? ARMOUR[team.name] ?? null : null)
+}
+
 function retag(o) {
   // The new sprite takes the old one's visibility: a rename or a side dealt
   // before the first snapshot must not bring a hidden tag back (constructor).
@@ -281,6 +294,7 @@ function retag(o) {
  */
 export function dress(o, team, friendly) {
   o.friendly = !!friendly
+  wear(o.player, team)
   const color = team?.css ?? PINK
   if ((o.tagColor ?? PINK) === color) return
   o.tagColor = color

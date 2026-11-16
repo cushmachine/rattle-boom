@@ -269,8 +269,9 @@ other way out.
 A round through the head (a 0.3 m sphere on the head bone) does double damage:
 the sniper's 60 becomes 120, a one-shot kill, and the AR's 7 becomes 14. No
 sound or icon of its own. A headshot KILL takes the head off: the corpse's
-head bone collapses, the head goes up in droplets and sparks along the shot, and
-the neck leaks a thin stream that drifts off as the body tumbles. Zoomed in, every shot leaves
+head bone collapses, the head goes up in a burst of red mist and fine spray
+along the shot, and the neck leaks a thin stream that drifts off as the body
+tumbles. Zoomed in, every shot leaves
 from the eye, so what is under the crosshair is never eaten by a rock lip
 between your eye and your body. It is *drawn* from low and right of the lens,
 though, closing on the crosshair over its first 40 m: a round leaving the eye
@@ -281,8 +282,12 @@ lines, each fading out after five seconds.
 
 Every round that connects snaps an X out round the crosshair, white for a
 chip and red for a kill, with a tick you can hear over the gunfire. A round
-that lands on a body throws hot sparks back off the armour and dark droplets
-out the far side, which drift (nothing falls in here), and the body jolts.
+that lands on a body throws hot sparks back off the armour, a quick puff of red
+mist out the far side and a few fine flecks of spray that drift (nothing falls
+in here), and the body jolts. Restrained on purpose (2026-11-16): the flecks
+were glossy beads up to 11 cm across and read as a bowl of cherries in the
+trailer. Mist is a pool of sprites, the flecks an instanced mesh drawn long
+along each one's flight (`src/fx.js`).
 
 A kill is its own moment (`src/fx.js`, 2026-10-08). The body does not vanish: a
 frozen copy of it takes the killing shot's momentum and tumbles away, flashing
@@ -397,7 +402,12 @@ round, so the clock survives the room hibernating.
   nearer it than the other gate (in Corner, the ones down its own arm). The
   score is the side's total, the bigger one when the clock runs out wins,
   shown in the HUD's score line, on the TAB board in two blocks with the totals
-  big, and in the round-over banner in the winner's colour. Teammates' tags
+  big, and in the round-over banner in the winner's colour. Each side **wears
+  its colour**: the light armour plates are dyed cyan or amber (the plate
+  texture's own brightness keeps the shading and scuffs; the dark cloth stays
+  dark), yours included, so you can tell who is who at a glance and at range
+  (`setTint` in `model.js`, `wear` in `avatar.js`; plain kit in a Deathmatch).
+  Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and
   still only show for `tagReveal` after it fires. Solo Team is you on CYAN at
   the cyan gate, with the drones as the other side: solo has no bots, because
@@ -419,7 +429,9 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, and either swaps when the gun in its hands locks. They react late,
+inside it (by the nearest enemy, targeted or not, so it never stands in a
+close fight still holding the rifle), and either swaps when the gun in its
+hands locks. They react late,
 aim with a wobble, fire in bursts, lead AR and pistol rounds, relocate every
 few seconds, and run when they are losing.
 
@@ -498,6 +510,15 @@ always up and on the aim — standing, crawling, running and in flight — and t
 arms never swing with the stride. A rig whose spine does not hang straight off
 the hips gets no mask and falls back to the clips. Dials: `aim*`,
 `supportReach`, `pistolReach`.
+
+Two more steps stop it looking hunched (2026-11-16: "like he's looking at the
+ground"). Before the gun goes up, `_standTall` draws the spine back out of the
+Idle clip's stoop (`standTall`, 6 degrees; the barrel is re-measured after, so
+the aim is untouched). Last of all, `_gaze` measures the head's pitch against
+the aim and takes it out at the neck and head, leaving `headWeld` degrees of
+cheek-on-the-stock, so the eyes run down the line of fire. Spine lean went
+from 10.6 to 7.4 degrees standing, and the head from looking at the floor to
+8 degrees under the aim.
 
 Where to get one:
 

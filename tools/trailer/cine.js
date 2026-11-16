@@ -102,7 +102,7 @@ cine.setup = ({ count = 8, classes = null, me = false, seed = 7, lamps = true } 
 }
 
 /** Every bot has its rigged model on (attachModel is async). */
-cine.ready = () => [...cine.bots.values()].every(b => b.player.model)
+cine.ready = () => [...cine.bots.values()].every(b => b.player.model && b.player.gunsDone) && (!BR.player.model || BR.player.gunsDone)
 
 // ---------------------------------------------------------------- per frame
 
@@ -139,6 +139,7 @@ BR.preRender = dt => {
     cine.states.push(s)
   }
   if (cine.shot) cine.shot.update(dt)
+  hudUpdate(dt)
   // Where the lens was, every frame of a take: the sound mix places each shot from it.
   if (cine.camLog) cine.camLog.push([...camera.position.toArray(), ...camera.quaternion.toArray()].map(v => +v.toFixed(4)))
   // A halo is how you find a fight across the room; a metre from the lens it
@@ -435,7 +436,39 @@ const SHOTS = {
   },
 }
 
+/**
+ * Through the sights: from the subject's eye down its aim at the gun's zoom,
+ * the body hidden the way your own fades out when you zoom in. The bot's aim
+ * drifts and wobbles on its own (bots.js), so the scope sways like a hand.
+ */
+SHOTS.scope = o => {
+  let hidden = null
+  // The subject's rounds are drawn from low and right of the lens, the way
+  // the game draws your own when you are zoomed (combat.js, drawFrom): from
+  // the gun, a hand's width from the eye, a round is a wedge filling the view.
+  const R = new THREE.Vector3(), U = new THREE.Vector3(), F = new THREE.Vector3()
+  const lowRight = out => out.copy(camera.position).addScaledVector(R, 0.22).addScaledVector(U, -0.2).addScaledVector(F, 0.5)
+  return { update(dt) {
+    const bot = cine.bots.get(o.subject), s = bot?.player
+    if (!s) return
+    if (hidden !== bot) {
+      if (hidden) { hidden.player.mesh.visible = true; delete hidden.player.muzzle }
+      hidden = bot
+      s.muzzle = (out = new THREE.Vector3()) => lowRight(out)
+    }
+    s.mesh.visible = false
+    const head = s.model?.bones?.head
+    if (head) head.getWorldPosition(camera.position).addScaledVector(s.bodyUp, 0.06)
+    else camera.position.copy(s.pos).addScaledVector(s.bodyUp, 0.65)
+    _l.copy(camera.position).add(s.aimDir)
+    camera.up.copy(s.bodyUp); camera.lookAt(_l)
+    setFov(o.fov ?? 72 / (o.zoom ?? 4))
+    F.copy(s.aimDir); U.copy(s.bodyUp).projectOnPlane(F).normalize(); R.crossVectors(F, U)
+  }, end() { if (hidden) { delete hidden.player.muzzle; if (!hidden.down) hidden.player.mesh.visible = true } } }
+}
+
 cine.setShot = spec => {
+  cine.shot?.end?.()
   camera.clearViewOffset()
   cine.shot = spec ? SHOTS[spec.type](spec) : null
   if (spec?.me != null) BR.player.mesh.visible = !!spec.me
@@ -448,6 +481,51 @@ cine.where = () => ({
   me: { p: r2(BR.player.pos), up: r2(BR.player.bodyUp) },
 })
 
+// ---------------------------------------------------------------------- hud
+// The game's own crosshair (index.html #reticle, scaled up for a phone screen)
+// and its hit marker, for shots through a pilot's sights. DOM, so these takes
+// are captured by screenshot (shoot.mjs, take.hud). The marker is driven by
+// the subject's own hits in the event log: white on a hit, red on a kill.
+
+cine.hudSetup = ({ subject, scale = 2.2 } = {}) => {
+  hideGameDom()
+  const hud = document.createElement('div')
+  hud.id = 'cine-hud'
+  hud.style.cssText = `position:fixed;left:50%;top:50%;width:0;height:0;z-index:11;pointer-events:none;transform:scale(${scale});
+    filter:drop-shadow(0 0 1px rgba(0,0,0,.95)) drop-shadow(0 0 1px rgba(0,0,0,.6))`
+  const arm = (w, h, l, t) => `<div class="arm" style="position:absolute;background:#5dff8f;width:${w}px;height:${h}px;left:${l}px;top:${t}px"></div>`
+  // --len 7, --gap 4, --w 2, as the game draws it
+  hud.innerHTML = arm(2, 7, -1, -11) + arm(2, 7, -1, 4) + arm(7, 2, 4, -1) + arm(7, 2, -11, -1) +
+    `<div class="x" style="position:absolute;left:0;top:0;opacity:0">` +
+    [45, 135, 225, 315].map(a => `<div style="position:absolute;width:2px;height:8px;left:-1px;top:-4px;background:#fff;transform:rotate(${a}deg) translateY(-12px)"></div>`).join('') + `</div>`
+  document.body.appendChild(hud)
+  cine.hudState = { subject, el: hud, x: hud.querySelector('.x'), seen: cine.events.length, t: 1e9, kill: false }
+}
+
+function hudUpdate(dt) {
+  const h = cine.hudState
+  if (!h) return
+  for (; h.seen < cine.events.length; h.seen++) {
+    const e = cine.events[h.seen]
+    if (e.by !== h.subject) continue
+    if (e.e === 'hit') { h.t = 0; h.kill = false }
+    if (e.e === 'kill') { h.t = 0; h.kill = true }
+  }
+  h.t += dt
+  const k = Math.max(0, 1 - h.t / (h.kill ? 0.5 : 0.25))
+  h.x.style.opacity = k.toFixed(3)
+  h.x.style.transform = `scale(${(1 + 0.4 * (1 - k)).toFixed(3)})`
+  for (const bar of h.x.children) bar.style.boxShadow = h.kill ? '0 0 6px #ff3d6e, 0 0 14px #ff3d6e' : 'none'
+}
+
+function hideGameDom() {
+  if (document.getElementById('cine-hide')) return
+  const css = document.createElement('style')
+  css.id = 'cine-hide'
+  css.textContent = 'body > *:not(canvas):not([id^="cine-"]) { display: none !important; }'
+  document.head.appendChild(css)
+}
+
 // -------------------------------------------------------------------- title
 // The end card, in the start screen's own type: the tracked monospace title
 // over the gate bar (cyan to amber, the way the gates face each other down
@@ -456,9 +534,9 @@ cine.where = () => ({
 // the hit, never by CSS time: the page's clock is virtual and CSS's is not.
 
 cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '' } = {}) => {
+  hideGameDom()
   const css = document.createElement('style')
   css.textContent = `
-    body > *:not(canvas):not(#cine-title):not(#cine-dim) { display: none !important; }
     #cine-dim { position: fixed; inset: 0; background: #000; opacity: 0; z-index: 10; pointer-events: none; }
     #cine-title { position: fixed; inset: 0; z-index: 11; display: grid; place-content: center; justify-items: center;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9f2ff; pointer-events: none; opacity: 0; }
