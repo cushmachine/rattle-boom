@@ -542,13 +542,15 @@ addEventListener('resize', () => {
 // Declared above the loop because the loop calls BR.onFrame.
 const BR = globalThis.BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
-  combat, net, match, modeKey, startStar,
+  combat, net, match, modeKey, startStar, fx,
+  composer: () => composer,
   started: () => started,
   wantClass: () => wantClass,
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
   onFrame: null, // set to fn(dt) to sample at the real frame rate
+  preRender: null, // set to fn(dt) to move things after the sim and before the draw (tools/trailer's camera)
 }
 // A settings change that arrived while this file was still awaiting the room
 // and the bloom import: the room's seed has moved on from the one the world
@@ -576,6 +578,7 @@ renderer.setAnimationLoop(now => {
   updateClock() // the HUD's and the in-game menu's, whichever is up
   pauseSound(started && !nowIn && !net)
 
+  BR.preRender?.(dt)
   if (composer) composer.render()
   else renderer.render(scene, camera)
 

@@ -1,0 +1,503 @@
+// The trailer's director, loaded into a running ?solo page by shoot.mjs.
+//
+// A cast of AI pilots in the solo backdrop (no server, no drones): real Bots,
+// wired into Combat the way Match wires a host's bots, so they fight each
+// other with the game's own guns, hits and corpses. With vclock.js in front of
+// the page, the whole thing is a pure function of the seed and the frame
+// count, so the scout pass and every take see the same battle.
+//
+// Every frame, after the sim and before the draw (BR.preRender): step the
+// cast, log what happened, and put the camera where the current shot says.
+import * as THREE from 'three'
+import { Bot } from '/src/bots.js'
+import { TEAMS, homeStars } from '/src/match.js'
+import { mulberry32 } from '/src/rng.js'
+
+const BR = globalThis.BR
+const { scene, camera, combat, fx } = BR
+const world = BR.world
+
+const r2 = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100]
+const V = a => new THREE.Vector3(a[0], a[1], a[2])
+
+export const cine = {
+  frame: 0, t: 0, bots: new Map(), events: [], states: [],
+  logStates: false, haloAlways: true, shot: null, renderOff: false,
+}
+globalThis.cine = cine
+
+// ------------------------------------------------------------------ the cast
+
+function spawnStar(id, team) {
+  const stars = homeStars(world, team)
+  let best = null, bestD = -1
+  for (let i = 0; i < 6; i++) {
+    const s = stars[(world.play() * stars.length) | 0]
+    let near = Infinity
+    for (const b of combat.bodies) {
+      if (!b.alive || b.id === id || b.team === team) continue
+      near = Math.min(near, b.player.pos.distanceTo(s.position))
+    }
+    if (near > bestD) { bestD = near; best = s }
+  }
+  return best ?? world.randomStar()
+}
+
+cine.setup = ({ count = 8, classes = null, me = false, seed = 7, lamps = true } = {}) => {
+  globalThis.__vt.reseed(seed)
+  for (const t of combat.targets) scene.remove(t.mesh)
+  combat.targets.length = 0
+  BR.player.mesh.visible = !!me
+
+  for (let i = 0; i < count; i++) {
+    const id = 'b' + i, team = i % 2
+    const cls = classes?.[i] ?? (i % 4 >= 2 ? 'marksman' : 'assault')
+    const bot = new Bot(id, id.toUpperCase(), world, scene, combat, () => spawnStar(id, team), cls)
+    bot.rng = mulberry32((seed * 7919 + i * 104729) >>> 0) // its own stream: see vclock.js
+    bot.body = { id, player: bot.player, alive: true, vel: new THREE.Vector3(), team }
+    bot.setTeam(TEAMS[team], false, team)
+    bot.onFire = (w, o, d) => {
+      bot.body.lastShot = performance.now()
+      cine.events.push({ e: 'shot', f: cine.frame, id, w: w.name, o: r2(o), d: r2(d) })
+    }
+    bot.mode = bot.player.mode
+    bot.wasDown = false
+    combat.bodies.push(bot.body)
+    cine.bots.set(id, bot)
+  }
+  // Your own body carries a lamp (main.js) so you never lose yourself against
+  // a dark face; every pilot in the trailer is somebody's own body. Made after
+  // the whole cast: a light's UUID comes off Math.random, and a draw between
+  // two Bot constructors moves every later bot's first decisions.
+  if (lamps) for (const bot of cine.bots.values()) {
+    const lamp = new THREE.PointLight(0xdce8ff, 9, 20, 2)
+    lamp.position.set(0, 1.2, 1.4)
+    bot.player.mesh.add(lamp)
+  }
+
+  combat.onBodyImpact = (body, dir) => {
+    body.flinch ??= new THREE.Vector3()
+    body.flinch.addScaledVector(dir, 0.22).clampLength(0, 0.45)
+  }
+  combat.onBodyHit = (owner, body, dmg, w, at, head = false) => {
+    const bot = cine.bots.get(body.id)
+    if (!bot) return
+    const src = cine.bots.get(owner)?.player.pos ?? at
+    const was = bot.down
+    bot.hurt(dmg, owner, src, head)
+    cine.events.push({ e: 'hit', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(at) })
+    if (!was && bot.down) {
+      const dir = at.clone().sub(src)
+      if (dir.lengthSq() < 1e-6) dir.randomDirection(); else dir.normalize()
+      fx.corpse(bot.player, dir, { headless: head })
+      const k = cine.bots.get(owner)
+      cine.events.push({
+        e: 'kill', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(bot.player.pos),
+        from: k ? r2(k.player.pos) : null, dist: k ? +k.player.pos.distanceTo(bot.player.pos).toFixed(1) : null,
+        vm: bot.player.mode, km: k?.player.mode ?? null,
+      })
+    }
+  }
+  return [...cine.bots.keys()]
+}
+
+/** Every bot has its rigged model on (attachModel is async). */
+cine.ready = () => [...cine.bots.values()].every(b => b.player.model)
+
+// ---------------------------------------------------------------- per frame
+
+BR.preRender = dt => {
+  cine.frame++
+  cine.t += dt
+  for (const b of cine.bots.values()) {
+    b.update(dt, combat.bodies)
+    b.body.alive = b.alive
+    b.body.vel.copy(b.player.vel)
+    b.tag.visible = false // no text in the trailer
+    if (cine.haloAlways) b.halo.visible = true
+    const m = b.player.mode
+    if (m !== b.mode) {
+      const ev = { e: 'mode', f: cine.frame, id: b.id, from: b.mode, to: m, at: r2(b.player.pos) }
+      if (m === 'flying') ev.v = r2(b.player.vel)
+      cine.events.push(ev)
+      b.mode = m
+    }
+    if (b.wasDown && !b.down) cine.events.push({ e: 'spawn', f: cine.frame, id: b.id, at: r2(b.player.pos) })
+    b.wasDown = b.down
+  }
+  for (const body of combat.bodies) {
+    if (!body.flinch) continue
+    body.player.mesh.position.add(body.flinch)
+    body.flinch.multiplyScalar(Math.exp(-12 * dt))
+  }
+  if (cine.logStates) {
+    const s = { f: cine.frame, b: {} }
+    for (const b of cine.bots.values()) {
+      const p = b.player
+      s.b[b.id] = { p: r2(p.pos), m: p.mode, a: b.alive ? 1 : 0, aim: r2(p.aimDir), up: r2(p.bodyUp), v: r2(p.vel), tg: b.target?.id ?? null, hp: Math.round(b.hp) }
+    }
+    cine.states.push(s)
+  }
+  if (cine.shot) cine.shot.update(dt)
+  // Where the lens was, every frame of a take: the sound mix places each shot from it.
+  if (cine.camLog) cine.camLog.push([...camera.position.toArray(), ...camera.quaternion.toArray()].map(v => +v.toFixed(4)))
+  // A halo is how you find a fight across the room; a metre from the lens it
+  // is a fog bank. Fade it out as the camera closes (full past 26 m, gone by 8).
+  for (const b of cine.bots.values()) {
+    if (!b.halo.visible) continue
+    const d = camera.position.distanceTo(b.player.pos)
+    const k = Math.min(1, Math.max(0, (d - 8) / 18))
+    b.halo.material.opacity = 0.55 * k * k * (3 - 2 * k)
+  }
+  if (cine.renderOff) scene.updateMatrixWorld() // what the skipped draw would have done
+}
+
+/** Fast-forward without drawing: identical sim, no GPU work. */
+let _render = null
+cine.draw = on => {
+  const c = BR.composer()
+  if (!c) return
+  _render ??= c.render
+  c.render = on ? _render : () => {}
+  cine.renderOff = !on
+}
+
+cine.run = (n, ms = 1000 / 60) => { for (let i = 0; i < n; i++) globalThis.__vt.step(ms) }
+
+/** Step one frame (optionally slow) and hand the canvas back as JPEG. */
+cine.grab = (ms = 1000 / 60, q = 0.92) => {
+  globalThis.__vt.step(ms)
+  return BR.renderer.domElement.toDataURL('image/jpeg', q)
+}
+
+// ------------------------------------------------------------------ cameras
+// A shot is a spec (plain JSON from shoot.mjs) turned into an object whose
+// update(dt) puts the camera somewhere. Every shot smooths toward its target
+// at its own rate `k` (1/s); 0 means hard-locked.
+
+const _p = new THREE.Vector3(), _l = new THREE.Vector3(), _u = new THREE.Vector3()
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Quaternion()
+
+function subject(s) {
+  if (!s) return null
+  if (s === 'me') return BR.player
+  return cine.bots.get(s)?.player ?? null
+}
+
+function damp(cur, want, k, dt) {
+  if (!k) return cur.copy(want)
+  return cur.lerp(want, 1 - Math.exp(-k * dt))
+}
+
+/** Pull a camera in short of any rock between `from` and `to`. */
+function unblock(from, to, pad = 0.6) {
+  const d = _f.copy(to).sub(from)
+  const len = d.length()
+  if (len < 1e-3) return to
+  d.divideScalar(len)
+  const hit = world.sweep(from, d, len + pad)
+  if (hit) to.copy(from).addScaledVector(d, Math.max(1.2, hit.point.distanceTo(from) - pad))
+  return to
+}
+
+function setFov(fov) {
+  if (fov && Math.abs(camera.fov - fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix() }
+}
+
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t)
+const lerp = (a, b, t) => a + (b - a) * t
+
+/** Catmull-Rom through points, t in 0..1 over the whole run. */
+function spline(pts, t, out) {
+  const n = pts.length - 1
+  const x = Math.min(n - 1e-6, Math.max(0, t * n))
+  const i = Math.floor(x), u = x - i
+  const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)]
+  const u2 = u * u, u3 = u2 * u
+  return out.set(0, 0, 0)
+    .addScaledVector(p0, -0.5 * u3 + u2 - 0.5 * u)
+    .addScaledVector(p1, 1.5 * u3 - 2.5 * u2 + 1)
+    .addScaledVector(p2, -1.5 * u3 + 2 * u2 + 0.5 * u)
+    .addScaledVector(p3, 0.5 * u3 - 0.5 * u2)
+}
+
+const SHOTS = {
+  /** Hold a fixed place, looking at a point or a subject. */
+  fixed(o) {
+    const pos = V(o.pos), up = V(o.up ?? [0, 1, 0])
+    return { update() {
+      const s = subject(o.look)
+      _l.copy(s ? s.pos : V(o.lookAt))
+      if (s && o.lookUp) _l.addScaledVector(s.bodyUp, o.lookUp)
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(_l); setFov(o.fov)
+    } }
+  },
+
+  /** Along a spline of points over `dur` s of SIM time, looking along a spline of looks (or at a subject). */
+  path(o) {
+    const pts = o.points.map(V), looks = o.looks?.map(V), ups = o.ups?.map(V)
+    let t = 0
+    return { update(dt) {
+      t += dt
+      const k = o.ease === false ? Math.min(1, t / o.dur) : ease(t / o.dur)
+      spline(pts, k, camera.position)
+      const s = subject(o.look)
+      if (s) _l.copy(s.pos).addScaledVector(s.bodyUp, o.lookUp ?? 0.6)
+      else spline(looks, k, _l)
+      if (ups) spline(ups, k, _u).normalize(); else _u.set(0, 1, 0)
+      camera.up.copy(_u); camera.lookAt(_l)
+      if (o.roll) camera.rotateZ(lerp(o.roll[0], o.roll[1], k))
+      setFov(o.fov ? (Array.isArray(o.fov) ? lerp(o.fov[0], o.fov[1], k) : o.fov) : null)
+    } }
+  },
+
+  /**
+   * Circle a subject round its own up, looking at it, with a roll that turns
+   * over the shot: the world spins and the body is the one fixed thing.
+   */
+  orbit(o) {
+    let t = 0
+    const pos = new THREE.Vector3(), look = new THREE.Vector3()
+    return { update(dt) {
+      t += dt
+      const s = subject(o.subject)
+      const k = Math.min(1, t / o.dur), ke = ease(k)
+      const up = s.bodyUp
+      _f.set(1, 0, 0).cross(up); if (_f.lengthSq() < 0.1) _f.set(0, 0, 1).cross(up); _f.normalize()
+      _r.crossVectors(up, _f)
+      const a = (o.a0 ?? 0) + (o.spin ?? 0.3) * t
+      const dist = lerp(o.dist[0], o.dist[1], ke)
+      const h = lerp(o.height[0], o.height[1], ke)
+      look.copy(s.pos).addScaledVector(up, o.lookUp ?? 0.8)
+      pos.copy(_f).multiplyScalar(Math.cos(a)).addScaledVector(_r, Math.sin(a)).multiplyScalar(dist).addScaledVector(up, h).add(look)
+      unblock(look, pos)
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
+      camera.rotateZ(lerp(o.roll?.[0] ?? 0, o.roll?.[1] ?? 0, ke))
+      setFov(o.fov ? (Array.isArray(o.fov) ? lerp(o.fov[0], o.fov[1], ke) : o.fov) : null)
+    } }
+  },
+
+  /**
+   * Over the shoulder: behind the subject's aim, up its body, out to one side,
+   * looking down the aim. In flight the body frame is the orient, so the shot
+   * tumbles with the pilot unless `k` smooths it.
+   */
+  chase(o) {
+    const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3()
+    let first = true, t = 0
+    return { update(dt) {
+      t += dt
+      const s = subject(o.subject)
+      if (!s) return
+      _f.copy(s.aimDir)
+      _u.copy(s.bodyUp)
+      if (s.mode === 'flying') _u.set(0, 1, 0).applyQuaternion(s.orient)
+      _r.crossVectors(_f, _u).normalize()
+      _u.crossVectors(_r, _f).normalize()
+      _p.copy(s.pos).addScaledVector(_f, -(o.back ?? 3.2)).addScaledVector(_u, o.up ?? 1.1).addScaledVector(_r, o.side ?? 0.9)
+      _l.copy(s.pos).addScaledVector(_f, o.ahead ?? 30).addScaledVector(_u, o.lookUp ?? 0)
+      unblock(s.pos, _p)
+      if (first) { pos.copy(_p); look.copy(_l); up.copy(_u); first = false }
+      damp(pos, _p, o.k ?? 8, dt); damp(look, _l, o.kl ?? o.k ?? 8, dt); damp(up, _u, o.ku ?? 4, dt).normalize()
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
+      setFov(Array.isArray(o.fov) ? lerp(o.fov[0], o.fov[1], ease(t / (o.dur ?? 1))) : o.fov ?? 55)
+    } }
+  },
+
+  /**
+   * Ride along with one body, or the middle of several, from a world-space
+   * offset (lerped from off[0] to off[1] over `dur` if two are given), looking
+   * at the anchor plus `look`. World axes on purpose: the duel's frame is
+   * worked out from the scout log, not from bodies that tumble.
+   */
+  follow(o) {
+    const ids = [o.subject ?? o.subjects].flat()
+    const offs = (Array.isArray(o.off[0]) ? o.off : [o.off]).map(V)
+    const lookOff = V(o.look ?? [0, 0, 0]), camUp = V(o.up ?? [0, 1, 0]).normalize()
+    const anchor = new THREE.Vector3(), pos = new THREE.Vector3(), look = new THREE.Vector3()
+    const w = o.weights ?? ids.map(() => 1 / ids.length)
+    let first = true, t = 0
+    return { update(dt) {
+      t += dt
+      anchor.set(0, 0, 0)
+      ids.forEach((id, i) => { const s = subject(id); if (s) anchor.addScaledVector(s.pos, w[i]) })
+      const k = ease(t / (o.dur ?? 1))
+      _p.copy(offs[0]).lerp(offs[offs.length - 1], k).add(anchor)
+      _l.copy(anchor).add(lookOff)
+      if (first) { pos.copy(_p); look.copy(_l); first = false }
+      damp(pos, _p, o.k ?? 0, dt); damp(look, _l, o.kl ?? 0, dt)
+      camera.position.copy(pos); camera.up.copy(camUp); camera.lookAt(look)
+      if (o.roll) camera.rotateZ(Array.isArray(o.roll) ? lerp(o.roll[0], o.roll[1], k) : o.roll)
+      setFov(Array.isArray(o.fov) ? lerp(o.fov[0], o.fov[1], k) : o.fov ?? 50)
+    } }
+  },
+
+  /**
+   * Beside a flying body, matching its velocity: the pilot holds its place in
+   * frame and the world streams past. `side` is in metres off the line of
+   * flight, `lead` ahead (+) or behind (-) along it.
+   */
+  alongside(o) {
+    const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3()
+    let first = true, sideDir = null
+    return { update(dt) {
+      const s = subject(o.subject)
+      if (!s) return
+      const v = s.vel.lengthSq() > 1 ? _f.copy(s.vel).normalize() : _f.copy(s.aimDir)
+      if (!sideDir) {
+        sideDir = new THREE.Vector3().crossVectors(v, V(o.ref ?? [0, 1, 0]))
+        if (sideDir.lengthSq() < 0.05) sideDir.crossVectors(v, new THREE.Vector3(1, 0, 0))
+        sideDir.normalize().multiplyScalar(o.flip ? -1 : 1)
+      }
+      _r.copy(sideDir).projectOnPlane(v).normalize()
+      _u.crossVectors(v, _r).normalize()
+      _p.copy(s.pos).addScaledVector(_r, o.side ?? 4).addScaledVector(v, o.lead ?? -1.5).addScaledVector(_u, o.up ?? 0.6)
+      _l.copy(s.pos).addScaledVector(v, o.ahead ?? 2)
+      if (first) { pos.copy(_p); look.copy(_l); up.copy(_u); first = false }
+      damp(pos, _p, o.k ?? 0, dt); damp(look, _l, o.kl ?? 0, dt); damp(up, _u, o.ku ?? 3, dt).normalize()
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
+      camera.rotateZ(o.roll ?? 0)
+      setFov(o.fov ?? 50)
+    } }
+  },
+
+  /**
+   * Two bodies in frame. The frame is the line from a to b: the camera sits
+   * off to the side of it (`side`), above it (`up`) and along it (`along`),
+   * from a point `bias` of the way from a to b, looking at the point `look` of
+   * the way. Metres if `abs`, else fractions of the distance between them.
+   * `ref` is the up the frame is built round: a world vector, or 'a' / 'b' for
+   * that body's up when the shot starts, frozen so the horizon holds still.
+   */
+  two(o) {
+    const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3()
+    let first = true, ref = null
+    return { update(dt) {
+      const a = subject(o.a), b = subject(o.b)
+      if (!a || !b) return
+      if (!ref) ref = o.ref === 'a' ? a.bodyUp.clone() : o.ref === 'b' ? b.bodyUp.clone() : V(o.ref ?? [0, 1, 0])
+      const ab = _f.copy(b.pos).sub(a.pos)
+      const d = Math.max(3, ab.length())
+      ab.normalize()
+      _r.crossVectors(ab, ref); if (_r.lengthSq() < 0.05) _r.crossVectors(ab, new THREE.Vector3(1, 0, 0))
+      _r.normalize().multiplyScalar(o.flip ? -1 : 1)
+      _u.crossVectors(_r, ab).normalize()
+      const m = o.abs ? 1 : d
+      _p.copy(a.pos).lerp(b.pos, o.bias ?? 0.5)
+        .addScaledVector(_r, m * (o.side ?? 0.75)).addScaledVector(_u, m * (o.up ?? 0.15)).addScaledVector(ab, m * (o.along ?? 0))
+      _l.copy(a.pos).lerp(b.pos, o.look ?? o.bias ?? 0.5)
+      if (first) { pos.copy(_p); look.copy(_l); up.copy(_u); first = false }
+      damp(pos, _p, o.k ?? 3, dt); damp(look, _l, o.kl ?? 6, dt); damp(up, _u, o.ku ?? 2, dt).normalize()
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
+      if (o.roll) camera.rotateZ(o.roll)
+      setFov(o.fov ?? 45)
+    } }
+  },
+
+  /**
+   * The leap. Before launch: behind and above the pilot in its own frame as it
+   * crawls (forward = its crawl heading, up = its body's up, so the world banks
+   * as it rolls over an edge). After launch the frame is the jump itself: the
+   * launch direction `dir` and the up `up` it was launched from, which do not
+   * turn, and over `swing` seconds the camera moves from behind to `to`
+   * ([along, up, side] in metres) and tracks the body there.
+   */
+  jump(o) {
+    const f = V(o.dir).normalize(), u = V(o.up)
+    const r = new THREE.Vector3().crossVectors(f, u).normalize()
+    u.crossVectors(r, f).normalize()
+    const off1 = new THREE.Vector3().addScaledVector(f, o.to[0]).addScaledVector(u, o.to[1]).addScaledVector(r, o.to[2])
+    const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3()
+    const off0 = new THREE.Vector3(), cu = new THREE.Vector3()
+    let tFly = -1, first = true
+    return { update(dt) {
+      const s = subject(o.subject)
+      if (!s) return
+      if (tFly < 0 && s.mode === 'flying') tFly = 0
+      else if (tFly >= 0) tFly += dt
+      const k = tFly < 0 ? 0 : ease(tFly / (o.swing ?? 1))
+      // Behind, in the body's own frame. Crawling, its heading; once it has
+      // committed to the jump, the jump's direction.
+      _u.copy(s.bodyUp)
+      _f.copy(tFly < 0 && s.mode !== 'crouch' ? s.heading : f).projectOnPlane(_u)
+      if (_f.lengthSq() < 1e-4) _f.copy(f)
+      _f.normalize()
+      _r.crossVectors(_f, _u).normalize()
+      off0.set(0, 0, 0).addScaledVector(_f, -(o.back ?? 3.2)).addScaledVector(_u, o.height ?? 1.2).addScaledVector(_r, o.side ?? 0.8)
+      _p.copy(off0).lerp(off1, k).add(s.pos)
+      _l.copy(s.pos).addScaledVector(_f, (o.ahead ?? 12) * (1 - k)).addScaledVector(f, (o.ahead1 ?? 1.5) * k).addScaledVector(_u, (o.lookUp ?? 0.4) * (1 - k))
+      cu.copy(_u).lerp(u, k).normalize()
+      if (first) { pos.copy(_p); look.copy(_l); up.copy(cu); first = false }
+      damp(pos, _p, o.k ?? 10, dt); damp(look, _l, o.kl ?? 10, dt); damp(up, cu, o.ku ?? 5, dt).normalize()
+      camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
+      setFov(o.fov ? (Array.isArray(o.fov) ? lerp(o.fov[0], o.fov[1], k) : o.fov) : 55)
+    } }
+  },
+}
+
+cine.setShot = spec => {
+  camera.clearViewOffset()
+  cine.shot = spec ? SHOTS[spec.type](spec) : null
+  if (spec?.me != null) BR.player.mesh.visible = !!spec.me
+}
+
+/** Where things are, for planning shots by hand. */
+cine.where = () => ({
+  stars: world.stars.map(s => ({ p: r2(s.position), r: +s.userData.radius.toFixed(1) })),
+  gates: world.gates.map(g => ({ p: r2(g.pos), n: r2(g.normal) })),
+  me: { p: r2(BR.player.pos), up: r2(BR.player.bodyUp) },
+})
+
+// -------------------------------------------------------------------- title
+// The end card, in the start screen's own type: the tracked monospace title
+// over the gate bar (cyan to amber, the way the gates face each other down
+// the arena), and one line under it. DOM over the canvas, so shoot.mjs takes
+// these frames with a screenshot. Driven by cine.title(t), t in seconds from
+// the hit, never by CSS time: the page's clock is virtual and CSS's is not.
+
+cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '' } = {}) => {
+  const css = document.createElement('style')
+  css.textContent = `
+    body > *:not(canvas):not(#cine-title):not(#cine-dim) { display: none !important; }
+    #cine-dim { position: fixed; inset: 0; background: #000; opacity: 0; z-index: 10; pointer-events: none; }
+    #cine-title { position: fixed; inset: 0; z-index: 11; display: grid; place-content: center; justify-items: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9f2ff; pointer-events: none; opacity: 0; }
+    #cine-title h1 { margin: 0; font-size: 150px; line-height: 1; font-weight: 400; letter-spacing: .3em; padding-left: .3em;
+      white-space: nowrap; }
+    #cine-title .bar { height: 5px; width: 100%; margin-top: 36px; border-radius: 3px;
+      background: linear-gradient(90deg, #2fd8ff, rgba(47,216,255,.14) 42%, rgba(255,164,46,.14) 58%, #ffa42e);
+      box-shadow: -16px 0 26px -6px rgba(47,216,255,.75), 16px 0 26px -6px rgba(255,164,46,.75); }
+    #cine-title p { margin: 40px 0 0; font-size: 50px; letter-spacing: .14em; padding-left: .14em; color: #93a9c2; white-space: nowrap; }
+    #cine-flash { position: fixed; inset: 0; z-index: 12; background: #fff; opacity: 0; pointer-events: none; }
+  `
+  document.head.appendChild(css)
+  const dim = document.createElement('div'); dim.id = 'cine-dim'
+  const flash = document.createElement('div'); flash.id = 'cine-flash'
+  const box = document.createElement('div'); box.id = 'cine-title'
+  box.innerHTML = `<h1></h1><div class="bar"></div><p></p>`
+  box.querySelector('h1').textContent = line1
+  box.querySelector('p').textContent = line2
+  document.body.append(dim, box, flash)
+  cine.titleEls = { dim, flash, box, h1: box.querySelector('h1'), bar: box.querySelector('.bar'), p: box.querySelector('p') }
+}
+
+cine.title = t => {
+  const e = cine.titleEls
+  if (!e) return
+  const cl = x => Math.min(1, Math.max(0, x))
+  const out = k => 1 - Math.pow(1 - cl(k), 3)
+  if (t < 0) { e.box.style.opacity = 0; e.dim.style.opacity = 0; e.flash.style.opacity = 0; return }
+  // The hit: a white flash off the boom, the title already there and settling.
+  e.flash.style.opacity = (0.55 * Math.exp(-t / 0.09)).toFixed(3)
+  const end = cl((t - 3.9) / 1.0) // the last second goes to black
+  e.dim.style.opacity = (0.5 + 0.5 * end).toFixed(3)
+  e.box.style.opacity = (1 - end).toFixed(3)
+  const s = 1.07 - 0.07 * out(t / 0.55)
+  e.h1.style.transform = `scale(${s.toFixed(4)})`
+  const glow = 14 + 70 * Math.exp(-t / 0.35)
+  e.h1.style.textShadow = `0 0 ${glow.toFixed(1)}px rgba(140,210,255,${(0.35 + 0.5 * Math.exp(-t / 0.35)).toFixed(3)}), 0 3px 12px #000`
+  e.bar.style.transform = `scaleX(${out((t - 0.04) / 0.6).toFixed(4)})`
+  const k = out((t - 0.75) / 0.7)
+  e.p.style.opacity = k.toFixed(3)
+  e.p.style.transform = `translateY(${(10 * (1 - k)).toFixed(2)}px)`
+}

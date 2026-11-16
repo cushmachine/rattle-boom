@@ -1,0 +1,245 @@
+// The trailer's sound: the score plus the game's own guns, hits and kills,
+// placed from what the takes logged. Rendered offline in Chromium (Web Audio,
+// the same engine the game plays through), then loudness-normalised by ffmpeg.
+//
+//   node tools/trailer/mix.mjs <plan.json> <music.wav> <out.wav>
+//
+// Each event in a take's events.json is at output frame i; the take's own
+// cam.json says where the lens was on that frame, so a shot is as loud and as
+// far left or right as it looks. The guns are layered the way src/audio.js
+// layers them (the same files, rates and gains from its BANK and CFG); the
+// pistol and the kill reward are its synths, transcribed.
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const require = createRequire(join(process.env.PLAYWRIGHT_DIR ?? '.', 'package.json'))
+const { chromium } = require('playwright')
+const [planPath, musicPath, outPath] = process.argv.slice(2)
+const plan = JSON.parse(readFileSync(planPath, 'utf8'))
+const SFX = join(here, '../../assets/sfx')
+
+const LEN = 30, FPS = 60
+const QUIET_UNTIL = 12.5   // nothing but the score before the first shot
+const TITLE_AT = 25        // the score's own boom carries the end card
+
+// ------------------------------------------------------------ the cue sheet
+const cues = []
+for (const take of plan.takes) {
+  if (take.title) continue
+  const dir = join(plan.out, 'takes')
+  if (!existsSync(join(dir, `${take.name}.events.json`))) continue
+  const ev = JSON.parse(readFileSync(join(dir, `${take.name}.events.json`), 'utf8'))
+  const cam = JSON.parse(readFileSync(join(dir, `${take.name}.cam.json`), 'utf8'))
+  const focus = take.sfxFocus ?? null // in slow motion only these bodies make a sound
+  for (const e of ev) {
+    if (e.i < 0 || e.i >= take.frames) continue
+    const t = take.T + e.i / FPS
+    if (t < QUIET_UNTIL - 1e-6 || t >= TITLE_AT) continue
+    const speed = msAt(take, e.i) / (1000 / 60)
+    const slow = speed < 0.98
+    if (slow && focus && !focus.includes(e.id ?? e.by) && !focus.includes(e.to)) continue
+    const at = e.e === 'shot' ? e.o : e.at
+    if (!at) continue
+    const c = cam[Math.min(cam.length - 1, Math.max(0, e.i))]
+    const { gain, pan } = place(at, c)
+    const rate = slow ? Math.max(0.4, Math.pow(speed, 0.75)) : 1
+    if (e.e === 'shot') cues.push({ t, kind: e.w, gain, pan, rate, slow })
+    else if (e.e === 'hit') cues.push({ t, kind: 'hit', gain: gain * 0.8, pan, rate, slow })
+    else if (e.e === 'kill') cues.push({ t, kind: 'kill', gain, pan, rate, slow, head: e.head })
+  }
+}
+cues.sort((a, b) => a.t - b.t)
+console.log(`${cues.length} cues:`, Object.entries(cues.reduce((m, c) => (m[c.kind] = (m[c.kind] ?? 0) + 1, m), {})).map(([k, n]) => `${k} ${n}`).join(', '))
+
+/** Loudness and pan of a sound at `p` heard from the lens [x,y,z,qx,qy,qz,qw]. */
+function place(p, c) {
+  const v = [p[0] - c[0], p[1] - c[1], p[2] - c[2]]
+  // rotate by the inverse of the camera's quaternion: world → camera space
+  const [qx, qy, qz, qw] = [-c[3], -c[4], -c[5], c[6]]
+  const ix = qw * v[0] + qy * v[2] - qz * v[1], iy = qw * v[1] + qz * v[0] - qx * v[2]
+  const iz = qw * v[2] + qx * v[1] - qy * v[0], iw = -qx * v[0] - qy * v[1] - qz * v[2]
+  const x = ix * qw + iw * -qx + iy * -qz - iz * -qy
+  const d = Math.hypot(...v)
+  const gain = 1 / (1 + Math.max(0, d - 4) / 14)
+  const pan = Math.max(-0.85, Math.min(0.85, x / Math.max(d, 1)))
+  return { gain, pan }
+}
+
+function msAt(take, i) {
+  const r = take.speed
+  if (!r) return take.ms ?? 1000 / 60
+  let k = r.length - 1
+  while (k > 0 && r[k][0] > i) k--
+  const [f0, m0] = r[k], [f1, m1] = r[Math.min(r.length - 1, k + 1)]
+  const u = f1 > f0 ? Math.min(1, Math.max(0, (i - f0) / (f1 - f0))) : 0
+  return m0 + (m1 - m0) * u
+}
+
+// ------------------------------------------------------------------- render
+const files = ['ar.wav', 'ar_body.wav', 'laser_ar.ogg', 'sniper.wav', 'laser_sniper.ogg', 'sniper_boom.ogg',
+  'flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav', 'boom_0.wav', 'boom_1.wav', 'ping_0.wav', 'ping_1.wav']
+const samples = Object.fromEntries(files.map(f => [f, readFileSync(join(SFX, f)).toString('base64')]))
+const music = readFileSync(musicPath).toString('base64')
+
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_EXE })
+const page = await browser.newPage()
+page.on('pageerror', e => console.log('[page error]', e.message))
+await page.setContent('<html><body></body></html>')
+const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT }) => {
+  const SR = 48000
+  const ctx = new OfflineAudioContext(2, LEN * SR, SR)
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
+  const buf = {}
+  for (const [k, v] of Object.entries(samples)) buf[k] = await ctx.decodeAudioData(b64(v))
+  const score = await ctx.decodeAudioData(b64(music))
+
+  // A room: a metal box a hundred metres across. Generated, a couple of seconds.
+  const ir = ctx.createBuffer(2, SR * 2.4, SR)
+  let seed = 12345
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch)
+    for (let i = 0; i < d.length; i++) d[i] = (rnd() * 2 - 1) * Math.pow(1 - i / d.length, 3.2) * (i < SR * 0.012 ? i / (SR * 0.012) : 1)
+  }
+  const noise = ctx.createBuffer(1, SR * 2, SR)
+  { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1 }
+
+  const master = ctx.createGain(); master.gain.value = 1
+  const comp = ctx.createDynamicsCompressor()
+  comp.threshold.value = -12; comp.knee.value = 6; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15
+  master.connect(comp).connect(ctx.destination)
+
+  // The score, ducked under the fight and lifted again for the end card.
+  const mus = ctx.createBufferSource(); mus.buffer = score
+  const mg = ctx.createGain()
+  mg.gain.setValueAtTime(1, 0)
+  mg.gain.setValueAtTime(1, QUIET_UNTIL - 0.01)
+  mg.gain.linearRampToValueAtTime(0.62, QUIET_UNTIL + 0.05)
+  mg.gain.setValueAtTime(0.62, 22.5)
+  mg.gain.linearRampToValueAtTime(0.85, 22.6)
+  mg.gain.setValueAtTime(0.85, TITLE_AT - 0.02)
+  mg.gain.linearRampToValueAtTime(1, TITLE_AT)
+  mus.connect(mg).connect(master)
+  mus.start(0)
+
+  // Effects bus: dry plus a send into the room.
+  const fx = ctx.createGain(); fx.gain.value = 0.9
+  const verb = ctx.createConvolver(); verb.buffer = ir
+  const verbIn = ctx.createGain(); verbIn.gain.value = 1
+  const verbOut = ctx.createGain(); verbOut.gain.value = 0.35
+  verbIn.connect(verb).connect(verbOut).connect(master)
+  fx.connect(master)
+
+  function voice(c, wet) {
+    const g = ctx.createGain(); g.gain.value = c.gain
+    const p = ctx.createStereoPanner(); p.pan.value = c.pan
+    g.connect(p)
+    p.connect(fx)
+    const s = ctx.createGain(); s.gain.value = wet; p.connect(s); s.connect(verbIn)
+    return g
+  }
+  function sample(dest, name, t, { rate = 1, gain = 1, cap = 0 } = {}) {
+    const s = ctx.createBufferSource(); s.buffer = buf[name]; s.playbackRate.value = rate
+    const g = ctx.createGain(); g.gain.value = gain
+    if (cap) { g.gain.setValueAtTime(gain, t + cap - 0.04); g.gain.linearRampToValueAtTime(0, t + cap) }
+    s.connect(g).connect(dest); s.start(t)
+    if (cap) s.stop(t + cap + 0.01)
+  }
+  function hiss(dest, t, { type = 'bandpass', f0, f1 = null, glide = 0.1, Q = 1, gain, attack, dur, rate = 1 }) {
+    const s = ctx.createBufferSource(); s.buffer = noise; s.playbackRate.value = rate
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = Q
+    f.frequency.setValueAtTime(f0, t); if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + glide)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    s.connect(f).connect(g).connect(dest); s.start(t, rnd()); s.stop(t + dur + 0.02)
+  }
+  function tone(dest, t, { type = 'sine', f0, f1 = null, glide = 0.1, gain, attack, dur, lp = 0 }) {
+    const o = ctx.createOscillator(); o.type = type
+    o.frequency.setValueAtTime(f0, t); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + glide)
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    let n = o
+    if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; n = o.connect(f) }
+    n.connect(g).connect(dest); o.start(t); o.stop(t + dur + 0.02)
+  }
+
+  const pick = (pool) => pool[(rnd() * pool.length) | 0]
+  for (const c of cues) {
+    const t = c.t, r = c.rate, j = 0.97 + rnd() * 0.06
+    const wet = c.slow ? 0.9 : 0.35
+    if (c.kind === 'AR') {
+      const v = voice(c, wet)
+      sample(v, 'ar.wav', t, { rate: 0.55 * r * j, gain: 0.65, cap: 0.7 / r })
+      sample(v, 'laser_ar.ogg', t, { rate: 0.3 * r, gain: 0.12 })
+      sample(v, 'ar_body.wav', t, { rate: r, gain: 0.75 })
+    } else if (c.kind === 'SNIPER') {
+      const v = voice({ ...c, gain: c.gain * 1.1 }, wet)
+      sample(v, 'sniper.wav', t, { rate: 2 * r, gain: 1.3 })
+      sample(v, 'laser_sniper.ogg', t, { rate: 0.2 * r, gain: 0.16 })
+      sample(v, 'sniper_boom.ogg', t, { rate: r, gain: 1.1 })
+    } else if (c.kind === 'PISTOL') {
+      const v = voice(c, wet), k = 1.6
+      hiss(v, t, { type: 'highpass', f0: 2600 * r, gain: 0.55 * k, attack: 0.0003, dur: 0.012 / r, rate: 1.5 * r })
+      hiss(v, t, { f0: 1800 * j * r, f1: 900 * r, glide: 0.04 / r, Q: 1.6, gain: 0.42 * k, attack: 0.0005, dur: 0.05 / r })
+      tone(v, t, { f0: 170 * j * r, f1: 44 * r, glide: 0.08 / r, gain: 0.95 * k, attack: 0.0015, dur: 0.2 / r })
+      tone(v, t, { type: 'square', f0: 320 * j * r, f1: 110 * r, glide: 0.03 / r, gain: 0.08 * k, attack: 0.001, dur: 0.05 / r, lp: 1400 })
+      hiss(v, t + 0.04 / r, { f0: 3400 * j * r, Q: 4, gain: 0.07 * k, attack: 0.0005, dur: 0.018 / r })
+      hiss(v, t + 0.003, { type: 'lowpass', f0: 2200 * r, f1: 260 * r, glide: 0.15 / r, Q: 0.7, gain: 0.24 * k, attack: 0.002, dur: 0.22 / r, rate: 0.9 * r })
+    } else if (c.kind === 'hit') {
+      const v = voice(c, wet * 0.5)
+      sample(v, pick(['flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav']), t, { rate: r * j, gain: 1.1 })
+    } else if (c.kind === 'kill') {
+      // The body coming apart, where it is…
+      const v = voice({ ...c, gain: Math.max(0.5, c.gain) }, wet)
+      sample(v, pick(['boom_0.wav', 'boom_1.wav']), t, { rate: r * j, gain: 1.6 })
+      // …and the shooter's reward, the game's kill sound, dead centre.
+      const k = voice({ gain: 0.9, pan: 0 }, c.slow ? 0.8 : 0.2)
+      hiss(k, t, { type: 'highpass', f0: 4200 * r, gain: 0.5, attack: 0.0004, dur: 0.012 / r })
+      hiss(k, t, { f0: 2400 * r, Q: 2.5, gain: 0.3, attack: 0.0005, dur: 0.035 / r })
+      sample(k, 'ping_0.wav', t, { rate: r, gain: 1.1 })
+      tone(k, t, { f0: 110 * r, f1: 38 * r, glide: 0.18 / r, gain: 0.85, attack: 0.002, dur: 0.38 / r })
+      tone(k, t + 0.012, { type: 'triangle', f0: 1760 * r, gain: 0.11, attack: 0.002, dur: 0.32 / r })
+      tone(k, t + 0.012, { type: 'triangle', f0: 2637 * r, gain: 0.08, attack: 0.002, dur: 0.42 / r })
+    }
+  }
+
+  const res = await ctx.startRendering()
+  const enc = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
+  return { L: enc(res.getChannelData(0)), R: enc(res.getChannelData(1)), sr: SR }
+}, { cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT })
+await browser.close()
+
+const L = new Float32Array(new Uint8Array(Buffer.from(out.L, 'base64')).buffer)
+const R = new Float32Array(new Uint8Array(Buffer.from(out.R, 'base64')).buffer)
+const inter = new Float32Array(L.length * 2)
+for (let i = 0; i < L.length; i++) { inter[2 * i] = L[i]; inter[2 * i + 1] = R[i] }
+const raw = outPath.replace(/\.wav$/, '.raw.wav')
+const hdr = Buffer.alloc(44), bytes = inter.byteLength
+hdr.write('RIFF', 0); hdr.writeUInt32LE(36 + bytes, 4); hdr.write('WAVE', 8); hdr.write('fmt ', 12)
+hdr.writeUInt32LE(16, 16); hdr.writeUInt16LE(3, 20); hdr.writeUInt16LE(2, 22); hdr.writeUInt32LE(out.sr, 24)
+hdr.writeUInt32LE(out.sr * 8, 28); hdr.writeUInt16LE(8, 32); hdr.writeUInt16LE(32, 34); hdr.write('data', 36); hdr.writeUInt32LE(bytes, 40)
+writeFileSync(raw, Buffer.concat([hdr, Buffer.from(inter.buffer)]))
+
+// To the platforms' -14 LUFS by plain gain and a peak limiter, NOT loudnorm:
+// loudnorm falls back to its dynamic mode whenever linear gain would break
+// the peak ceiling, and that flattened the slow build (LRA 7.9 → 3.9 LU).
+// The limiter costs a little loudness, so the gain is corrected and run again.
+const measure = f => {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' }).stderr
+  const sum = r.slice(r.lastIndexOf('Summary'))
+  return { I: +sum.match(/I:\s+(-?[\d.]+)/)[1], LRA: +sum.match(/LRA:\s+(-?[\d.]+)/)[1], TP: +sum.match(/Peak:\s+(-?[\d.inf]+)/)[1] }
+}
+const before = measure(raw)
+let gain = -14 - before.I, got
+for (let pass = 0; pass < 4; pass++) {
+  spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', raw, '-af',
+    `volume=${gain.toFixed(2)}dB,alimiter=limit=0.8:attack=2:release=80:level=false,aresample=48000`, '-c:a', 'pcm_s24le', outPath])
+  got = measure(outPath)
+  if (Math.abs(got.I + 14) < 0.15) break
+  gain += -14 - got.I
+}
+console.log(`raw ${before.I} LUFS → ${got.I} LUFS, LRA ${got.LRA} LU, true peak ${got.TP} dBTP → ${outPath}`)
