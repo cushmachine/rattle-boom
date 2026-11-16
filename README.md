@@ -158,7 +158,10 @@ Three screens, in the order you go through them (2026-10-23, second pass).
 Everything is a room now: playing alone is a room with AI pilots in it.
 
 1. **Landing** — your callsign (remembered, `rattleboom.name`), then
-   **CREATE ROOM**, or a room code and **JOIN**. Nothing else.
+   **CREATE ROOM**, or a room code and **JOIN**. Nothing else, bar a small
+   **about** link under it: who made it and whose work is in it (the pilot,
+   the guns, the sounds, three.js), a `<dialog>` in `index.html` that opens
+   before the game has even finished loading.
 2. **Room** — the code, the invite link, then the room's **game**
    (Deathmatch / Team) and **map**, the pilots, and **AI pilots − / +**. The
    host sets all of that and presses **START**; everybody else sees the same
@@ -289,6 +292,11 @@ flies straight down the view and is invisible end-on.
 
 In a room, kills scroll in small at the top right, "X killed Y", at most five
 lines, each fading out after five seconds.
+
+A round that hits rock or plating spits a short spray of sparks and a white-hot
+pinprick for a few frames (`_pop` in `combat.js`, `chip` in `fx.js`). It was a
+pink ball, which cut into the face it hit and read as a flat pink disc on the
+stone; a drone going up still blooms the old way.
 
 Every round that connects snaps an X out round the crosshair, white for a
 chip and red for a kill, with a tick you can hear over the gunfire. A round
@@ -439,9 +447,11 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it (by the nearest enemy, targeted or not, so it never stands in a
-close fight still holding the rifle), and either swaps when the gun in its
-hands locks. They react late,
+inside it, and either swaps when the gun in its hands locks. Close in, the
+fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its
+target whoever else is shooting at it, and any enemy inside 12 m, seen or
+not, puts a Marksman's pistol in its hand, so nobody stands two metres from
+an enemy still aiming a rifle across the room. They react late,
 aim with a wobble, fire in bursts, lead AR and pistol rounds, relocate every
 few seconds, and run when they are losing.
 
@@ -549,7 +559,10 @@ The practical combination is a bought mesh with Mixamo animations retargeted
 onto it. A loose `.glb` needs no build step here — three.js loads it directly.
 
 With no file there, the probe leaves one 404 in the console on every load.
-That's the probe, not a fault.
+That's the probe, not a fault. The block figure is the fallback only: it is
+hidden while the rig loads and shown again only if the rig cannot load (it
+used to stand on the rock for the first moments of every load and then pop
+into the soldier).
 
 ### The rig that's in there now — licence unchecked
 

@@ -1181,20 +1181,31 @@ export class Combat {
     p.mesh.position.copy(at)
     p.mesh.visible = true
     p.size = size
-    p.life = CFG.popLife
+    // A round chipping rock or plating (everything under a drone's death):
+    // a spit of sparks and a white-hot pinprick for a tenth of a second. It
+    // was a pink ball that cut into the rock face it hit and read as a flat
+    // pink disc on the stone (2026-11-16, the trailer).
+    const chip = size < 0.9
+    p.mesh.material.color.setHex(chip ? 0xfff1dc : 0xffd0e0)
+    p.life = p.max = chip ? 0.06 : CFG.popLife
+    if (chip) this.fx?.chip(at, size)
   }
 
   _fadePops(dt) {
     for (const p of this.pops) {
       if (p.life <= 0) continue
       p.life -= dt
-      const k = Math.max(0, p.life / CFG.popLife)
+      const k = Math.max(0, p.life / (p.max ?? CFG.popLife))
       // Grew to six times its size until 2026-10-08, which made a wall chip a
-      // 6 m pink ball that hid whatever you were shooting at. A small impact
-      // now barely swells; a drone going up still blooms.
-      const grow = p.size >= 0.9 ? 4 : 1.2
-      p.mesh.scale.setScalar(CFG.targetRadius * p.size * (p.size >= 0.9 ? 1 : 0.35) * (1 + (1 - k) * grow))
-      p.mesh.material.opacity = k * (p.size >= 0.9 ? 0.9 : 0.55)
+      // 6 m pink ball that hid whatever you were shooting at. A chip is now a
+      // pinprick (see _pop); a drone going up still blooms.
+      if (p.size >= 0.9) {
+        p.mesh.scale.setScalar(CFG.targetRadius * p.size * (1 + (1 - k) * 4))
+        p.mesh.material.opacity = k * 0.9
+      } else {
+        p.mesh.scale.setScalar(0.03 + 0.14 * p.size * k)
+        p.mesh.material.opacity = k * k
+      }
       if (p.life <= 0) p.mesh.visible = false
     }
   }

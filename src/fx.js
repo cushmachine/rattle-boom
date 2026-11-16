@@ -138,6 +138,14 @@ export class Fx {
     }
   }
 
+  /** A round chipping rock or plating: a short spit of sparks every way. */
+  chip(at, k = 0.5) {
+    for (let i = 0; i < Math.round(16 * k); i++) {
+      _v.randomDirection()
+      this._spark(at, _v, 3 + Math.random() * 9, 0.1 + Math.random() * 0.16)
+    }
+  }
+
   /** A head going: droplets mostly carried on along the shot, sparks every way. */
   gib(at, dir) {
     // A burst of mist carried on along the shot, a finer spray inside it.

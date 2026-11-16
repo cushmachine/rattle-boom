@@ -61,12 +61,18 @@ const LOADS = {}
 const CLAIMED = new WeakSet()
 
 export async function attachModel(player, url = PLAYER_GLB) {
+  // The block figure is the FALLBACK, not a placeholder: hidden while the rig
+  // loads, shown again only if it cannot. It used to stand there for the
+  // first moments of every load and then pop into the soldier (2026-11-16).
+  const blocks = player.mesh.userData.pose
+  if (blocks) blocks.visible = false
+  const fallback = () => { if (blocks && !player.model) blocks.visible = true; return false }
   let GLTFLoader
   try {
     ({ GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'))
   } catch (err) {
     console.warn('[model] loader unavailable:', err.message)
-    return false
+    return fallback()
   }
 
   // One download and one parse per URL however many bodies wear it, then a
@@ -78,7 +84,7 @@ export async function attachModel(player, url = PLAYER_GLB) {
   } catch {
     // The 404 this leaves in the console is the probe, not a fault.
     console.info(`[model] no ${url} — using the primitive body`)
-    return false
+    return fallback()
   }
   const first = !CLAIMED.has(gltf)
   CLAIMED.add(gltf)

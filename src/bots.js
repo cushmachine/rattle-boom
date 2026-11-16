@@ -30,6 +30,8 @@ const SIGHT = 170          // m. Past this a bot does not notice you
 // made hiding pointless — and with a five-round AR, that was a lot of deaths.
 const VIEW_COS = Math.cos(55 * Math.PI / 180)
 const NEAR = 12            // m: close enough to notice in any direction
+const CLOSE = 8            // m: an enemy this close is the target, whoever else is shooting
+const SIDEARM = 12         // m: an enemy this close, seen or not, and a Marksman has the pistol out
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
@@ -183,8 +185,12 @@ export class Bot {
         this.nearD = Math.min(this.nearD, b.player.pos.distanceTo(p.pos))
         if (!this._notices(b, now)) continue
         if (!this._sees(b.player.pos)) continue
-        // Whoever shot us last is worth 60 m of distance.
-        const d = b.player.pos.distanceTo(p.pos) - (b.id === this.lastBy && this.sinceHit < 4 ? 60 : 0)
+        // Whoever shot us last is worth 60 m of distance — unless somebody is
+        // right here: an enemy inside CLOSE beats anyone across the room
+        // (2026-11-16, the trailer: a Marksman two metres from an enemy, still
+        // aiming its rifle at whoever had chipped it from forty).
+        const raw = b.player.pos.distanceTo(p.pos)
+        const d = raw < CLOSE ? raw - 1e3 : raw - (b.id === this.lastBy && this.sinceHit < 4 ? 60 : 0)
         if (d < bestD) { bestD = d; best = b }
       }
       this.target = best
@@ -204,7 +210,8 @@ export class Bot {
     // Marksman does not wander into a knife fight still holding the rifle
     // (2026-11-16, the trailer: two pilots three metres apart, both on long guns).
     {
-      const d = tgt ? tgt.player.pos.distanceTo(p.pos) : this.nearD ?? Infinity
+      const near = this.nearD ?? Infinity
+      const d = near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
       const want = this.weapons[0].name === 'SNIPER' && d < 30 ? 1 : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
