@@ -12,6 +12,8 @@ import * as THREE from 'three'
 import { Bot } from '/src/bots.js'
 import { TEAMS, homeStars } from '/src/match.js'
 import { mulberry32 } from '/src/rng.js'
+import { wear } from '/src/avatar.js'
+import { CFG } from '/src/config.js'
 
 const BR = globalThis.BR
 const { scene, camera, combat, fx } = BR
@@ -22,7 +24,7 @@ const V = a => new THREE.Vector3(a[0], a[1], a[2])
 
 export const cine = {
   frame: 0, t: 0, bots: new Map(), events: [], states: [],
-  logStates: false, haloAlways: true, shot: null, renderOff: false,
+  logStates: false, haloAlways: false, shot: null, renderOff: false,
 }
 globalThis.cine = cine
 
@@ -43,14 +45,14 @@ function spawnStar(id, team) {
   return best ?? world.randomStar()
 }
 
-cine.setup = ({ count = 8, classes = null, me = false, seed = 7, lamps = true } = {}) => {
+cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, lamps = true } = {}) => {
   globalThis.__vt.reseed(seed)
   for (const t of combat.targets) scene.remove(t.mesh)
   combat.targets.length = 0
   BR.player.mesh.visible = !!me
 
   for (let i = 0; i < count; i++) {
-    const id = 'b' + i, team = i % 2
+    const id = 'b' + i, team = teams?.[i] ?? i % 2
     const cls = classes?.[i] ?? (i % 4 >= 2 ? 'marksman' : 'assault')
     const bot = new Bot(id, id.toUpperCase(), world, scene, combat, () => spawnStar(id, team), cls)
     bot.rng = mulberry32((seed * 7919 + i * 104729) >>> 0) // its own stream: see vclock.js
@@ -104,6 +106,90 @@ cine.setup = ({ count = 8, classes = null, me = false, seed = 7, lamps = true } 
 /** Every bot has its rigged model on (attachModel is async). */
 cine.ready = () => [...cine.bots.values()].every(b => b.player.model && b.player.gunsDone) && (!BR.player.model || BR.player.gunsDone)
 
+// ------------------------------------------------------------- the pilot
+// Your own body, played by a script through the game's real input: held keys,
+// the trigger, the zoom, SPACE, and the aim. The game's own camera, roll,
+// thruster plume and zoom do the rest, so this is gameplay footage, not a
+// camera move. A program is a list of segments over absolute sim frames:
+//   { f: [from, to], keys: ['KeyW', 'KeyQ', ...], fire: true, ads: true,
+//     aim: { at: 'b5' | [x, y, z], rate: rad/s }, jump: true (SPACE at `from`),
+//     turn: [yaw, pitch] rad/s of mouse in body space (flight or ground) }
+// Untouched fields are off. Inputs are set after the sim for the NEXT frame,
+// so a segment acts one frame late: harmless, and the same every run.
+
+cine.fly = (program, { team = 0 } = {}) => {
+  cine.pilot = { program, team }
+  BR.player.mesh.visible = true
+  wear(BR.player, TEAMS[team])
+  BR.input.locked = true // what main.js reads as "in": the next step deploys you
+  BR.combat.onFire = (w, o, d) => cine.events.push({ e: 'shot', f: cine.frame, id: 'me', w: w.name, o: r2(o), d: r2(d) })
+}
+
+const _aimTo = new THREE.Vector3(), _inv = new THREE.Quaternion(), _loc = new THREE.Vector3()
+function pilotStep(dt) {
+  const pl = cine.pilot
+  if (!pl) return
+  // In sim time, counted in 60 Hz frames, not in steps: a slow-motion take
+  // steps the sim in smaller pieces and the pilot must still do the same
+  // thing at the same moment of the fight. Inputs land on the next step.
+  const inp = BR.input, p = BR.player, f = (cine.t + dt) * 60 + 1e-6
+  inp.keys.clear(); inp.firing = false; inp.ads = false; inp.dx = 0; inp.dy = 0
+  for (const g of pl.program) {
+    if (g.jump && !g.done && f >= g.f[0]) { g.done = true; inp.onJump() }
+    if (f < g.f[0] || f >= g.f[1]) continue
+    for (const k of g.keys ?? []) inp.keys.add(k)
+    if (g.fire) inp.firing = true
+    if (g.ads) inp.ads = true
+    if (g.turn) {
+      const gain = p.mode === 'flying' ? CFG.flightTurnGain * CFG.mouseSens : CFG.mouseSens
+      inp.dx += g.turn[0] * dt / gain; inp.dy += g.turn[1] * dt / gain
+    }
+    if (g.aim) {
+      const bot = typeof g.aim.at === 'string' ? cine.bots.get(g.aim.at) : null
+      let t = bot ? bot.player.pos : V(g.aim.at)
+      if (!t || (bot && bot.down)) continue
+      // At the head, if asked: a sniper round there is a kill.
+      if (bot && g.aim.head && bot.player.model?.bones?.head) t = bot.player.model.bones.head.getWorldPosition(new THREE.Vector3())
+      // Zoomed, the shot leaves from the eye (combat.js shotFrom), so aim from there.
+      const from = g.ads && p.model?.bones?.head ? p.model.bones.head.getWorldPosition(new THREE.Vector3()) : p.pos
+      _aimTo.copy(t).sub(from)
+      if (g.aim.lead && typeof g.aim.at === 'string') _aimTo.addScaledVector(cine.bots.get(g.aim.at).player.vel, _aimTo.length() / CFG.arBoltSpeed)
+      _aimTo.normalize()
+      const rate = (g.aim.rate ?? 3) * dt
+      if (p.mode === 'flying') {
+        // The body is the aim: turn it with mouse in body space, as bots.js does.
+        const gain = Math.max(1e-6, CFG.flightTurnGain * CFG.mouseSens)
+        _loc.copy(_aimTo).applyQuaternion(_inv.copy(p.orient).invert())
+        const ay = Math.max(-rate, Math.min(rate, Math.atan2(-_loc.x, -_loc.z)))
+        const ax = Math.max(-rate, Math.min(rate, Math.atan2(_loc.y, Math.hypot(_loc.x, _loc.z))))
+        inp.dx += -ay / gain; inp.dy += -ax / gain
+      } else {
+        const ang = p.aimDir.angleTo(_aimTo)
+        if (ang > 1e-5) p.aimDir.lerp(_aimTo, Math.min(1, rate / ang)).normalize()
+      }
+    }
+  }
+  const m = p.mode
+  if (m !== pl.mode) {
+    const ev = { e: 'mode', f: cine.frame, id: 'me', from: pl.mode, to: m, at: r2(p.pos) }
+    if (m === 'flying') ev.v = r2(p.vel)
+    cine.events.push(ev)
+    pl.mode = m
+  }
+  if (cine.logStates && cine.states.length) {
+    const s = cine.states[cine.states.length - 1]
+    s.b.me = { p: r2(p.pos), m: p.mode, a: 1, aim: r2(p.aimDir), up: r2(p.bodyUp), v: r2(p.vel), host: p.host?.id ?? null }
+    // Who the pilot could see from its eye, for choosing a target from the log.
+    const eye = p.model?.bones?.head?.getWorldPosition(new THREE.Vector3()) ?? p.pos
+    for (const b of cine.bots.values()) {
+      if (b.team === pl.team || !b.alive) continue
+      _aimTo.copy(b.player.pos).sub(eye); const d = _aimTo.length(); _aimTo.divideScalar(d)
+      s.b[b.id].los = world.sweep(eye, _aimTo, d - 1.2) ? 0 : 1
+      s.b[b.id].dm = +d.toFixed(1)
+    }
+  }
+}
+
 // ---------------------------------------------------------------- per frame
 
 BR.preRender = dt => {
@@ -138,7 +224,16 @@ BR.preRender = dt => {
     }
     cine.states.push(s)
   }
-  if (cine.shot) cine.shot.update(dt)
+  pilotStep(dt)
+  if (cine.shot) {
+    cine.shot.update(dt)
+    // The game hides your own body from its camera while you zoom (main.js
+    // hideSelf, SELF = layer 1) and fades it when its boom is short. Our
+    // camera is somewhere else entirely: show the pilot whole. Scope shots
+    // hide their own subject themselves.
+    camera.layers.enable(1)
+    if (cine.shot.kind !== 'scope') BR.player.mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.opacity < 1) m.opacity = 1 })
+  }
   hudUpdate(dt)
   // Where the lens was, every frame of a take: the sound mix places each shot from it.
   if (cine.camLog) cine.camLog.push([...camera.position.toArray(), ...camera.quaternion.toArray()].map(v => +v.toFixed(4)))
@@ -179,9 +274,18 @@ cine.grab = (ms = 1000 / 60, q = 0.92) => {
 const _p = new THREE.Vector3(), _l = new THREE.Vector3(), _u = new THREE.Vector3()
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Quaternion()
 
+const _corpseUp = new THREE.Vector3(0, 1, 0), _still = new THREE.Vector3()
 function subject(s) {
   if (!s) return null
   if (s === 'me') return BR.player
+  // 'corpse:b0': b0 until it dies, then the body thrown off it (fx.js), so a
+  // camera can ride the tumble instead of staring at where it was.
+  if (s.startsWith('corpse:')) {
+    const bot = cine.bots.get(s.slice(7))
+    const c = bot?.down && fx.corpses.at(-1)
+    if (c) return { pos: c.mesh.position, bodyUp: _corpseUp, aimDir: c.vel.clone().normalize(), vel: c.vel, mode: 'flying', orient: c.mesh.quaternion, heading: _still }
+    return bot?.player ?? null
+  }
   return cine.bots.get(s)?.player ?? null
 }
 
@@ -386,6 +490,7 @@ const SHOTS = {
       const m = o.abs ? 1 : d
       _p.copy(a.pos).lerp(b.pos, o.bias ?? 0.5)
         .addScaledVector(_r, m * (o.side ?? 0.75)).addScaledVector(_u, m * (o.up ?? 0.15)).addScaledVector(ab, m * (o.along ?? 0))
+      if (o.unblock) { const from = (o.bias ?? 0.5) < 0.5 ? a.pos : b.pos; unblock(from, _p) }
       _l.copy(a.pos).lerp(b.pos, o.look ?? o.bias ?? 0.5)
       if (first) { pos.copy(_p); look.copy(_l); up.copy(_u); first = false }
       damp(pos, _p, o.k ?? 3, dt); damp(look, _l, o.kl ?? 6, dt); damp(up, _u, o.ku ?? 2, dt).normalize()
@@ -410,11 +515,14 @@ const SHOTS = {
     const off1 = new THREE.Vector3().addScaledVector(f, o.to[0]).addScaledVector(u, o.to[1]).addScaledVector(r, o.to[2])
     const pos = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3()
     const off0 = new THREE.Vector3(), cu = new THREE.Vector3()
-    let tFly = -1, first = true
+    let tFly = -1, first = true, armed = false
     return { update(dt) {
       const s = subject(o.subject)
       if (!s) return
-      if (tFly < 0 && s.mode === 'flying') tFly = 0
+      // A launch is a take-off seen from the ground: a shot that opens on the
+      // tail of the last flight waits for the landing before it arms.
+      if (s.mode !== 'flying') armed = true
+      if (tFly < 0 && armed && s.mode === 'flying') tFly = 0
       else if (tFly >= 0) tFly += dt
       const k = tFly < 0 ? 0 : ease(tFly / (o.swing ?? 1))
       // Behind, in the body's own frame. Crawling, its heading; once it has
@@ -426,6 +534,8 @@ const SHOTS = {
       _r.crossVectors(_f, _u).normalize()
       off0.set(0, 0, 0).addScaledVector(_f, -(o.back ?? 3.2)).addScaledVector(_u, o.height ?? 1.2).addScaledVector(_r, o.side ?? 0.8)
       _p.copy(off0).lerp(off1, k).add(s.pos)
+      // No rock check here: the sweep would start at the body, against the face
+      // it stands on or has just left, and drag the camera in on top of it.
       _l.copy(s.pos).addScaledVector(_f, (o.ahead ?? 12) * (1 - k)).addScaledVector(f, (o.ahead1 ?? 1.5) * k).addScaledVector(_u, (o.lookUp ?? 0.4) * (1 - k))
       cu.copy(_u).lerp(u, k).normalize()
       if (first) { pos.copy(_p); look.copy(_l); up.copy(cu); first = false }
@@ -448,7 +558,7 @@ SHOTS.scope = o => {
   // the gun, a hand's width from the eye, a round is a wedge filling the view.
   const R = new THREE.Vector3(), U = new THREE.Vector3(), F = new THREE.Vector3()
   const lowRight = out => out.copy(camera.position).addScaledVector(R, 0.22).addScaledVector(U, -0.2).addScaledVector(F, 0.5)
-  return { update(dt) {
+  return { kind: 'scope', update(dt) {
     const bot = cine.bots.get(o.subject), s = bot?.player
     if (!s) return
     if (hidden !== bot) {

@@ -23,7 +23,7 @@ const plan = JSON.parse(readFileSync(planPath, 'utf8'))
 const SFX = join(here, '../../assets/sfx')
 
 const LEN = 30, FPS = 60
-const QUIET_UNTIL = 12.5   // nothing but the score before the first shot
+const QUIET_UNTIL = 12.5 - 2 / 60 // nothing but the score before the first shot (logged a frame before the cut)
 const TITLE_AT = 25        // the score's own boom carries the end card
 
 // ------------------------------------------------------------ the cue sheet

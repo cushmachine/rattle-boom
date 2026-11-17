@@ -36,7 +36,7 @@ async function open(browser) {
   const page = await ctx.newPage()
   page.on('pageerror', e => console.log('[page error]', e.message))
   page.on('console', m => { if (m.type() === 'error') console.log('[console]', m.text()) })
-  const url = `${BASE}?solo&map=${plan.map}&mode=team&seed=${plan.seed}`
+  const url = `${BASE}?solo&map=${plan.map}&mode=team&seed=${plan.seed}${plan.pilot?.cls ? `&class=${plan.pilot.cls}` : ''}`
   await page.goto(url)
   await page.waitForFunction(() => globalThis.BR?.composer?.() && globalThis.BR.player?.model, null, { timeout: 30000, polling: 100 })
   // The module is served by the static server like the game's own; a data URL
@@ -45,6 +45,11 @@ async function open(browser) {
   await page.evaluate(c => globalThis.cine.setup(c), plan.cast ?? {})
   await page.waitForFunction(() => globalThis.cine.ready(), null, { timeout: 30000, polling: 100 })
   if (plan.setup) await page.evaluate(plan.setup)
+  // The pilot: your own body, scripted through the game's input (cine.fly).
+  if (plan.pilot) {
+    await page.evaluate(pl => globalThis.cine.fly(pl.program, pl), plan.pilot)
+    await page.evaluate(() => globalThis.cine.run(2)) // the deploy happens on the next step
+  }
   return { ctx, page }
 }
 
