@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
-import { Avatar, pack } from './avatar.js'
+import { Avatar, pack, wear } from './avatar.js'
 import { Bot } from './bots.js'
 import { weaponByName, WEAPON_NAMES } from './combat.js'
 import { sfx } from './audio.js'
@@ -214,7 +214,7 @@ export class Match {
     const t = this.net.teamOf(id)
     const body = who ? who.body : this.me
     if (body) body.team = t
-    if (!who) return
+    if (!who) { wear(this.player, TEAMS[t] ?? null); return } // your own armour, too
     const team = TEAMS[t] ?? null
     const friendly = t != null && t === this.net.teamOf(this.net.you)
     who.setTeam(team, friendly, t)

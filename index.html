@@ -470,6 +470,28 @@
   /* Under the panel: what ESC does here. Solo pauses. A room cannot, and says
      so in the panel, right over the button that takes you back out. */
   #gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
+  #gate .aboutline { margin: 10px 0 0; }
+  #gate #aboutbtn { padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .12em; text-decoration: underline; text-underline-offset: 3px; }
+  #gate #aboutbtn:hover { color: var(--ink); background: none; }
+  #about {
+    width: min(560px, calc(100vw - 32px)); padding: 22px 24px 20px; box-sizing: border-box;
+    color: var(--ink); background: #0a111c; border: 1px solid #1d2c40; border-radius: 4px;
+    font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  #about::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
+  #about h2 { margin: 0; font-size: 22px; font-weight: 400; letter-spacing: .3em; }
+  #about .gatebar {
+    height: 3px; margin: 12px 0 16px; border-radius: 2px;
+    background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
+  }
+  #about .by { margin: 0 0 14px; }
+  #about dl { display: grid; grid-template-columns: 7ch 1fr; gap: 10px 12px; margin: 0 0 18px; }
+  #about dt { color: var(--dim); font-size: 12px; }
+  #about dd { margin: 0; font-size: 12px; color: #c9d4e2; }
+  #about a { color: var(--ink); text-underline-offset: 2px; }
+  #about a:hover { color: var(--accent); }
+  #about form { display: flex; justify-content: flex-end; margin: 0; }
+  #about button { font: inherit; padding: 6px 14px; letter-spacing: .12em; border: 1px solid var(--accent); border-radius: 3px; color: #05070c; background: var(--accent); font-weight: 700; cursor: pointer; }
   body.room #gate .foot .solo { display: none; }
 
   /* Room settings a guest cannot touch: the same picker, read-only, with the
@@ -785,6 +807,7 @@ ESC back to the room — it does not pause</div>
         <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
         <span class="post solo">Paused. Nothing moves until you resume.</span>
       </p>
+      <p class="aboutline"><button type="button" id="aboutbtn">about</button></p>
     </div>
 
     <!-- ESC in a room you have been in: the room carries on behind this. The
@@ -888,5 +911,28 @@ ESC back to the room — it does not pause</div>
   boot.src = 'src/main.js' // resolved against the base fixed up in <head>
   document.body.append(boot)
 </script>
+  <!-- About: who made it and whose work is in it. A <dialog>, outside #gate,
+       so it opens over any screen without touching the menu's own states. -->
+  <dialog id="about" aria-labelledby="abouttitle">
+    <h2 id="abouttitle">RATTLE BOOM</h2>
+    <div class="gatebar" aria-hidden="true"></div>
+    <p class="by">Made by Charles Cushing.</p>
+    <dl>
+      <dt>pilot</dt>
+      <dd>“Vanguard” soldier by T. Choonyung, from <a href="https://www.mixamo.com" target="_blank" rel="noopener">Adobe Mixamo</a>, by way of the <a href="https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf" target="_blank" rel="noopener">three.js examples</a> (Soldier.glb).</dd>
+      <dt>guns</dt>
+      <dd><a href="https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e" target="_blank" rel="noopener">AR-181</a>, <a href="https://sketchfab.com/3d-models/rl0n-25-c54ce41b7b854834a13ef1ed42aed6ba" target="_blank" rel="noopener">RL0N-25</a> and <a href="https://sketchfab.com/3d-models/absolute-357-0bada928716d44a08fd70ea8323013f2" target="_blank" rel="noopener">Absolute 357</a> by <a href="https://sketchfab.com/Frostoise" target="_blank" rel="noopener">Frostoise</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Textures resized for the web.</dd>
+      <dt>sound</dt>
+      <dd>Public-domain (CC0) recordings from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, Cyberios, bevibeldesign, Rudmer_Rotteveel, IdkMrGarcia, Deganoth, V-ktor and MRdeadH, and sci-fi sounds by <a href="https://kenney.nl" target="_blank" rel="noopener">Kenney</a>. The rest is synthesised in the browser.</dd>
+      <dt>engine</dt>
+      <dd><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</dd>
+    </dl>
+    <form method="dialog"><button class="primary">CLOSE</button></form>
+  </dialog>
+  <script>
+    // Plain script, not the game's modules: the credits open before (and
+    // whether or not) the game finishes loading.
+    document.getElementById('aboutbtn').addEventListener('click', () => document.getElementById('about').showModal())
+  </script>
 </body>
 </html>

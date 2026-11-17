@@ -777,6 +777,7 @@ Player.prototype._poseModel = function (dt) {
   this.mesh.position.copy(this.pos)
   this.mesh.quaternion.copy(this.orient)
   this._holdUpper()
+  this._standTall()
   this._tuck(this.pose.tuck)
   // The shoulder is NOT faded by the tuck any more: the tuck no longer touches
   // the arms, so the gun stays up and on the aim through a jump as well.
@@ -788,6 +789,57 @@ Player.prototype._poseModel = function (dt) {
   this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim))
   if (this.weaponName === 'PISTOL') this._pistol()
   this._support()
+  this._gaze(CFG.headLook)
+}
+
+/**
+ * Up out of the clip's stoop. The Idle clip leans the chest forward over the
+ * rifle; held for every frame of standing, crawling and running (the bone mask
+ * above), that read as a man hunched over his boots. Drawn back about the
+ * body's right axis, split down the spine so it bends rather than hinges.
+ * _shoulder re-measures the barrel afterwards, so the aim is untouched.
+ */
+Player.prototype._standTall = function () {
+  const { bones: b, root } = this.model
+  if (!b?.spine || !CFG.standTall) return
+  const a = CFG.standTall * Math.PI / 180
+  flex(b.spine, a * 0.5, root); flex(b.spine1, a * 0.3, root); flex(b.spine2, a * 0.2, root)
+}
+
+/**
+ * Eyes down the line of fire. The last thing posed: after the chest has turned
+ * the barrel onto the aim, the head is wherever that turn carried it, and on
+ * this rig that was pitched at the floor (2026-11-16: "looks totally hunched
+ * over, like he's looking at the ground"). Measure the head's pitch against the
+ * aim — head bone to the top of the skull, against the aim's own "up" — and
+ * take it out at the neck and head, about the body's right axis, plus a few
+ * degrees of chin-down for the cheek on the stock. Pitch only: the yaw is the
+ * chest turn's, and a head yawed separately from the gun looks wrong.
+ */
+Player.prototype._gaze = function (w) {
+  const { bones: b, root } = this.model
+  if (!b?.head || !b.neck || !(w > 0.002)) return
+  const top = b.head.children[0]
+  if (!top) return
+  _toPose.copy(this.orient).multiply(root.quaternion).invert()
+  _wantDir.copy(this.shotAim ?? this.aimDir).applyQuaternion(_toPose).normalize()
+  // Upright with respect to the aim: the body's up with the aim taken out of
+  // it, then tipped toward the aim by the weld.
+  _fix.set(0, 1, 0).addScaledVector(_wantDir, -_wantDir.y)
+  if (_fix.lengthSq() < 1e-6) return // aiming straight up or down your own spine
+  _fix.normalize()
+  const weld = CFG.headWeld * Math.PI / 180
+  _fix.multiplyScalar(Math.cos(weld)).addScaledVector(_wantDir, Math.sin(weld))
+  for (let pass = 0; pass < 2; pass++) {
+    // The head's up now, in the model root's space (rotations only).
+    _chain.identity()
+    for (let o = b.head; o && o !== root; o = o.parent) _chain.premultiply(o.quaternion)
+    _barrel.copy(top.position).applyQuaternion(_chain).normalize()
+    // Signed angle from it to the wanted up, about the body's right (+X).
+    const a = Math.atan2(_barrel.y * _fix.z - _barrel.z * _fix.y, _barrel.y * _fix.y + _barrel.z * _fix.z) * w
+    if (Math.abs(a) < 1e-4) break
+    flex(b.neck, a * 0.4, root); flex(b.head, a * 0.6, root)
+  }
 }
 
 /**

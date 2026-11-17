@@ -158,7 +158,10 @@ Three screens, in the order you go through them (2026-10-23, second pass).
 Everything is a room now: playing alone is a room with AI pilots in it.
 
 1. **Landing** — your callsign (remembered, `rattleboom.name`), then
-   **CREATE ROOM**, or a room code and **JOIN**. Nothing else.
+   **CREATE ROOM**, or a room code and **JOIN**. Nothing else, bar a small
+   **about** link under it: who made it and whose work is in it (the pilot,
+   the guns, the sounds, three.js), a `<dialog>` in `index.html` that opens
+   before the game has even finished loading.
 2. **Room** — the code, the invite link, then the room's **game**
    (Deathmatch / Team) and **map**, the pilots, and **AI pilots − / +**. The
    host sets all of that and presses **START**; everybody else sees the same
@@ -250,10 +253,20 @@ The three guns differ in kind (see the weapons block in `config.js`):
   player's 100.
 - **Pistol** — a round on the AR's path, 4.5 a second and heavier per
   shot: 3 rounds a drone, 4 a player (2 to the head). It locks after 8 rounds
-  held and is out for just under a second. Small and slab-sided in the hand,
-  with a little smart-link scope on top. Its round is its own: a short fat
+  held and is out for just under a second. A chunky sci-fi revolver with a
+  red-dot sight, held out two-handed. Its round is its own: a short fat
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
   and its report is a dry single crack, not the AR's rattle.
+
+**The models** (2026-11-16) are textured CC-BY guns by Frostoise on Sketchfab:
+the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper (1.12 m) and
+the Absolute 357 revolver (0.30 m), at real size in a 1.7 m pilot's hands.
+They replaced boxes and cylinders built in code, which were twice the size so
+they would read at 40 m and looked it up close. `GUN_MODELS` in `guns.js`
+places each one by numbers read off the model (its turn, its length, and its
+grip, muzzle and support points as fractions of its box); the primitives stay
+underneath as the fallback if a file fails to load. Credits and the repack
+recipe: `assets/guns/SOURCES.md`.
 
 **What you are holding** is the strip above the heat bar, bottom left: both
 slots, always, `1` and `2` with the gun's name. The held one is a lit amber
@@ -269,8 +282,9 @@ other way out.
 A round through the head (a 0.3 m sphere on the head bone) does double damage:
 the sniper's 60 becomes 120, a one-shot kill, and the AR's 7 becomes 14. No
 sound or icon of its own. A headshot KILL takes the head off: the corpse's
-head bone collapses, the head goes up in droplets and sparks along the shot, and
-the neck leaks a thin stream that drifts off as the body tumbles. Zoomed in, every shot leaves
+head bone collapses, the head goes up in a burst of red mist and fine spray
+along the shot, and the neck leaks a thin stream that drifts off as the body
+tumbles. Zoomed in, every shot leaves
 from the eye, so what is under the crosshair is never eaten by a rock lip
 between your eye and your body. It is *drawn* from low and right of the lens,
 though, closing on the crosshair over its first 40 m: a round leaving the eye
@@ -279,10 +293,19 @@ flies straight down the view and is invisible end-on.
 In a room, kills scroll in small at the top right, "X killed Y", at most five
 lines, each fading out after five seconds.
 
+A round that hits rock or plating spits a short spray of sparks and a white-hot
+pinprick for a few frames (`_pop` in `combat.js`, `chip` in `fx.js`). It was a
+pink ball, which cut into the face it hit and read as a flat pink disc on the
+stone; a drone going up still blooms the old way.
+
 Every round that connects snaps an X out round the crosshair, white for a
 chip and red for a kill, with a tick you can hear over the gunfire. A round
-that lands on a body throws hot sparks back off the armour and dark droplets
-out the far side, which drift (nothing falls in here), and the body jolts.
+that lands on a body throws hot sparks back off the armour, a quick puff of red
+mist out the far side and a few fine flecks of spray that drift (nothing falls
+in here), and the body jolts. Restrained on purpose (2026-11-16): the flecks
+were glossy beads up to 11 cm across and read as a bowl of cherries in the
+trailer. Mist is a pool of sprites, the flecks an instanced mesh drawn long
+along each one's flight (`src/fx.js`).
 
 A kill is its own moment (`src/fx.js`, 2026-10-08). The body does not vanish: a
 frozen copy of it takes the killing shot's momentum and tumbles away, flashing
@@ -397,7 +420,12 @@ round, so the clock survives the room hibernating.
   nearer it than the other gate (in Corner, the ones down its own arm). The
   score is the side's total, the bigger one when the clock runs out wins,
   shown in the HUD's score line, on the TAB board in two blocks with the totals
-  big, and in the round-over banner in the winner's colour. Teammates' tags
+  big, and in the round-over banner in the winner's colour. Each side **wears
+  its colour**: the light armour plates are dyed cyan or amber (the plate
+  texture's own brightness keeps the shading and scuffs; the dark cloth stays
+  dark), yours included, so you can tell who is who at a glance and at range
+  (`setTint` in `model.js`, `wear` in `avatar.js`; plain kit in a Deathmatch).
+  Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and
   still only show for `tagReveal` after it fires. Solo Team is you on CYAN at
   the cyan gate, with the drones as the other side: solo has no bots, because
@@ -419,7 +447,11 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, and either swaps when the gun in its hands locks. They react late,
+inside it, and either swaps when the gun in its hands locks. Close in, the
+fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its
+target whoever else is shooting at it, and any enemy inside 12 m, seen or
+not, puts a Marksman's pistol in its hand, so nobody stands two metres from
+an enemy still aiming a rifle across the room. They react late,
 aim with a wobble, fire in bursts, lead AR and pistol rounds, relocate every
 few seconds, and run when they are losing.
 
@@ -499,6 +531,15 @@ arms never swing with the stride. A rig whose spine does not hang straight off
 the hips gets no mask and falls back to the clips. Dials: `aim*`,
 `supportReach`, `pistolReach`.
 
+Two more steps stop it looking hunched (2026-11-16: "like he's looking at the
+ground"). Before the gun goes up, `_standTall` draws the spine back out of the
+Idle clip's stoop (`standTall`, 6 degrees; the barrel is re-measured after, so
+the aim is untouched). Last of all, `_gaze` measures the head's pitch against
+the aim and takes it out at the neck and head, leaving `headWeld` degrees of
+cheek-on-the-stock, so the eyes run down the line of fire. Spine lean went
+from 10.6 to 7.4 degrees standing, and the head from looking at the floor to
+8 degrees under the aim.
+
 Where to get one:
 
 - **[Mixamo](https://www.mixamo.com)** — free, Adobe. Rigged characters plus
@@ -518,7 +559,10 @@ The practical combination is a bought mesh with Mixamo animations retargeted
 onto it. A loose `.glb` needs no build step here — three.js loads it directly.
 
 With no file there, the probe leaves one 404 in the console on every load.
-That's the probe, not a fault.
+That's the probe, not a fault. The block figure is the fallback only: it is
+hidden while the rig loads and shown again only if the rig cannot load (it
+used to stand on the rock for the first moments of every load and then pop
+into the soldier).
 
 ### The rig that's in there now — licence unchecked
 
@@ -746,6 +790,27 @@ closure of the five addons this game imports, not the whole ~5 MB
 `examples/jsm` tree of loaders nobody calls. `REVISION` at the top of
 `three.module.js` is the version of record; to bump, re-pack and recopy.
 
+### First-draw freezes
+
+Every material the room has not drawn yet compiles on the frame it first
+appears, and on a Mac (Chrome's WebGL runs on Metal) that frame freezes for
+100-500 ms; Metal also builds a pipeline the first time a program is drawn
+with a given blend and target, which compiling ahead does not do. The
+textured guns and the side colours roughly doubled the materials, and play
+started to stutter (2026-11-17). So whenever a body finishes dressing (rig,
+guns, side: `bodyReady` in `model.js`), `main.js` uploads every texture,
+compiles the whole scene off the frame (`compileAsync`), and draws a copy of
+that kind of body once, off screen, with every gun out, plus its corpse
+(`fx.warm`, held so the programs are never freed). Compiled against the
+composer's buffer, not the canvas: against the canvas every program came
+out sRGB and tone-mapped, a near miss for all of them. Your lamp stays in the
+scene and goes dark while you are dead, because a light leaving the room
+changes the light count and rebuilds every lit shader.
+
+Measured headless on an M2 Max, 8 bots fighting for 45 s: before, 3-6 frames
+over 33 ms, the worst 534 ms, and the geometry count climbing from 59 to 236;
+after, one frame over 33 ms at about 100-230 ms, geometry flat at about 85.
+
 ### Size
 
 3.7 MB on disk, ~1.7 MB over the wire once Cloudflare compresses it.
@@ -755,6 +820,7 @@ closure of the five addons this game imports, not the whole ~5 MB
 | `assets/player.glb` | 2.1 MB | 1.34 MB |
 | `vendor/three/three.module.js` | 1.2 MB | 258 KB |
 | `vendor/three/addons/` | 216 KB | 35 KB |
+| `assets/guns/` (3 models) | 2.9 MB | 2.9 MB |
 | `src/` | 184 KB | 53 KB |
 
 Nothing silly, but two things to know. The character is **78% of the download**

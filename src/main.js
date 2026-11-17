@@ -4,7 +4,7 @@ import { World, CYAN, AMBER } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES } from './combat.js'
-import { attachModel } from './model.js'
+import { attachModel, bodyReady } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
@@ -64,6 +64,8 @@ sfx.listen(camera)
 // Takes over from the block figure if assets/player.glb exists; silent if not.
 attachModel(player)
 
+
+
 // --- light ------------------------------------------------------------------
 // Most of the room's light comes from the two gates (see world.js). These fill
 // in enough that a face you're about to land on is never pure black.
@@ -78,9 +80,16 @@ rim.position.set(-130, -90, -100)
 scene.add(rim)
 
 // Travels with the body so you never lose yourself against a dark face.
+// In the scene, not on the body (2026-11-17): the body is hidden while you are
+// dead, a hidden light changes the room's light count, and that rebuilds every
+// lit shader in the room, twice a death. It follows the body and goes dark.
 const lamp = new THREE.PointLight(0xdce8ff, 12, 20, 2)
-lamp.position.set(0, 1.2, 1.4)
-player.mesh.add(lamp)
+const LAMP_AT = new THREE.Vector3(0, 1.2, 1.4)
+scene.add(lamp)
+function followLamp() {
+  lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
+  lamp.intensity = player.mesh.visible ? 12 : 0
+}
 
 // --- your own death ------------------------------------------------------------
 // You see your own corpse go, same as anyone else's: thrown away from whatever
@@ -225,6 +234,68 @@ input.onToggleTune = () => {
 // the corpses are thrown by whoever learns of the death first (below, and in
 // match.js).
 const fx = new Fx(scene, world)
+
+// --- shaders, before they are needed --------------------------------------
+// Every material the room has not drawn yet compiles on the frame it first
+// appears, and on a Mac that is 100-500 ms of frozen game: the first time a
+// bot draws its pistol, the first corpse of each colour (2026-11-17, "lag for
+// the first time ever", after the textured guns and the side colours roughly
+// doubled the count). So whenever a body finishes dressing — rig, guns, side —
+// compile the whole scene, hidden guns included, and a corpse of that kind of
+// body, off the frame (compileAsync), a moment after the last one lands.
+//
+// Compiled for the target the frame actually draws into: the bloom composer's
+// buffer, which is linear and untoned (the OutputPass tone-maps at the end).
+// Against the canvas, every program came out sRGB and ACES-toned, a near miss
+// for every material, and the real one still compiled mid-fight.
+let warmT = null
+const toWarm = new Set()
+const compileOffFrame = (obj, target = scene) => {
+  const was = renderer.getRenderTarget()
+  renderer.setRenderTarget(composer?.readBuffer ?? null)
+  const done = renderer.compileAsync(obj, camera, target) // parameters are read here, synchronously
+  renderer.setRenderTarget(was)
+  return done.catch(() => {})
+}
+const warmUp = p => {
+  toWarm.add(p)
+  clearTimeout(warmT)
+  warmT = setTimeout(() => {
+    // Textures too: three uploads one on the first frame that draws it, and a
+    // gun's set is half a dozen 1K maps going up at once.
+    const tex = new Set()
+    scene.traverse(o => { for (const m of [o.material ?? []].flat()) for (const v of Object.values(m)) if (v?.isTexture) tex.add(v) })
+    for (const t of tex) renderer.initTexture(t)
+    compileOffFrame(scene)
+    const draw = []
+    for (const q of toWarm) if (!q.disposed) draw.push(...fx.warm(q, compileOffFrame))
+    toWarm.clear()
+    // ...and draw them once, off screen. On a Mac the browser's Metal backend
+    // builds a pipeline the first time a program is drawn with a given blend
+    // and target, which compiling ahead does not do; that was the rest of
+    // the freezes. Into the composer's buffer, which the next frame redraws.
+    if (draw.length) setTimeout(() => warmDraw(draw), 400)
+  }, 250)
+}
+function warmDraw(objs) {
+  const g = new THREE.Group()
+  for (const o of objs) g.add(o)
+  g.traverse(o => { o.frustumCulled = false })
+  const mist = fx.mists?.[0]?.sp
+  if (mist) mist.visible = true
+  scene.add(g) // in the real scene, for its lights: the programs must match
+  const was = renderer.getRenderTarget()
+  renderer.setRenderTarget(composer?.readBuffer ?? null)
+  renderer.render(scene, camera)
+  renderer.setRenderTarget(was)
+  scene.remove(g)
+  if (mist) mist.visible = fx.mists[0].life > 0
+  // The corpse copies are held by fx.warm; the plain copies were only for this
+  // draw. Their skeletons (and the bone textures behind them) go now.
+  for (const o of objs) if (!fx.isWarmCorpse?.(o)) o.traverse(c => c.skeleton?.dispose())
+}
+bodyReady.add(warmUp)
+if (player.gunsDone) warmUp(player) // dressed before this was listening
 combat.fx = fx
 
 // Combat owns the health pool but not the body: it asks for a respawn and
@@ -542,13 +613,15 @@ addEventListener('resize', () => {
 // Declared above the loop because the loop calls BR.onFrame.
 const BR = globalThis.BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
-  combat, net, match, modeKey, startStar,
+  combat, net, match, modeKey, startStar, fx,
+  composer: () => composer,
   started: () => started,
   wantClass: () => wantClass,
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
   onFrame: null, // set to fn(dt) to sample at the real frame rate
+  preRender: null, // set to fn(dt) to move things after the sim and before the draw (tools/trailer's camera)
 }
 // A settings change that arrived while this file was still awaiting the room
 // and the bloom import: the room's seed has moved on from the one the world
@@ -576,6 +649,8 @@ renderer.setAnimationLoop(now => {
   updateClock() // the HUD's and the in-game menu's, whichever is up
   pauseSound(started && !nowIn && !net)
 
+  followLamp()
+  BR.preRender?.(dt)
   if (composer) composer.render()
   else renderer.render(scene, camera)
 

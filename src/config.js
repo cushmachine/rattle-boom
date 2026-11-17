@@ -69,9 +69,18 @@ export const CFG = {
                           // is in the right hand, so the left has to come to it
   aimReach: 70,           // and yawed across after that, which is what actually
                           // lands the support hand under the barrel
-  aimHead: 8,             // chin down behind the sights. Small: the chest turn
+  aimHead: 0,             // chin down behind the sights (_look's headWeld does it now). Small: the chest turn
                           // below carries the head most of the way on its own,
                           // and stacked on top of it he buries his own face
+  standTall: 6,           // deg the spine is drawn back up out of the Idle clip's
+                          // forward lean before the gun goes on the aim. The
+                          // barrel is re-measured after, so it costs the aim nothing
+  headLook: 1,            // 0..1: how much of the head's pitch is taken off the
+                          // aim (_gaze in player.js) rather than left where the
+                          // chest turn dropped it. 1 = eyes down the line of fire
+  headWeld: 6,            // deg of chin-down on top of looking down the aim: the
+                          // cheek on the stock. Was aimHead's job, stacked on a
+                          // head that was already looking at the floor
   aimTurn: 55,            // cap on the measured turn that lands the barrel on the
                           // aim. The aim is free and can sit behind you; no
                           // shoulder goes that far, so past this the gun lags
@@ -493,6 +502,9 @@ export const TUNABLES = [
   ['aimReach',       0,   110, 1],
   ['aimHead',        0,   50,  1],
   ['aimTurn',        0,   90,  1],
+  ['standTall',    -20,   30,  1],
+  ['headLook',       0,   1,   0.05],
+  ['headWeld',     -20,   30,  1],
   ['aimRise',        2,   40,  0.5],
   ['aimFall',        0.5, 20,  0.5],
   ['pistolReach',    0,   0.6, 0.02],

@@ -241,3 +241,79 @@ function pistol() {
   const tip = muzzleTip(g, -0.235, BORE)
   return { root: g, tip, support: supportAt(g, -0.04, -0.08, 0.05) }
 }
+
+// --------------------------------------------------------------- the models
+// Textured guns over the primitives (2026-11-16: "our gun models look awful
+// AND are too big for the characters"). Three CC-BY models by Frostoise on
+// Sketchfab — see assets/guns/SOURCES.md — at real size: a carbine under a
+// metre, a rifle a little over, a pistol a hand long. The primitives above
+// stay as the fallback and as the frame everything hangs off: grip at the
+// origin, barrel down -Z, +Y up, `tip` at the muzzle, `support` where the
+// left hand goes.
+//
+// A model is placed by numbers read off it once, not by hand-made offsets:
+// `euler` (degrees) turns its own axes into that frame, `length` is the size
+// it is scaled to along Z, and `grip`, `muzzle` and `support` are points given
+// as fractions of its turned bounding box — x 0..1 left to right, y 0..1
+// bottom to top, z 0..1 muzzle to butt — so they survive any rescale.
+export const GUN_MODELS = {
+  // All three are modelled muzzle-toward +Z, top up: half a turn about Y.
+  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [0.5, 0.6, 0.35] },
+  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [0.5, 0.42, 0.3] },
+  PISTOL: { file: 'absolute-357.glb', euler: [0, 180, 0], length: 0.30, grip: [0.5, 0.45, 0.87],  muzzle: [0.5, 0.72, 0], support: [0.3, 0.2, 0.9] },
+}
+const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
+const LOADS = {}
+
+/**
+ * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL }) onto its model,
+ * once the file has loaded. A missing file leaves the primitive in place.
+ * Materials are cloned per body: main.js fades your own body's materials when
+ * the camera closes in, and a shared material would fade everyone's gun.
+ */
+export async function dressGuns(guns) {
+  const jobs = Object.entries(guns).map(async ([kind, g]) => {
+    const spec = GUN_MODELS[kind]
+    if (!spec || g.dressed) return
+    let gltf
+    try {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+      gltf = await (LOADS[kind] ??= new GLTFLoader().loadAsync(MODEL_DIR + spec.file))
+    } catch {
+      console.info(`[guns] no ${spec.file}: keeping the primitive ${kind}`)
+      return
+    }
+    if (g.dressed) return
+    const model = gltf.scene.clone(true)
+    model.traverse(o => {
+      if (o.isMesh) {
+        o.material = [o.material].flat().map(m => m.clone())
+        if (o.material.length === 1) o.material = o.material[0]
+        o.castShadow = o.receiveShadow = false
+      }
+    })
+    const holder = new THREE.Group()
+    holder.name = `${kind.toLowerCase()}-model`
+    model.rotation.set(...spec.euler.map(d => d * Math.PI / 180))
+    holder.add(model)
+    holder.updateMatrixWorld(true)
+    let box = new THREE.Box3().setFromObject(model)
+    const s = spec.length / (box.max.z - box.min.z)
+    model.scale.multiplyScalar(s)
+    holder.updateMatrixWorld(true)
+    box = new THREE.Box3().setFromObject(model)
+    const at = f => new THREE.Vector3(
+      box.min.x + f[0] * (box.max.x - box.min.x),
+      box.min.y + f[1] * (box.max.y - box.min.y),
+      box.min.z + f[2] * (box.max.z - box.min.z))
+    model.position.sub(at(spec.grip))
+    for (const c of g.root.children) if (c !== g.tip && c !== g.support) c.visible = false
+    g.root.add(holder)
+    const grip = at(spec.grip)
+    g.tip.position.copy(at(spec.muzzle).sub(grip))
+    g.tip.visible = false
+    g.support.position.copy(at(spec.support).sub(grip))
+    g.dressed = true
+  })
+  await Promise.all(jobs)
+}

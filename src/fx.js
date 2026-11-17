@@ -20,6 +20,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 
 const SPARKS = 768
 const DROPS = 320
+const MISTS = 64
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _s = new THREE.Vector3()
@@ -29,6 +30,22 @@ const _b = new THREE.Vector3()
 const _np = new THREE.Vector3() // neck position and up, for the headless leak
 const _nu = new THREE.Vector3()
 const _hide = new THREE.Matrix4().makeScale(0, 0, 0)
+const _Y = new THREE.Vector3(0, 1, 0)
+
+/** A soft round puff, white so a material's colour tints it. */
+function puffTexture() {
+  const N = 64
+  const c = document.createElement('canvas')
+  c.width = c.height = N
+  const g = c.getContext('2d')
+  const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
+  r.addColorStop(0, 'rgba(255,255,255,0.95)')
+  r.addColorStop(0.45, 'rgba(255,255,255,0.45)')
+  r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r
+  g.fillRect(0, 0, N, N)
+  return new THREE.CanvasTexture(c)
+}
 
 /** A random unit vector within `spread` radians of `axis`. */
 function cone(out, axis, spread, rng = Math.random) {
@@ -39,6 +56,11 @@ function cone(out, axis, spread, rng = Math.random) {
   _a.set(Math.abs(axis.x) < 0.9 ? 1 : 0, Math.abs(axis.x) < 0.9 ? 0 : 1, 0).cross(axis).normalize()
   _b.crossVectors(axis, _a)
   return out.copy(axis).multiplyScalar(z).addScaledVector(_a, r * Math.cos(t)).addScaledVector(_b, r * Math.sin(t))
+}
+
+/** Every gun model under a cloned body visible (guns.js names their holders `<kind>-model`). */
+function showGuns(root) {
+  root.traverse(o => { if (/-model$/.test(o.name)) { for (let p = o; p && p !== root; p = p.parent) p.visible = true } })
 }
 
 export class Fx {
@@ -64,11 +86,13 @@ export class Fx {
     this.sparks = Array.from({ length: SPARKS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1 }))
     this.nextSpark = 0
 
-    // Droplets: lit, glossy, dark red, so they read against bright walls as
-    // well as dark ones, and shrink away instead of fading.
+    // Droplets (2026-11-16, restrained): small, matte and dark, each one
+    // stretched along its own flight so it reads as a fleck of spray and not a
+    // bead. They were glossy spheres up to 11 cm across — the trailer showed
+    // them as a bowl of cherries round every kill. They shrink away fast.
     this.drops = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 1),
-      new THREE.MeshStandardMaterial({ color: 0x7a0c1e, emissive: 0x2a0208, roughness: 0.25, metalness: 0.1 }),
+      new THREE.MeshStandardMaterial({ color: 0x4a050c, emissive: 0x140103, roughness: 0.85, metalness: 0 }),
       DROPS,
     )
     this.drops.frustumCulled = false
@@ -76,6 +100,20 @@ export class Fx {
     scene.add(this.drops)
     this.dropState = Array.from({ length: DROPS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1, r: 0.05 }))
     this.nextDrop = 0
+
+    // Mist: the main thing a hit shows now. A dark red puff on the exit side
+    // that swells and is gone in a third of a second. Normal blending, not
+    // additive: additive red vanishes against the bright walls.
+    const puff = puffTexture()
+    this.mists = Array.from({ length: MISTS }, () => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: puff, color: 0x9a0f1c, transparent: true, opacity: 0, depthWrite: false,
+      }))
+      sp.visible = false
+      scene.add(sp)
+      return { sp, v: new THREE.Vector3(), life: 0, max: 1, r0: 0.2, r1: 0.6, a: 0.5 }
+    })
+    this.nextMist = 0
 
     this.corpses = []
   }
@@ -87,9 +125,10 @@ export class Fx {
    */
   spray(at, dir, k = 1) {
     _v.copy(dir).negate()
-    const ns = Math.round(10 * k), nd = Math.round(4 * k)
+    const ns = Math.round(10 * k), nd = Math.round(2 * k)
     for (let i = 0; i < ns; i++) this._spark(at, cone(_s, _v, 1.1), 7 + Math.random() * 14 * Math.sqrt(k), 0.18 + Math.random() * 0.25)
-    for (let i = 0; i < nd; i++) this._drop(at, cone(_s, dir, 0.7), 1.5 + Math.random() * 4, 0.9 + Math.random() * 0.9, 0.035 + Math.random() * 0.04)
+    this._mist(at, dir, 1.4, 0.38, 0.26, 0.75 + 0.1 * k, 0.95)
+    for (let i = 0; i < nd; i++) this._drop(at, cone(_s, dir, 0.6), 2 + Math.random() * 4, 0.35 + Math.random() * 0.3, 0.012 + Math.random() * 0.01)
   }
 
   /** Sparks every direction at once: a drone going up. `drops` adds droplets. */
@@ -98,15 +137,26 @@ export class Fx {
       _v.randomDirection()
       this._spark(at, _v, 5 + Math.random() * 22, 0.3 + Math.random() * 0.5)
     }
-    for (let i = 0; drops && i < 26 * k; i++) {
+    for (let i = 0; drops && i < 14 * k; i++) {
       _v.randomDirection()
-      this._drop(at, _v, 1 + Math.random() * 6, 1.4 + Math.random() * 1.4, 0.04 + Math.random() * 0.07)
+      this._drop(at, _v, 1 + Math.random() * 6, 0.6 + Math.random() * 0.5, 0.014 + Math.random() * 0.012)
+    }
+  }
+
+  /** A round chipping rock or plating: a short spit of sparks every way. */
+  chip(at, k = 0.5) {
+    for (let i = 0; i < Math.round(16 * k); i++) {
+      _v.randomDirection()
+      this._spark(at, _v, 3 + Math.random() * 9, 0.1 + Math.random() * 0.16)
     }
   }
 
   /** A head going: droplets mostly carried on along the shot, sparks every way. */
   gib(at, dir) {
-    for (let i = 0; i < 44; i++) this._drop(at, cone(_s, dir, 0.95), 2.5 + Math.random() * 9, 1.6 + Math.random() * 1.2, 0.04 + Math.random() * 0.07)
+    // A burst of mist carried on along the shot, a finer spray inside it.
+    this._mist(at, dir, 2.2, 0.6, 0.3, 1.4, 1)
+    this._mist(at, cone(_s, dir, 0.6), 3.2, 0.75, 0.2, 1.0, 0.9)
+    for (let i = 0; i < 18; i++) this._drop(at, cone(_s, dir, 0.9), 2.5 + Math.random() * 8, 0.5 + Math.random() * 0.5, 0.012 + Math.random() * 0.012)
     for (let i = 0; i < 36; i++) {
       _v.randomDirection()
       this._spark(at, _v, 6 + Math.random() * 18, 0.25 + Math.random() * 0.4)
@@ -118,6 +168,16 @@ export class Fx {
     s.p.copy(at)
     s.v.copy(dir).multiplyScalar(speed)
     s.life = s.max = life
+  }
+
+  /** A puff of mist at `at`, drifting along `dir` at `speed`, from r0 to r1 m wide over `life`. */
+  _mist(at, dir, speed, life, r0, r1, alpha) {
+    const m = this.mists[this.nextMist = (this.nextMist + 1) % MISTS]
+    m.sp.position.copy(at).addScaledVector(dir, 0.08)
+    m.v.copy(dir).multiplyScalar(speed)
+    m.life = m.max = life
+    m.r0 = r0; m.r1 = r1; m.a = alpha
+    m.sp.visible = true
   }
 
   _drop(at, dir, speed, life, r) {
@@ -140,9 +200,57 @@ export class Fx {
    * stream that drifts off in zero-g as the body tumbles.
    */
   corpse(player, dir, { headless = false } = {}) {
+    const made = this._clone(player)
+    if (!made) return
+    const { m, mats } = made
+    m.position.copy(player.mesh.position)
+    m.quaternion.copy(player.mesh.quaternion)
+    this.scene.add(m)
+    this._throw(player, m, mats, dir, headless)
+  }
+
+  /**
+   * Compile, off the frame, the shaders a corpse of `player` will need (the
+   * same materials made transparent, so new programs), and keep them: a
+   * program is freed when its last material is, and the next kill would
+   * build it again. Called by main.js whenever a body finishes dressing.
+   * One per kind of body: its side's tint and whether it has the room's
+   * reflection (only your own body does, world.js _bodyRig).
+   */
+  warm(player, compile) {
+    if (!player.model) return []
+    const env = (() => { let e = false; player.model.root.traverse(o => { if (o.material?.envMap) e = true }); return e })()
+    const key = `${player.tint ? player.tint.getHexString() : 'plain'}/${env}`
+    this.warmed ??= new Map()
+    if (this.warmed.has(key)) return []
+    const made = this._clone(player)
+    if (!made) return []
+    this.warmed.set(key, made) // held, never disposed: see above
+    // Every gun out, not just the one in hand, on the corpse and on a plain
+    // copy that shares the live body's own materials: main.js draws both
+    // once, off screen, so the GPU has built what each will need.
+    const live = this._clone(player, false)
+    for (const m of [made.m, live.m]) showGuns(m)
+    compile(made.m, this.scene)
+    return [made.m, live.m]
+  }
+
+  /** One of the corpse copies warm() holds on to. */
+  isWarmCorpse(o) { return [...(this.warmed?.values() ?? [])].some(w => w.m === o) }
+
+  /** The body's copy, posed as it is, with materials of its own, transparent. */
+  _clone(player, own = true) {
     const src = player.mesh
-    if (!src) return
-    const m = cloneSkinned(src)
+    if (!src) return null
+    // Object3D.copy deep-copies userData through JSON.stringify, and the body's
+    // userData holds the guns themselves (player.js buildBody), so every kill
+    // serialised three gun models, textures and all, through toDataURL: a
+    // frame of a quarter second once the guns were textured (2026-11-16). The
+    // corpse needs none of it; set it aside for the clone.
+    const ud = src.userData
+    src.userData = {}
+    let m
+    try { m = cloneSkinned(src) } finally { src.userData = ud }
     m.visible = true
     const mats = []
     const drop = []
@@ -152,9 +260,11 @@ export class Fx {
       // block figure, hidden once the rig loads; forcing every part visible
       // here brought it back on every corpse (playtest, 2026-10-08). Only the
       // root is switched on, above, because its owner hides it on death.
-      if (o.material) {
+      if (o.material && own) {
         o.material = [o.material].flat().map(mt => {
           const c = mt.clone()
+          // clone() drops onBeforeCompile: carry the side's armour colour over.
+          if (mt.userData.tint) { c.onBeforeCompile = mt.onBeforeCompile; c.customProgramCacheKey = mt.customProgramCacheKey }
           mats.push(c)
           return c
         })
@@ -166,9 +276,10 @@ export class Fx {
       if (c.emissive) { c.userData.em = c.emissive.clone(); c.userData.ei = c.emissiveIntensity ?? 1 }
       c.transparent = true
     }
-    m.position.copy(src.position)
-    m.quaternion.copy(src.quaternion)
-    this.scene.add(m)
+    return { m, mats }
+  }
+
+  _throw(player, m, mats, dir, headless) {
     let neck = null
     if (headless) {
       m.updateMatrixWorld(true)
@@ -212,18 +323,34 @@ export class Fx {
     this.sparkPts.geometry.attributes.position.needsUpdate = true
     this.sparkPts.geometry.attributes.color.needsUpdate = true
 
-    // droplets: straight lines, no gravity, shrinking away
+    // droplets: straight lines, no gravity, shrinking away, each drawn long
+    // along its own velocity
     for (let n = 0; n < DROPS; n++) {
       const d = this.dropState[n]
       if (d.life <= 0) continue
       d.life -= dt
       d.p.addScaledVector(d.v, dt)
-      d.v.multiplyScalar(Math.exp(-0.6 * dt))
-      const k = d.life > 0 ? Math.min(1, (d.life / d.max) * 2.5) : 0
-      _m.compose(d.p, _q.identity(), _s.setScalar(d.r * k))
+      d.v.multiplyScalar(Math.exp(-1.2 * dt))
+      const k = d.life > 0 ? Math.min(1, (d.life / d.max) * 2) : 0
+      const sp = d.v.length()
+      if (sp > 1e-3) _q.setFromUnitVectors(_Y, _a.copy(d.v).divideScalar(sp)); else _q.identity()
+      _m.compose(d.p, _q, _s.set(d.r * k, d.r * k * Math.min(4, 1 + sp * 0.35), d.r * k))
       this.drops.setMatrixAt(n, k > 0 ? _m : _hide)
     }
     this.drops.instanceMatrix.needsUpdate = true
+
+    // mist: swells, drifts, slows, thins out
+    for (const m of this.mists) {
+      if (m.life <= 0) continue
+      m.life -= dt
+      if (m.life <= 0) { m.sp.visible = false; continue }
+      m.sp.position.addScaledVector(m.v, dt)
+      m.v.multiplyScalar(Math.exp(-4 * dt))
+      const u = 1 - m.life / m.max
+      const grow = 1 - (1 - u) * (1 - u)
+      m.sp.scale.setScalar(m.r0 + (m.r1 - m.r0) * grow)
+      m.sp.material.opacity = m.a * Math.min(1, u * 8) * (1 - u) * (1 - u)
+    }
 
     // corpses
     for (let i = this.corpses.length - 1; i >= 0; i--) {
@@ -242,7 +369,7 @@ export class Fx {
       // Headless: the neck leaks while the body is still bright, carried along
       // with the corpse and squirting out along the neck, slowing as it goes.
       if (c.neck && c.life > 0.7) {
-        c.leak += dt * 28 * Math.min(1, c.life / c.max * 1.6)
+        c.leak += dt * 18 * Math.min(1, c.life / c.max * 1.6)
         if (c.leak >= 1) {
           // Own scratch: cone() overwrites _a and _b.
           c.neck.getWorldPosition(_np)
@@ -252,7 +379,7 @@ export class Fx {
             cone(_s, _nu, 0.35)
             _v.copy(_s).multiplyScalar(1.5 + Math.random() * 1.5).add(c.vel)
             const sp = _v.length()
-            this._drop(_np, _v.divideScalar(Math.max(sp, 1e-3)), sp, 0.8 + Math.random() * 0.6, 0.025 + Math.random() * 0.025)
+            this._drop(_np, _v.divideScalar(Math.max(sp, 1e-3)), sp, 0.5 + Math.random() * 0.4, 0.009 + Math.random() * 0.007)
           }
         }
       }
@@ -273,6 +400,9 @@ export class Fx {
       if (c.life <= 0) {
         this.scene.remove(m)
         for (const mt of c.mats) mt.dispose()
+        // The clone's skeleton is its own, and so is the bone texture the GPU
+        // holds for it: freed, or one leaks every kill.
+        m.traverse(o => o.skeleton?.dispose())
         this.corpses.splice(i, 1)
       }
     }
