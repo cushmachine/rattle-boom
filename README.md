@@ -790,6 +790,27 @@ closure of the five addons this game imports, not the whole ~5 MB
 `examples/jsm` tree of loaders nobody calls. `REVISION` at the top of
 `three.module.js` is the version of record; to bump, re-pack and recopy.
 
+### First-draw freezes
+
+Every material the room has not drawn yet compiles on the frame it first
+appears, and on a Mac (Chrome's WebGL runs on Metal) that frame freezes for
+100-500 ms; Metal also builds a pipeline the first time a program is drawn
+with a given blend and target, which compiling ahead does not do. The
+textured guns and the side colours roughly doubled the materials, and play
+started to stutter (2026-11-17). So whenever a body finishes dressing (rig,
+guns, side: `bodyReady` in `model.js`), `main.js` uploads every texture,
+compiles the whole scene off the frame (`compileAsync`), and draws a copy of
+that kind of body once, off screen, with every gun out, plus its corpse
+(`fx.warm`, held so the programs are never freed). Compiled against the
+composer's buffer, not the canvas: against the canvas every program came
+out sRGB and tone-mapped, a near miss for all of them. Your lamp stays in the
+scene and goes dark while you are dead, because a light leaving the room
+changes the light count and rebuilds every lit shader.
+
+Measured headless on an M2 Max, 8 bots fighting for 45 s: before, 3-6 frames
+over 33 ms, the worst 534 ms, and the geometry count climbing from 59 to 236;
+after, one frame over 33 ms at about 100-230 ms, geometry flat at about 85.
+
 ### Size
 
 3.7 MB on disk, ~1.7 MB over the wire once Cloudflare compresses it.

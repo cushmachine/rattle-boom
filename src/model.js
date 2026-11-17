@@ -147,7 +147,7 @@ export async function attachModel(player, url = PLAYER_GLB) {
     `${gltf.animations.length} clips, mapped:`, report)
   // The textured guns (guns.js), when their files are there. Not awaited: the
   // body is usable with the primitives until they land.
-  if (player.mesh.userData.guns) player.gunsReady = dressGuns(player.mesh.userData.guns).then(() => { player.gunsDone = true })
+  if (player.mesh.userData.guns) player.gunsReady = dressGuns(player.mesh.userData.guns).then(() => { player.gunsDone = true; dressed(player) })
   // A side dealt before the rig finished loading.
   if (player.tint !== undefined) setTint(player, player.tint)
   return true
@@ -165,8 +165,16 @@ export async function attachModel(player, url = PLAYER_GLB) {
  * The rig's materials are shared between every clone of the .glb, so the first
  * tint gives this body its own copies. The gun is not armour and is left out.
  */
+/**
+ * fn(player), called when a body has finished dressing: its rig, its guns,
+ * and again whenever its side changes. main.js compiles what it will need.
+ */
+export const bodyReady = new Set()
+function dressed(player) { for (const f of bodyReady) f(player) }
+
 const PLAIN = new THREE.Color(1, 1, 1)
 export function setTint(player, color) {
+  const was = player.tint
   player.tint = color ?? null
   const m = player.model
   if (!m) return
@@ -181,6 +189,7 @@ export function setTint(player, color) {
     })
   }
   for (const mt of m.tintMats) mt.userData.tint.value.copy(color ?? PLAIN)
+  if (player.gunsDone && !(was && color && was.equals(color))) dressed(player)
 }
 
 /** Teach a material to multiply its bright texels by a uniform colour. */

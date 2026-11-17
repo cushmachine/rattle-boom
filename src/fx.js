@@ -58,6 +58,11 @@ function cone(out, axis, spread, rng = Math.random) {
   return out.copy(axis).multiplyScalar(z).addScaledVector(_a, r * Math.cos(t)).addScaledVector(_b, r * Math.sin(t))
 }
 
+/** Every gun model under a cloned body visible (guns.js names their holders `<kind>-model`). */
+function showGuns(root) {
+  root.traverse(o => { if (/-model$/.test(o.name)) { for (let p = o; p && p !== root; p = p.parent) p.visible = true } })
+}
+
 export class Fx {
   constructor(scene, world) {
     this.scene = scene
@@ -195,8 +200,48 @@ export class Fx {
    * stream that drifts off in zero-g as the body tumbles.
    */
   corpse(player, dir, { headless = false } = {}) {
+    const made = this._clone(player)
+    if (!made) return
+    const { m, mats } = made
+    m.position.copy(player.mesh.position)
+    m.quaternion.copy(player.mesh.quaternion)
+    this.scene.add(m)
+    this._throw(player, m, mats, dir, headless)
+  }
+
+  /**
+   * Compile, off the frame, the shaders a corpse of `player` will need (the
+   * same materials made transparent, so new programs), and keep them: a
+   * program is freed when its last material is, and the next kill would
+   * build it again. Called by main.js whenever a body finishes dressing.
+   * One per kind of body: its side's tint and whether it has the room's
+   * reflection (only your own body does, world.js _bodyRig).
+   */
+  warm(player, compile) {
+    if (!player.model) return []
+    const env = (() => { let e = false; player.model.root.traverse(o => { if (o.material?.envMap) e = true }); return e })()
+    const key = `${player.tint ? player.tint.getHexString() : 'plain'}/${env}`
+    this.warmed ??= new Map()
+    if (this.warmed.has(key)) return []
+    const made = this._clone(player)
+    if (!made) return []
+    this.warmed.set(key, made) // held, never disposed: see above
+    // Every gun out, not just the one in hand, on the corpse and on a plain
+    // copy that shares the live body's own materials: main.js draws both
+    // once, off screen, so the GPU has built what each will need.
+    const live = this._clone(player, false)
+    for (const m of [made.m, live.m]) showGuns(m)
+    compile(made.m, this.scene)
+    return [made.m, live.m]
+  }
+
+  /** One of the corpse copies warm() holds on to. */
+  isWarmCorpse(o) { return [...(this.warmed?.values() ?? [])].some(w => w.m === o) }
+
+  /** The body's copy, posed as it is, with materials of its own, transparent. */
+  _clone(player, own = true) {
     const src = player.mesh
-    if (!src) return
+    if (!src) return null
     // Object3D.copy deep-copies userData through JSON.stringify, and the body's
     // userData holds the guns themselves (player.js buildBody), so every kill
     // serialised three gun models, textures and all, through toDataURL: a
@@ -215,7 +260,7 @@ export class Fx {
       // block figure, hidden once the rig loads; forcing every part visible
       // here brought it back on every corpse (playtest, 2026-10-08). Only the
       // root is switched on, above, because its owner hides it on death.
-      if (o.material) {
+      if (o.material && own) {
         o.material = [o.material].flat().map(mt => {
           const c = mt.clone()
           // clone() drops onBeforeCompile: carry the side's armour colour over.
@@ -231,9 +276,10 @@ export class Fx {
       if (c.emissive) { c.userData.em = c.emissive.clone(); c.userData.ei = c.emissiveIntensity ?? 1 }
       c.transparent = true
     }
-    m.position.copy(src.position)
-    m.quaternion.copy(src.quaternion)
-    this.scene.add(m)
+    return { m, mats }
+  }
+
+  _throw(player, m, mats, dir, headless) {
     let neck = null
     if (headless) {
       m.updateMatrixWorld(true)
@@ -354,6 +400,9 @@ export class Fx {
       if (c.life <= 0) {
         this.scene.remove(m)
         for (const mt of c.mats) mt.dispose()
+        // The clone's skeleton is its own, and so is the bone texture the GPU
+        // holds for it: freed, or one leaks every kill.
+        m.traverse(o => o.skeleton?.dispose())
         this.corpses.splice(i, 1)
       }
     }
