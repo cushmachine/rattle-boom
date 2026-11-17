@@ -29,7 +29,8 @@ const TITLE_AT = 25        // the score's own boom carries the end card
 // ------------------------------------------------------------ the cue sheet
 const cues = []
 for (const take of plan.takes) {
-  if (take.title) continue
+  // (A take that carries the end card still has a fight in it before the
+  // card: TITLE_AT below is what keeps the gunfire off the card.)
   const dir = join(plan.out, 'takes')
   if (!existsSync(join(dir, `${take.name}.events.json`))) continue
   const ev = JSON.parse(readFileSync(join(dir, `${take.name}.events.json`), 'utf8'))
@@ -237,7 +238,7 @@ const before = measure(raw)
 let gain = -14 - before.I, got
 for (let pass = 0; pass < 4; pass++) {
   spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', raw, '-af',
-    `volume=${gain.toFixed(2)}dB,alimiter=limit=0.8:attack=2:release=80:level=false,aresample=48000`, '-c:a', 'pcm_s24le', outPath])
+    `volume=${gain.toFixed(2)}dB,alimiter=limit=0.57:attack=1:release=80:level=false,aresample=48000`, '-c:a', 'pcm_s24le', outPath])
   got = measure(outPath)
   if (Math.abs(got.I + 14) < 0.15) break
   gain += -14 - got.I
