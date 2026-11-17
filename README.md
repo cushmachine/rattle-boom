@@ -157,6 +157,11 @@ the rock table rather than the seed.
 Three screens, in the order you go through them (2026-10-23, second pass).
 Everything is a room now: playing alone is a room with AI pilots in it.
 
+The title is set in **Tektur** (RATTLE BOOM) over **Chakra Petch** (the line
+under it), self-hosted in `assets/fonts` with their SIL OFL licences, 17 KB
+for both (2026-11-17: the monospace title "lacked any character or
+gravitas"). Everything else on the screens stays monospace.
+
 1. **Landing** — your callsign (remembered, `rattleboom.name`), then
    **CREATE ROOM**, or a room code and **JOIN**. Nothing else, bar a small
    **about** link under it: who made it and whose work is in it (the pilot,

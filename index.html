@@ -22,6 +22,12 @@
   }
 </script>
 <style>
+  /* The title's two faces (2026-11-17: the monospace title "lacked any
+     character or gravitas"). Tektur for RATTLE BOOM, Chakra Petch for the line
+     under it; menus and HUD stay monospace, the ship's computer. Both SIL OFL,
+     self-hosted in assets/fonts with their licences, the latin subset only. */
+  @font-face { font-family: 'Tektur'; font-weight: 800; font-display: swap; src: url(assets/fonts/tektur-800.woff2) format('woff2'); }
+  @font-face { font-family: 'Chakra Petch'; font-weight: 500; font-display: swap; src: url(assets/fonts/chakra-petch-500.woff2) format('woff2'); }
   :root {
     --ink: #e8eef6;
     --dim: #7e8da0;
@@ -381,8 +387,9 @@
      the other, facing each other down the bar the way they face each other
      down the arena. It is the one loud thing on the screen. */
   #gate h1 {
-    margin: 0; font-size: clamp(30px, 4.6vw, 46px); line-height: 1; font-weight: 400;
-    letter-spacing: .3em; white-space: nowrap;
+    margin: 0; font-size: clamp(32px, 5vw, 52px); line-height: 1;
+    font-family: 'Tektur', ui-monospace, monospace; font-weight: 800;
+    letter-spacing: .05em; white-space: nowrap;
     text-shadow: 0 0 22px rgba(140, 210, 255, .28), 0 2px 8px #000;
   }
   #gate .gatebar {
@@ -390,7 +397,7 @@
     background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
     box-shadow: -12px 0 18px -6px rgba(47, 216, 255, .6), 12px 0 18px -6px rgba(255, 164, 46, .6);
   }
-  #gate .tag { margin: 12px 0 0; color: var(--dim); }
+  #gate .tag { margin: 12px 0 0; color: var(--dim); font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: 14px; letter-spacing: .04em; }
   #gate :is(.tag, .note, .foot) { text-wrap: balance; }
 
   #gate .panel {
@@ -479,7 +486,7 @@
     font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   #about::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
-  #about h2 { margin: 0; font-size: 22px; font-weight: 400; letter-spacing: .3em; }
+  #about h2 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 28px; font-weight: 800; letter-spacing: .05em; }
   #about .gatebar {
     height: 3px; margin: 12px 0 16px; border-radius: 2px;
     background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
@@ -924,6 +931,8 @@ ESC back to the room — it does not pause</div>
       <dd><a href="https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e" target="_blank" rel="noopener">AR-181</a>, <a href="https://sketchfab.com/3d-models/rl0n-25-c54ce41b7b854834a13ef1ed42aed6ba" target="_blank" rel="noopener">RL0N-25</a> and <a href="https://sketchfab.com/3d-models/absolute-357-0bada928716d44a08fd70ea8323013f2" target="_blank" rel="noopener">Absolute 357</a> by <a href="https://sketchfab.com/Frostoise" target="_blank" rel="noopener">Frostoise</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Textures resized for the web.</dd>
       <dt>sound</dt>
       <dd>Public-domain (CC0) recordings from <a href="https://freesound.org" target="_blank" rel="noopener">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, Cyberios, bevibeldesign, Rudmer_Rotteveel, IdkMrGarcia, Deganoth, V-ktor and MRdeadH, and sci-fi sounds by <a href="https://kenney.nl" target="_blank" rel="noopener">Kenney</a>. The rest is synthesised in the browser.</dd>
+      <dt>type</dt>
+      <dd><a href="https://fonts.google.com/specimen/Tektur" target="_blank" rel="noopener">Tektur</a> by Adam Jagosz and <a href="https://fonts.google.com/specimen/Chakra+Petch" target="_blank" rel="noopener">Chakra Petch</a> by Cadson Demak, SIL Open Font License.</dd>
       <dt>engine</dt>
       <dd><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</dd>
     </dl>

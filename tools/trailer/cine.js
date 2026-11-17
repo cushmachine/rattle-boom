@@ -23,6 +23,7 @@ const r2 = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.
 const V = a => new THREE.Vector3(a[0], a[1], a[2])
 
 export const cine = {
+  gamePose: { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 72 }, camGame: 0, hudOpacity: 1,
   frame: 0, t: 0, bots: new Map(), events: [], states: [],
   logStates: false, haloAlways: false, shot: null, renderOff: false,
 }
@@ -193,6 +194,9 @@ function pilotStep(dt) {
 // ---------------------------------------------------------------- per frame
 
 BR.preRender = dt => {
+  // The camera as the game itself left it this frame (play() ran updateCamera
+  // before this hook): what a sequence blends to and from.
+  cine.gamePose.p.copy(camera.position); cine.gamePose.q.copy(camera.quaternion); cine.gamePose.fov = camera.fov
   cine.frame++
   cine.t += dt
   for (const b of cine.bots.values()) {
@@ -226,13 +230,17 @@ BR.preRender = dt => {
   }
   pilotStep(dt)
   if (cine.shot) {
+    cine.camGame = 0
     cine.shot.update(dt)
     // The game hides your own body from its camera while you zoom (main.js
     // hideSelf, SELF = layer 1) and fades it when its boom is short. Our
     // camera is somewhere else entirely: show the pilot whole. Scope shots
-    // hide their own subject themselves.
-    camera.layers.enable(1)
-    if (cine.shot.kind !== 'scope') BR.player.mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.opacity < 1) m.opacity = 1 })
+    // hide their own subject themselves; a sequence that is (mostly) on the
+    // game's camera keeps the game's rules.
+    if (cine.camGame < 0.5) {
+      camera.layers.enable(1)
+      if (cine.shot.kind !== 'scope') BR.player.mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.opacity < 1) m.opacity = 1 })
+    }
   }
   hudUpdate(dt)
   // Where the lens was, every frame of a take: the sound mix places each shot from it.
@@ -326,6 +334,7 @@ function spline(pts, t, out) {
     .addScaledVector(p3, 0.5 * u3 - 0.5 * u2)
 }
 
+const _orbitRef = new THREE.Vector3()
 const SHOTS = {
   /** Hold a fixed place, looking at a point or a subject. */
   fixed(o) {
@@ -364,10 +373,10 @@ const SHOTS = {
     let t = 0
     const pos = new THREE.Vector3(), look = new THREE.Vector3()
     return { update(dt) {
-      t += dt
+      t += o.realtime ? 1 / 60 : dt // realtime: the camera keeps moving while the sim is slowed (bullet time)
       const s = subject(o.subject)
       const k = Math.min(1, t / o.dur), ke = ease(k)
-      const up = s.bodyUp
+      const up = o.ref ? _orbitRef.set(...o.ref).normalize() : s.bodyUp
       _f.set(1, 0, 0).cross(up); if (_f.lengthSq() < 0.1) _f.set(0, 0, 1).cross(up); _f.normalize()
       _r.crossVectors(up, _f)
       const a = (o.a0 ?? 0) + (o.spin ?? 0.3) * t
@@ -375,6 +384,9 @@ const SHOTS = {
       const h = lerp(o.height[0], o.height[1], ke)
       look.copy(s.pos).addScaledVector(up, o.lookUp ?? 0.8)
       pos.copy(_f).multiplyScalar(Math.cos(a)).addScaledVector(_r, Math.sin(a)).multiplyScalar(dist).addScaledVector(up, h).add(look)
+      // `toward`: look part of the way to another body, so both are in frame.
+      const t2 = o.toward && subject(o.toward)
+      if (t2) look.lerp(t2.pos, o.mix ?? 0.3)
       unblock(look, pos)
       camera.position.copy(pos); camera.up.copy(up); camera.lookAt(look)
       camera.rotateZ(lerp(o.roll?.[0] ?? 0, o.roll?.[1] ?? 0, ke))
@@ -577,8 +589,52 @@ SHOTS.scope = o => {
   }, end() { if (hidden) { delete hidden.player.muzzle; if (!hidden.down) hidden.player.mesh.visible = true } } }
 }
 
+/**
+ * One continuous take: a timeline of cameras, each either a shot spec or null
+ * for the game's own camera, cut together by BLENDS, never by cuts. Part i
+ * takes over at `at` (seconds of OUTPUT, so slow motion does not stretch the
+ * camera's own timing) and eases in from part i-1 over `blend` seconds:
+ * position and field of view interpolated, orientation slerped. The game's
+ * crosshair (cine.hud) fades with the game camera's share.
+ */
+SHOTS.seq = o => {
+  const parts = o.parts.map(p => ({ ...p, cam: p.shot ? SHOTS[p.shot.type](p.shot) : null }))
+  const A = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 72 }
+  const B = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 72 }
+  const g = cine.gamePose
+  let n = 0
+  const pose = (part, dt, out) => {
+    if (part.cam) { part.cam.update(dt); out.p.copy(camera.position); out.q.copy(camera.quaternion); out.fov = camera.fov }
+    else { out.p.copy(g.p); out.q.copy(g.q); out.fov = g.fov }
+  }
+  return { update(dt) {
+    const t = n++ / 60
+    let i = 0
+    while (i + 1 < parts.length && parts[i + 1].at <= t) i++
+    const cur = parts[i], prev = parts[i - 1]
+    const u = prev && cur.blend > 0 ? Math.min(1, (t - cur.at) / cur.blend) : 1
+    const w = u * u * (3 - 2 * u) // eased
+    if (w < 1 && prev) {
+      pose(prev, dt, A); pose(cur, dt, B)
+      camera.position.copy(A.p).lerp(B.p, w)
+      camera.quaternion.copy(A.q).slerp(B.q, w)
+      setFov(A.fov + (B.fov - A.fov) * w)
+      cine.camGame = (prev.cam ? 0 : 1 - w) + (cur.cam ? 0 : w)
+    } else {
+      pose(cur, dt, B)
+      camera.position.copy(B.p); camera.quaternion.copy(B.q); setFov(B.fov)
+      cine.camGame = cur.cam ? 0 : 1
+    }
+    // A part's own update leaves camera.up where it wants it; the slerped
+    // quaternion is the truth now, so keep up consistent with it.
+    camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion)
+    cine.hudOpacity = cine.camGame
+  } }
+}
+
 cine.setShot = spec => {
   cine.shot?.end?.()
+  cine.hudOpacity = 1
   camera.clearViewOffset()
   cine.shot = spec ? SHOTS[spec.type](spec) : null
   if (spec?.me != null) BR.player.mesh.visible = !!spec.me
@@ -615,6 +671,7 @@ cine.hudSetup = ({ subject, scale = 2.2 } = {}) => {
 function hudUpdate(dt) {
   const h = cine.hudState
   if (!h) return
+  h.el.style.opacity = (cine.hudOpacity ?? 1).toFixed(3)
   for (; h.seen < cine.events.length; h.seen++) {
     const e = cine.events[h.seen]
     if (e.by !== h.subject) continue
@@ -650,12 +707,13 @@ cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '' } = {}) => {
     #cine-dim { position: fixed; inset: 0; background: #000; opacity: 0; z-index: 10; pointer-events: none; }
     #cine-title { position: fixed; inset: 0; z-index: 11; display: grid; place-content: center; justify-items: center;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9f2ff; pointer-events: none; opacity: 0; }
-    #cine-title h1 { margin: 0; font-size: 150px; line-height: 1; font-weight: 400; letter-spacing: .3em; padding-left: .3em;
-      white-space: nowrap; }
+    #cine-title h1 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 168px; line-height: 1; font-weight: 800;
+      letter-spacing: .05em; padding-left: .05em; white-space: nowrap; }
     #cine-title .bar { height: 5px; width: 100%; margin-top: 36px; border-radius: 3px;
       background: linear-gradient(90deg, #2fd8ff, rgba(47,216,255,.14) 42%, rgba(255,164,46,.14) 58%, #ffa42e);
       box-shadow: -16px 0 26px -6px rgba(47,216,255,.75), 16px 0 26px -6px rgba(255,164,46,.75); }
-    #cine-title p { margin: 40px 0 0; font-size: 50px; letter-spacing: .14em; padding-left: .14em; color: #93a9c2; white-space: nowrap; }
+    #cine-title p { margin: 38px 0 0; font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: 46px;
+      letter-spacing: .24em; padding-left: .24em; text-transform: uppercase; color: #a7b8cc; white-space: nowrap; }
     #cine-flash { position: fixed; inset: 0; z-index: 12; background: #fff; opacity: 0; pointer-events: none; }
   `
   document.head.appendChild(css)
