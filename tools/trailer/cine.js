@@ -26,6 +26,7 @@ export const cine = {
   gamePose: { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 72 }, camGame: 0, hudOpacity: 1,
   frame: 0, t: 0, bots: new Map(), events: [], states: [],
   logStates: false, haloAlways: false, shot: null, renderOff: false,
+  hold: new Map(), // id -> { aim }: bots standing still on their mark (cine.place), brains off
 }
 globalThis.cine = cine
 
@@ -85,7 +86,9 @@ cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, l
   combat.onBodyHit = (owner, body, dmg, w, at, head = false) => {
     const bot = cine.bots.get(body.id)
     if (!bot) return
-    const src = cine.bots.get(owner)?.player.pos ?? at
+    // Who fired: a bot, or the pilot (your own body, which is not a bot).
+    const shooter = owner === 'me' ? BR.player : cine.bots.get(owner)?.player
+    const src = shooter?.pos ?? at
     const was = bot.down
     bot.hurt(dmg, owner, src, head)
     cine.events.push({ e: 'hit', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(at) })
@@ -93,15 +96,41 @@ cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, l
       const dir = at.clone().sub(src)
       if (dir.lengthSq() < 1e-6) dir.randomDirection(); else dir.normalize()
       fx.corpse(bot.player, dir, { headless: head })
-      const k = cine.bots.get(owner)
+      const k = shooter
       cine.events.push({
         e: 'kill', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(bot.player.pos),
-        from: k ? r2(k.player.pos) : null, dist: k ? +k.player.pos.distanceTo(bot.player.pos).toFixed(1) : null,
-        vm: bot.player.mode, km: k?.player.mode ?? null,
+        from: k ? r2(k.pos) : null, dist: k ? +k.pos.distanceTo(bot.player.pos).toFixed(1) : null,
+        vm: bot.player.mode, km: k?.mode ?? null,
       })
     }
   }
   return [...cine.bots.keys()]
+}
+
+/**
+ * Put a body on a face: `at` a point on the star's surface, `n` that face's
+ * outward normal, facing `heading` (projected onto the face) with the aim
+ * `pitch` rad above it. Seated through the game's own _attach, as a spawn is.
+ * `hold` keeps a bot there, standing, its brain off, until it is shot dead;
+ * nobody else targets it meanwhile.
+ */
+cine.place = (who, { at, n, heading, pitch = 0, hold = false }) => {
+  const bot = who === 'me' ? null : cine.bots.get(who)
+  const p = bot ? bot.player : BR.player
+  const N = V(n).normalize()
+  const hit = world.sweep(V(at).addScaledVector(N, 2), N.clone().negate(), 4)
+  if (!hit) throw new Error(`cine.place ${who}: no surface under ${at}`)
+  const h = V(heading).projectOnPlane(N).normalize()
+  p.vel.set(0, 0, 0)
+  p.orient.identity()
+  p.bodyUp.copy(N)
+  p.aimDir.copy(h).multiplyScalar(Math.cos(pitch)).addScaledVector(N, Math.sin(pitch)).normalize()
+  p.timer = 0
+  p.mode = 'attached'
+  p._attach(hit)
+  p.landT = null
+  if (bot) { bot.mode = 'attached'; bot.target = null; if (hold) cine.hold.set(who, {}) }
+  return r2(p.pos)
 }
 
 /** Every bot has its rigged model on (attachModel is async). */
@@ -137,6 +166,14 @@ function pilotStep(dt) {
   inp.keys.clear(); inp.firing = false; inp.ads = false; inp.dx = 0; inp.dy = 0
   for (const g of pl.program) {
     if (g.jump && !g.done && f >= g.f[0]) { g.done = true; inp.onJump() }
+    // The game's own commit, at a point: where SPACE goes with the crosshair on it.
+    if (g.leap && !g.done && f >= g.f[0]) {
+      g.done = true
+      _aimTo.copy(V(g.leap)).sub(p.pos); const d = _aimTo.length(); _aimTo.divideScalar(d)
+      const hit = world.sweep(p.pos, _aimTo, d + 20, p.host)
+      if (hit) p.requestJump({ point: hit.point.clone(), normal: hit.normal.clone(), object: hit.object, blocked: p.grounded && _aimTo.dot(p.normal) < -0.1 })
+      cine.events.push({ e: 'leap', f: cine.frame, id: 'me', ok: hit ? 1 : 0, at: hit ? r2(hit.point) : null })
+    }
     if (f < g.f[0] || f >= g.f[1]) continue
     for (const k of g.keys ?? []) inp.keys.add(k)
     if (g.fire) inp.firing = true
@@ -154,8 +191,25 @@ function pilotStep(dt) {
       // Zoomed, the shot leaves from the eye (combat.js shotFrom), so aim from there.
       const from = g.ads && p.model?.bones?.head ? p.model.bones.head.getWorldPosition(new THREE.Vector3()) : p.pos
       _aimTo.copy(t).sub(from)
+      // `flat`: along the face toward it, `pitch` rad above the face, the way
+      // you hold a rifle walking rather than staring at your own feet.
+      if (g.aim.flat && p.mode !== 'flying') {
+        _aimTo.projectOnPlane(p.normal).normalize()
+        _aimTo.multiplyScalar(Math.cos(g.aim.pitch ?? 0)).addScaledVector(p.normal, Math.sin(g.aim.pitch ?? 0))
+      }
       if (g.aim.lead && typeof g.aim.at === 'string') _aimTo.addScaledVector(cine.bots.get(g.aim.at).player.vel, _aimTo.length() / CFG.arBoltSpeed)
       _aimTo.normalize()
+      // `cam`: put the CROSSHAIR on it, as a player does. The game's view sits
+      // above and behind the body looking down the aim, so at short range the
+      // centre of the screen passes over a target the aim line runs through;
+      // the rounds converge on the centre (combat.shotDir), not on the aim.
+      // Turn the aim by however far the view's centre is off the target.
+      if (g.aim.cam && p.mode !== 'flying' && !g.ads) {
+        const gp = cine.gamePose
+        _loc.set(0, 0, -1).applyQuaternion(gp.q)
+        _q.setFromUnitVectors(_loc, _f.copy(t).sub(gp.p).normalize())
+        _aimTo.copy(p.aimDir).applyQuaternion(_q).normalize()
+      }
       const rate = (g.aim.rate ?? 3) * dt
       if (p.mode === 'flying') {
         // The body is the aim: turn it with mouse in body space, as bots.js does.
@@ -170,6 +224,9 @@ function pilotStep(dt) {
       }
     }
   }
+  // The wrist thruster, on and off, for the sound mix.
+  const th = p.thrusting > 0
+  if (th !== !!pl.th) { cine.events.push({ e: 'thrust', f: cine.frame, id: 'me', on: th ? 1 : 0, at: r2(p.pos) }); pl.th = th }
   const m = p.mode
   if (m !== pl.mode) {
     const ev = { e: 'mode', f: cine.frame, id: 'me', from: pl.mode, to: m, at: r2(p.pos) }
@@ -199,8 +256,14 @@ BR.preRender = dt => {
   cine.gamePose.p.copy(camera.position); cine.gamePose.q.copy(camera.quaternion); cine.gamePose.fov = camera.fov
   cine.frame++
   cine.t += dt
+  const free = cine.hold.size ? combat.bodies.filter(x => !cine.hold.has(x.id)) : combat.bodies
   for (const b of cine.bots.values()) {
-    b.update(dt, combat.bodies)
+    if (cine.hold.has(b.id) && b.down) cine.hold.delete(b.id)
+    if (cine.hold.has(b.id)) {
+      // On its mark: no brain, no keys, aim where it was put.
+      b.input.keys.clear(); b.input.dx = b.input.dy = 0; b.input.firing = false
+      b.player.update(dt, b.input)
+    } else b.update(dt, free)
     b.body.alive = b.alive
     b.body.vel.copy(b.player.vel)
     b.tag.visible = false // no text in the trailer
@@ -265,6 +328,9 @@ cine.draw = on => {
   c.render = on ? _render : () => {}
   cine.renderOff = !on
 }
+
+/** Camera-side tuning for a take (camDist, fovFlightBoost: the game's own dials). */
+cine.cfg = o => Object.assign(CFG, o)
 
 cine.run = (n, ms = 1000 / 60) => { for (let i = 0; i < n; i++) globalThis.__vt.step(ms) }
 
@@ -582,11 +648,115 @@ SHOTS.scope = o => {
     const head = s.model?.bones?.head
     if (head) head.getWorldPosition(camera.position).addScaledVector(s.bodyUp, 0.06)
     else camera.position.copy(s.pos).addScaledVector(s.bodyUp, 0.65)
-    _l.copy(camera.position).add(s.aimDir)
+    // At the point the round will reach: a bot fires down its aim from its
+    // body, a hand below this lens, so a scope parallel to the aim would sit
+    // the target under the crosshair by that much.
+    const tg = bot.target?.alive ? bot.target.player.pos.distanceTo(s.pos) : 80
+    _l.copy(s.pos).addScaledVector(s.aimDir, tg)
     camera.up.copy(s.bodyUp); camera.lookAt(_l)
     setFov(o.fov ?? 72 / (o.zoom ?? 4))
     F.copy(s.aimDir); U.copy(s.bodyUp).projectOnPlane(F).normalize(); R.crossVectors(F, U)
   }, end() { if (hidden) { delete hidden.player.muzzle; if (!hidden.down) hidden.player.mesh.visible = true } } }
+}
+
+/**
+ * Monotone cubic through keys [[t, v], ...] (v a number): smooth, no
+ * overshoot, flat at each end and at every turn. A bare number is constant.
+ */
+function keyed(k, t) {
+  if (!Array.isArray(k)) return k
+  const n = k.length
+  if (t <= k[0][0]) return k[0][1]
+  if (t >= k[n - 1][0]) return k[n - 1][1]
+  let i = 0
+  while (k[i + 1][0] < t) i++
+  const slope = j => (k[j + 1][1] - k[j][1]) / (k[j + 1][0] - k[j][0])
+  const tan = j => {
+    if (j === 0 || j === n - 1) return 0
+    const a = slope(j - 1), b = slope(j)
+    return a * b <= 0 ? 0 : 2 / (1 / a + 1 / b)
+  }
+  const h = k[i + 1][0] - k[i][0], u = (t - k[i][0]) / h
+  const u2 = u * u, u3 = u2 * u
+  return (2 * u3 - 3 * u2 + 1) * k[i][1] + (u3 - 2 * u2 + u) * h * tan(i) + (-2 * u3 + 3 * u2) * k[i + 1][1] + (u3 - u2) * h * tan(i + 1)
+}
+
+/**
+ * The opener's camera: round the subject in a frame of its own, every
+ * dimension on keys over the shot's seconds. `theta` is the angle (deg) from
+ * BEHIND (`back`, the way the leap will go, reversed) toward `up x back`; the
+ * frame's up turns from `up0` to `up1` over `upT`, so the face the pilot flies
+ * at comes round to be the floor before it lands there. `ahead` looks that
+ * far past the body, the way the game's own camera does, for the hand-over.
+ */
+SHOTS.hero = o => {
+  // Two frames, (back, up, side) at the start and at the end; the shot turns
+  // from one to the other over `upT`.
+  const basis = (b, u) => {
+    // Right-handed (back x up = z); `side` below is up x back, which is -z.
+    const up = V(u).normalize(), back = V(b).projectOnPlane(up).normalize(), z = new THREE.Vector3().crossVectors(back, up)
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(back, up, z))
+  }
+  const qa = basis(o.back, o.up0), qb = basis(o.back1 ?? o.back, o.up1 ?? o.up0), q = new THREE.Quaternion()
+  const up = new THREE.Vector3(), back = new THREE.Vector3(), side = new THREE.Vector3(), look = new THREE.Vector3()
+  let t = 0
+  return { update(dt) {
+    t += o.realtime ? 1 / 60 : dt // realtime: keys in seconds of output, however slow the sim runs
+    const s = subject(o.subject)
+    if (!s) return
+    const ut = o.upT ? ease((t - o.upT[0]) / (o.upT[1] - o.upT[0])) : 0
+    q.slerpQuaternions(qa, qb, ut)
+    back.set(1, 0, 0).applyQuaternion(q); up.set(0, 1, 0).applyQuaternion(q); side.set(0, 0, -1).applyQuaternion(q)
+    const th = keyed(o.theta, t) * Math.PI / 180, d = keyed(o.dist, t)
+    look.copy(s.pos).addScaledVector(up, keyed(o.lookUp ?? 0.9, t)).addScaledVector(back, -keyed(o.ahead ?? 0, t))
+    // `toward`: look that share of the way to another body, so both are in frame.
+    const other = o.toward && subject(o.toward)
+    if (other) look.lerp(other.pos, keyed(o.mix ?? 0.3, t))
+    camera.position.copy(s.pos).addScaledVector(back, Math.cos(th) * d).addScaledVector(side, Math.sin(th) * d).addScaledVector(up, keyed(o.height, t))
+    camera.up.copy(up); camera.lookAt(look)
+    camera.rotateZ(keyed(o.roll ?? 0, t))
+    setFov(keyed(o.fov ?? 50, t))
+  } }
+}
+
+/**
+ * The game's own chase camera, on anybody. camera.js imported a second time
+ * under its own URL is a second instance, with its own carried roll, boom and
+ * lens, run on the subject's body exactly as main.js runs it on yours: this is
+ * what that pilot's player would have seen. A bot never zooms. 'me' is the
+ * real thing, as the game drew it this frame.
+ */
+SHOTS.gamecam = o => {
+  if (o.subject === 'me') return { kind: 'gamecam', update() {
+    const g = cine.gamePose
+    camera.position.copy(g.p); camera.quaternion.copy(g.q); camera.up.set(0, 1, 0).applyQuaternion(g.q); setFov(g.fov)
+    cine.camGame = 1
+  } }
+  const cam = new THREE.PerspectiveCamera(CFG.fov, camera.aspect, camera.near, camera.far)
+  let mod = null
+  const ready = import(`/src/camera.js?for=${o.subject}`).then(m => { mod = m })
+  // `smooth` (deg/s): the camera follows the aim at no more than that, as a
+  // steadier hand would have turned it. A bot snaps its aim from target to
+  // target at 170 deg/s and more, which on a screen is a whip pan.
+  const aim = new THREE.Vector3(), up = new THREE.Vector3()
+  let proxy = null, seeded = false
+  return { kind: 'gamecam', ready, update(dt) {
+    const s = subject(o.subject)
+    if (!mod || !s) return
+    if (o.smooth) {
+      if (!seeded) { aim.copy(s.aimDir); up.copy(s.bodyUp); seeded = true }
+      const step = o.smooth * Math.PI / 180 * dt
+      for (const [v, w] of [[aim, s.aimDir], [up, s.bodyUp]]) {
+        const a = v.angleTo(w)
+        if (a > 1e-6) v.applyQuaternion(_q.setFromUnitVectors(_f.copy(v), _r.copy(w)).slerp(_slerp0, 1 - Math.min(1, step / a))).normalize()
+      }
+      proxy ??= new Proxy(s, { get: (t, k) => k === 'aimDir' ? aim : k === 'bodyUp' ? up : Reflect.get(t, k) })
+    }
+    mod.updateCamera(cam, o.smooth ? proxy : s, world, dt, null)
+    camera.position.copy(cam.position); camera.quaternion.copy(cam.quaternion)
+    camera.up.set(0, 1, 0).applyQuaternion(cam.quaternion)
+    setFov(cam.fov)
+  } }
 }
 
 /**
@@ -597,6 +767,7 @@ SHOTS.scope = o => {
  * position and field of view interpolated, orientation slerped. The game's
  * crosshair (cine.hud) fades with the game camera's share.
  */
+const _slerp0 = new THREE.Quaternion()
 SHOTS.seq = o => {
   const parts = o.parts.map(p => ({ ...p, cam: p.shot ? SHOTS[p.shot.type](p.shot) : null }))
   const A = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 72 }
@@ -607,7 +778,7 @@ SHOTS.seq = o => {
     if (part.cam) { part.cam.update(dt); out.p.copy(camera.position); out.q.copy(camera.quaternion); out.fov = camera.fov }
     else { out.p.copy(g.p); out.q.copy(g.q); out.fov = g.fov }
   }
-  return { update(dt) {
+  return { ready: Promise.all(parts.map(p => p.cam?.ready)), update(dt) {
     const t = n++ / 60
     let i = 0
     while (i + 1 < parts.length && parts[i + 1].at <= t) i++
@@ -616,7 +787,16 @@ SHOTS.seq = o => {
     const w = u * u * (3 - 2 * u) // eased
     if (w < 1 && prev) {
       pose(prev, dt, A); pose(cur, dt, B)
-      camera.position.copy(A.p).lerp(B.p, w)
+      const s = cur.around && subject(cur.around)
+      if (s) {
+        // Swing round the body rather than cut a chord through it: the offset's
+        // direction slerps, its length lerps.
+        _f.copy(A.p).sub(s.pos); _r.copy(B.p).sub(s.pos)
+        const la = _f.length(), lb = _r.length()
+        _q.setFromUnitVectors(_f.divideScalar(la), _r.divideScalar(lb))
+        _q.slerpQuaternions(_slerp0, _q, w)
+        camera.position.copy(_f.applyQuaternion(_q)).multiplyScalar(la + (lb - la) * w).add(s.pos)
+      } else camera.position.copy(A.p).lerp(B.p, w)
       camera.quaternion.copy(A.q).slerp(B.q, w)
       setFov(A.fov + (B.fov - A.fov) * w)
       cine.camGame = (prev.cam ? 0 : 1 - w) + (cur.cam ? 0 : w)
@@ -632,12 +812,13 @@ SHOTS.seq = o => {
   } }
 }
 
-cine.setShot = spec => {
+cine.setShot = async spec => {
   cine.shot?.end?.()
   cine.hudOpacity = 1
   camera.clearViewOffset()
   cine.shot = spec ? SHOTS[spec.type](spec) : null
   if (spec?.me != null) BR.player.mesh.visible = !!spec.me
+  await cine.shot?.ready
 }
 
 /** Where things are, for planning shots by hand. */
@@ -668,10 +849,24 @@ cine.hudSetup = ({ subject, scale = 2.2 } = {}) => {
   cine.hudState = { subject, el: hud, x: hud.querySelector('.x'), seen: cine.events.length, t: 1e9, kill: false }
 }
 
+const _hudAt = new THREE.Vector3()
 function hudUpdate(dt) {
   const h = cine.hudState
   if (!h) return
   h.el.style.opacity = (cine.hudOpacity ?? 1).toFixed(3)
+  // Your own crosshair is the middle of the screen, and your rounds go there
+  // (combat.shotDir). A bot's go down its aim from its body, and through a
+  // chase camera that line is not the middle: draw the mark where it lands.
+  const bot = h.subject !== 'me' && cine.bots.get(h.subject)
+  if (bot && cine.shot?.kind === 'gamecam') {
+    const s = bot.player, t = bot.target?.alive ? bot.target.player.pos : null
+    const hit = world.sweep(s.pos, s.aimDir, 400, s.host)
+    const d = t ? t.distanceTo(s.pos) : hit ? hit.distance ?? hit.point.distanceTo(s.pos) : 150
+    _hudAt.copy(s.pos).addScaledVector(s.aimDir, d)
+    camera.updateMatrixWorld()
+    _hudAt.project(camera)
+    if (_hudAt.z < 1) { h.el.style.left = ((_hudAt.x + 1) * 50).toFixed(3) + '%'; h.el.style.top = ((1 - _hudAt.y) * 50).toFixed(3) + '%' }
+  }
   for (; h.seen < cine.events.length; h.seen++) {
     const e = cine.events[h.seen]
     if (e.by !== h.subject) continue
@@ -700,7 +895,8 @@ function hideGameDom() {
 // these frames with a screenshot. Driven by cine.title(t), t in seconds from
 // the hit, never by CSS time: the page's clock is virtual and CSS's is not.
 
-cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '' } = {}) => {
+cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9 } = {}) => {
+  cine.titleFade = fade // seconds from the hit to the start of the last second, which goes to black
   hideGameDom()
   const css = document.createElement('style')
   css.textContent = `
@@ -735,7 +931,7 @@ cine.title = t => {
   if (t < 0) { e.box.style.opacity = 0; e.dim.style.opacity = 0; e.flash.style.opacity = 0; return }
   // The hit: a white flash off the boom, the title already there and settling.
   e.flash.style.opacity = (0.55 * Math.exp(-t / 0.09)).toFixed(3)
-  const end = cl((t - 3.9) / 1.0) // the last second goes to black
+  const end = cl((t - (cine.titleFade ?? 3.9)) / 1.0) // the last second goes to black
   e.dim.style.opacity = (0.5 + 0.5 * end).toFixed(3)
   e.box.style.opacity = (1 - end).toFixed(3)
   const s = 1.07 - 0.07 * out(t / 0.55)

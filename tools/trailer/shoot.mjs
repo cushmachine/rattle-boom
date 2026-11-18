@@ -50,6 +50,8 @@ async function open(browser) {
     await page.evaluate(pl => globalThis.cine.fly(pl.program, pl), plan.pilot)
     await page.evaluate(() => globalThis.cine.run(2)) // the deploy happens on the next step
   }
+  // Marks: bodies put on exact spots once everyone is in (cine.place).
+  for (const [who, spec] of Object.entries(plan.place ?? {})) await page.evaluate(([w, s]) => globalThis.cine.place(w, s), [who, spec])
   return { ctx, page }
 }
 
@@ -77,7 +79,19 @@ const jpeg = d => Buffer.from(d.slice(d.indexOf(',') + 1), 'base64')
 const browser = await chromium.launch({ headless: true, executablePath: EXE, args: ['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
 const pick = arg ? new Set(arg.split(',')) : null
 
-if (mode === 'scout') {
+if (mode === 'eval') {
+  // Run a script file in a fresh page of this plan (an async function body,
+  // with `cine`, `BR` and `args` in scope) and print what it returns as JSON.
+  const [, , file, ...rest] = process.argv.slice(2)
+  const { page, ctx } = await open(browser)
+  const body = readFileSync(file, 'utf8')
+  const res = await page.evaluate(async ([body, args]) => {
+    const fn = new Function('cine', 'BR', 'args', `return (async () => {\n${body}\n})()`)
+    return fn(globalThis.cine, globalThis.BR, args)
+  }, [body, rest])
+  console.log(JSON.stringify(res, null, 1))
+  await ctx.close()
+} else if (mode === 'scout') {
   const secs = +(arg ?? 120)
   const { page, ctx } = await open(browser)
   await page.evaluate(() => { globalThis.cine.logStates = true })
@@ -103,6 +117,7 @@ if (mode === 'scout') {
     await ff(page, take.at - pre)
     if (take.title) await page.evaluate(t => globalThis.cine.titleSetup(t), take.title)
     if (take.hud) await page.evaluate(h => globalThis.cine.hudSetup(h), take.hud)
+    if (take.cfg) await page.evaluate(c => globalThis.cine.cfg(c), take.cfg)
     await page.evaluate(s => globalThis.cine.setShot(s), take.shot)
     await page.evaluate(n => globalThis.cine.run(n), pre) // let the camera settle into its smoothing
     const startEv = await page.evaluate(() => { globalThis.cine.camLog = []; return globalThis.cine.events.length })

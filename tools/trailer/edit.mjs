@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process'
 const [planPath, mixPath, outPath] = process.argv.slice(2)
 const plan = JSON.parse(readFileSync(planPath, 'utf8'))
 const takes = [...plan.takes].sort((a, b) => a.T - b.T)
-const inputs = takes.flatMap(t => ['-i', join(plan.out, 'takes', `${t.name}.mp4`)])
+const inputs = takes.flatMap(t => ['-i', join(t.dir ?? plan.out, 'takes', `${t.name}.mp4`)]) // t.dir: a take shot under another plan
 const parts = takes.map((t, k) => `[${k}:v]trim=start_frame=0:end_frame=${t.frames},setpts=PTS-STARTPTS,fps=60[v${k}]`)
 const filter = [...parts, takes.map((_, k) => `[v${k}]`).join('') + `concat=n=${takes.length}:v=1:a=0,fade=t=in:st=0:d=0.8[v]`].join(';')
 const total = takes.reduce((n, t) => n + t.frames, 0)

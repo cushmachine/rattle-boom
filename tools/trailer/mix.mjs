@@ -23,15 +23,19 @@ const plan = JSON.parse(readFileSync(planPath, 'utf8'))
 const SFX = join(here, '../../assets/sfx')
 
 const LEN = 30, FPS = 60
-const QUIET_UNTIL = 12.5 - 2 / 60 // nothing but the score before the first shot (logged a frame before the cut)
-const TITLE_AT = 25        // the score's own boom carries the end card
+// Where the score has the room to itself: before the first shot that matters,
+// and from the boom that carries the end card. The plan can move both, and
+// say when the slow motion lifts the score again (mix.lift).
+const QUIET_UNTIL = plan.mix?.quietUntil ?? 12.5 - 2 / 60
+const TITLE_AT = plan.mix?.titleAt ?? 25
+const LIFT = plan.mix?.lift ?? 22.5
 
 // ------------------------------------------------------------ the cue sheet
 const cues = []
 for (const take of plan.takes) {
   // (A take that carries the end card still has a fight in it before the
   // card: TITLE_AT below is what keeps the gunfire off the card.)
-  const dir = join(plan.out, 'takes')
+  const dir = join(take.dir ?? plan.out, 'takes') // take.dir: a take shot under another plan
   if (!existsSync(join(dir, `${take.name}.events.json`))) continue
   const ev = JSON.parse(readFileSync(join(dir, `${take.name}.events.json`), 'utf8'))
   const cam = JSON.parse(readFileSync(join(dir, `${take.name}.cam.json`), 'utf8'))
@@ -43,6 +47,7 @@ for (const take of plan.takes) {
     const speed = msAt(take, e.i) / (1000 / 60)
     const slow = speed < 0.98
     if (slow && focus && !focus.includes(e.id ?? e.by) && !focus.includes(e.to)) continue
+    if (e.e === 'shot' && plan.mix?.skip?.includes(e.w)) continue // a gun the cut leaves out, even off screen
     const at = e.e === 'shot' ? e.o : e.at
     if (!at) continue
     const c = cam[Math.min(cam.length - 1, Math.max(0, e.i))]
@@ -51,6 +56,12 @@ for (const take of plan.takes) {
     if (e.e === 'shot') cues.push({ t, kind: e.w, gain, pan, rate, slow })
     else if (e.e === 'hit') cues.push({ t, kind: 'hit', gain: gain * 0.8, pan, rate, slow })
     else if (e.e === 'kill') cues.push({ t, kind: 'kill', gain, pan, rate, slow, head: e.head })
+    else if (e.e === 'thrust' && e.on) {
+      // The wrist thruster, for as long as it burns (to the matching off).
+      const off = ev.find(x => x.e === 'thrust' && !x.on && x.i > e.i)
+      const end = Math.min(take.frames, off ? off.i : take.frames)
+      cues.push({ t, kind: 'thrust', gain: 0.8, pan: 0, rate, slow, dur: (end - e.i) / FPS })
+    }
   }
 }
 cues.sort((a, b) => a.t - b.t)
@@ -90,7 +101,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const page = await browser.newPage()
 page.on('pageerror', e => console.log('[page error]', e.message))
 await page.setContent('<html><body></body></html>')
-const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT }) => {
+const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT }) => {
   const SR = 48000
   const ctx = new OfflineAudioContext(2, LEN * SR, SR)
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
@@ -120,8 +131,8 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
   mg.gain.setValueAtTime(1, 0)
   mg.gain.setValueAtTime(1, QUIET_UNTIL - 0.01)
   mg.gain.linearRampToValueAtTime(0.62, QUIET_UNTIL + 0.05)
-  mg.gain.setValueAtTime(0.62, 22.5)
-  mg.gain.linearRampToValueAtTime(0.85, 22.6)
+  mg.gain.setValueAtTime(0.62, LIFT)
+  mg.gain.linearRampToValueAtTime(0.85, LIFT + 0.1)
   mg.gain.setValueAtTime(0.85, TITLE_AT - 0.02)
   mg.gain.linearRampToValueAtTime(1, TITLE_AT)
   mus.connect(mg).connect(master)
@@ -190,6 +201,17 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
       tone(v, t, { type: 'square', f0: 320 * j * r, f1: 110 * r, glide: 0.03 / r, gain: 0.08 * k, attack: 0.001, dur: 0.05 / r, lp: 1400 })
       hiss(v, t + 0.04 / r, { f0: 3400 * j * r, Q: 4, gain: 0.07 * k, attack: 0.0005, dur: 0.018 / r })
       hiss(v, t + 0.003, { type: 'lowpass', f0: 2200 * r, f1: 260 * r, glide: 0.15 / r, Q: 0.7, gain: 0.24 * k, attack: 0.002, dur: 0.22 / r, rate: 0.9 * r })
+    } else if (c.kind === 'thrust') {
+      // A gas jet: band noise with a low roar under it, in and out softly.
+      const v = voice(c, 0.25), d = Math.max(0.15, c.dur)
+      const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 0.6
+      const lo = ctx.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 380
+      const g = ctx.createGain(), gl = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.16, t + 0.06); g.gain.setValueAtTime(0.16, t + d - 0.08); g.gain.linearRampToValueAtTime(0.0001, t + d)
+      gl.gain.setValueAtTime(0.0001, t); gl.gain.linearRampToValueAtTime(0.5, t + 0.08); gl.gain.setValueAtTime(0.5, t + d - 0.08); gl.gain.linearRampToValueAtTime(0.0001, t + d)
+      s.connect(f).connect(g).connect(v); s.connect(lo).connect(gl).connect(v)
+      s.start(t, rnd()); s.stop(t + d + 0.02)
     } else if (c.kind === 'hit') {
       const v = voice(c, wet * 0.5)
       sample(v, pick(['flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav']), t, { rate: r * j, gain: 1.1 })
@@ -211,7 +233,7 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
   const res = await ctx.startRendering()
   const enc = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   return { L: enc(res.getChannelData(0)), R: enc(res.getChannelData(1)), sr: SR }
-}, { cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT })
+}, { cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT })
 await browser.close()
 
 const L = new Float32Array(new Uint8Array(Buffer.from(out.L, 'base64')).buffer)
