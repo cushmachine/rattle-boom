@@ -135,7 +135,8 @@ export const CFG = {
   droneRespawn: false,    // Off: a dead drone STAYS dead, and clearing the
                           // range is something you finish. A constant trickle
                           // of replacements made every kill feel like nothing.
-                          // R brings a fresh wave once they are all down.
+                          // A fresh wave warps in a few seconds after the
+                          // last one goes down (main.js, WAVE_GAP).
   popLife: 0.35,          // the flash when one dies
 
   // --- optional rigged model (assets/player.glb) ---

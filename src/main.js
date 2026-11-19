@@ -11,7 +11,7 @@ import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
 import { Match, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
-import { applyMap, mapFromLocation, savedMap, MAPS } from './maps.js'
+import { applyMap, mapFromLocation, savedMap } from './maps.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -167,7 +167,6 @@ try {
 }
 
 // --- wiring -----------------------------------------------------------------
-const hud = document.getElementById('hud')
 const reticle = document.getElementById('reticle')
 const hitMark = document.getElementById('hitmark')
 const tunePanel = document.getElementById('tune')
@@ -199,28 +198,15 @@ input.onJump = () => {
   if (!inGame() || combat.down) return
   player.requestJump(aim)
 }
-// In a match R is a self-destruct rather than a free teleport: it costs you a
-// death, the same as it would in any deathmatch that lets you do it.
-// Never from the menu: an R that reached the window from a room's lobby was a
-// death on the board.
-input.onRespawn = () => {
-  if (!inGame()) return
-  if (net) combat.hurt(1e4, null, null)
-  // Range cleared: R is "go again", and you keep your rock — the new wave
-  // warps in round where you are standing. Not a spawn, but it is the start
-  // of the next go, so a class queued with C lands here too: otherwise the
-  // HUD would go on promising "next life" for a life that never comes.
-  else if (combat.cleared) { combat.newWave(); applyClass() }
-  // Through onRespawn like every other spawn, so a queued class lands here.
-  else { combat.onRespawn(); combat.revive() }
-}
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
 input.onWeapon = i => { if (inGame() && !combat.down) combat.selectWeapon(i) }
 input.onCycleWeapon = d => { if (inGame() && !combat.down) combat.cycleWeapon(d) }
-// Not from the start screen: an open tuner counts as in (isIn, below), so a T
-// there would have started the game.
+// The tuner is a dev tool: T opens it only with ?tune in the URL. Not from the
+// start screen: an open tuner counts as in (isIn, below), so a T there would
+// have started the game.
+const tuneKey = new URLSearchParams(location.search).has('tune')
 input.onToggleTune = () => {
-  if (!started) return
+  if (!tuneKey || !started) return
   tuneOpen = !tuneOpen
   tunePanel.style.display = tuneOpen ? 'block' : 'none'
   // Pointer lock owns the mouse, so the panel is unreachable while it's on.
@@ -777,7 +763,7 @@ function play(dt) {
   fx.update(dt)
   updatePlume(dt)
   updateReticle()
-  updateHud()
+  updateHud(dt)
   updateVitals(dt)
   updateIncoming(dt)
 }
@@ -1167,20 +1153,6 @@ function updateIncoming(dt) {
 }
 
 /**
- * The HUD's third line: the score. In a team room the two sides' totals lead
- * it, yours lit in its colour and the other dim, then your own kills and
- * deaths. Solo it is the drone count, Team or not.
- */
-function scoreLine() {
-  if (!net) return `<span class="dim">${combat.kills} killed   ${combat.dronesLeft}/${combat.targets.length} left   ${combat.hits}/${combat.shots} hits   ${combat.accuracy}%</span>\n`
-  const me = `${net.scores[net.you]?.k ?? 0} kills   ${net.scores[net.you]?.d ?? 0} deaths`
-  if (modeKey !== 'team') return `<span class="dim">${me}   ${combat.accuracy}% hits</span>\n`
-  const t = myTeam()
-  const side = i => `<b class="t${i}${i === t ? ' mine' : ''}">${TEAMS[i].name} ${net.teams?.[i] ?? 0}</b>`
-  return `${side(0)} <span class="dim">·</span> ${side(1)} <span class="dim">·   ${me}</span>\n`
-}
-
-/**
  * The round clock, top middle (index.html #clock), and the same time in the
  * in-game menu's LIVE line. Written only when the second changes.
  */
@@ -1197,42 +1169,26 @@ function updateClock() {
   igClock.textContent = text ? `${text} left` : ''
 }
 
-function updateHud() {
+// Solo, a cleared range rolls its next wave on its own after this long.
+const WAVE_GAP = 3
+let waveT = 0
+
+function updateHud(dt) {
   if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
 
-  // The last drone going down is the end of something, so say so — once, and
-  // keep saying it until R starts the next wave.
+  // The last drone going down is the end of something, so say so, and give
+  // it a beat before the next wave warps in round where you are standing.
+  // Not a spawn, but it is the start of the next go, so a class queued with C
+  // lands here too: otherwise the HUD would go on promising "next life" for a
+  // life that never comes.
   const clear = !net && combat.cleared
   if (clear !== rangeClear) {
     rangeClear = clear
-    banner.textContent = clear ? 'RANGE CLEAR — R FOR A NEW WAVE' : ''
+    waveT = WAVE_GAP
+    banner.textContent = clear ? 'RANGE CLEAR' : ''
     banner.classList.toggle('on', clear)
   }
-
-  let line2
-  switch (player.mode) {
-    case 'flying':
-      line2 = `${player.vel.length().toFixed(0)} m/s`
-      break
-    case 'approach':
-      line2 = 'crawling to the edge — SPACE or WASD to cancel'
-      break
-    case 'crouch':
-      line2 = 'set…'
-      break
-    default: {
-      const range = aim ? player.pos.distanceTo(aim.point) : 0
-      line2 = !aim ? 'no target'
-        : aim.blocked ? aim.reason
-        : aim.open ? 'open space — you will drift'
-        : `range ${range.toFixed(0)} m   flight ${(range / CFG.jumpSpeed).toFixed(2)} s`
-    }
-  }
-
-  hud.innerHTML =
-    `<span class="mode">${combat.down ? 'DOWN' : player.mode.toUpperCase()}</span>\n` +
-    `<span class="dim">${line2}</span>\n` + scoreLine() +
-    `<span class="dim">${MAPS[mapKey].label.toLowerCase()}${modeKey === 'team' ? ' · team' : ''} · seed ${world.seedText}</span>`
+  if (clear && (waveT -= dt) <= 0) { combat.newWave(); applyClass() }
 
   // Safety net. The room is closed, so this shouldn't fire.
   if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())

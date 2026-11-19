@@ -110,27 +110,29 @@
     100% { opacity: 0; transform: scale(1.6); }
   }
 
-  /* --- readouts --- */
-  #hud {
-    position: fixed; left: 16px; bottom: 16px; pointer-events: none;
-    text-shadow: 0 1px 3px #000; white-space: pre;
-  }
-  #hud .mode { color: var(--accent); font-weight: 700; }
-  #hud .dim { color: var(--dim); }
-
+  /* --- controls --- */
+  /* A standard legend: keycap, then the action, two pairs to a row. */
   #keys {
-    position: fixed; right: 16px; bottom: 16px; color: var(--dim);
-    pointer-events: none; text-align: right; text-shadow: 0 1px 3px #000; white-space: pre;
+    position: fixed; right: 16px; bottom: 16px; pointer-events: none;
+    display: grid; grid-template-columns: repeat(2, auto auto); align-items: center;
+    gap: 5px 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim);
+    text-shadow: 0 1px 3px #000;
+  }
+  #keys i { justify-self: end; display: flex; gap: 3px; font-style: normal; }
+  #keys span:nth-child(4n + 2) { margin-right: 14px; }
+  #keys kbd {
+    font: inherit; font-size: 10px; letter-spacing: .06em; color: var(--ink);
+    min-width: 17px; height: 17px; padding: 0 5px; box-sizing: border-box;
+    display: grid; place-items: center;
+    border: 1px solid #2a4060; border-radius: 2px; background: rgba(7, 12, 20, .72);
   }
 
   /* --- vitals --- */
-  /* Bottom-left, stacked above the mode readout, because that corner is
-     already where you look for state. The bar is wide and short rather than
-     tall: 14 hp of chip damage has to be visible as a step, not a nudge. */
-  /* bottom clears the four lines of #hud under it (16 + 4 x 19.5 = 94 px). It
-     was 82, from when #hud had three, and the heat bar sat across ATTACHED. */
+  /* Bottom-left, because that corner is where you look for state. The bar is
+     wide and short rather than tall: 14 hp of chip damage has to be visible as
+     a step, not a nudge. */
   #vitals {
-    position: fixed; left: 16px; bottom: 100px; width: 232px;
+    position: fixed; left: 16px; bottom: 16px; width: 232px;
     pointer-events: none; text-shadow: 0 1px 3px #000;
   }
   #vitals .cap {
@@ -310,12 +312,6 @@
   #downcls i.on { color: #05070c; background: var(--accent); }
   #down #downhint { margin-top: 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
 
-  #warn {
-    position: fixed; left: 50%; top: 62%; transform: translateX(-50%);
-    color: #ff6b6b; font-weight: 700; letter-spacing: .12em; display: none;
-    text-shadow: 0 1px 4px #000; pointer-events: none;
-  }
-
   /* --- tuning panel --- */
   #tune {
     position: fixed; right: 16px; top: 16px; width: 260px; padding: 14px 16px;
@@ -376,7 +372,7 @@
   /* Hidden while you play. main.js keeps body.menu in step with the pointer
      lock, and with the tuner, which frees the cursor without being the menu. */
   body:not(.menu) #gate { display: none; }
-  body.menu :is(#reticle, #hud, #vitals, #keys, #threats, #incoming, #hurt, #down, #banner, #roomstat) { display: none; }
+  body.menu :is(#reticle, #vitals, #keys, #threats, #incoming, #hurt, #down, #banner, #roomstat) { display: none; }
   #gate .sheet { margin: auto 0; width: min(452px, 100%); display: grid; gap: 20px; }
   @media (max-width: 760px) {
     #gate { background: rgba(5, 7, 12, .88); }
@@ -659,8 +655,6 @@
   /* The loadout's side picker, in the gate colours; only in a team room. */
   body:not(.teamroom) #loside { display: none; }
   #loside .seg button.on.t0, #loside .seg button.on.t1 { color: var(--team); box-shadow: inset 0 0 0 1px var(--team); background: color-mix(in srgb, var(--team) 14%, #0b1422); }
-  #hud b.t0, #hud b.t1 { color: color-mix(in srgb, var(--team) 40%, var(--dim)); font-weight: 600; letter-spacing: .06em; }
-  #hud b.mine { color: var(--team); text-shadow: 0 0 10px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
   /* A side on the board: a rule down its edge in the colour, its name and its
      total big on the header line. The total is the score; the rows are who
      got it. The leading side's total glows. */
@@ -724,22 +718,21 @@
     </div>
   </div>
 
-  <div id="hud"></div>
-
   <div id="down"><div><b>DOWN</b><span>respawning…</span>
     <div id="downcls"><i data-k="assault">ASSAULT</i><i data-k="marksman">MARKSMAN</i></div>
     <span id="downhint"></span>
   </div></div>
 
-  <div id="keys">WASD crawl, or nudge in flight · SHIFT walk · mouse aim · LMB fire · RMB zoom
-1 main · 2 pistol · wheel swaps — AR and pistol rounds FLY, the sniper is instant
-hold the trigger and it overheats: let go, or swap
-SPACE jump — crawls to the edge first if it must · Q/E roll
-TAB scores (in a room) · R respawn (a self-destruct in a room)
-C swap class for your next life · T tuning (frees the cursor)
-ESC back to the room — it does not pause</div>
-
-  <div id="warn">OFF THE FIELD — PRESS R</div>
+  <!-- Key, then what it does, and nothing else: how a thing behaves is for
+       playing to teach, not for a corner of the screen to narrate. -->
+  <div id="keys">
+    <i><kbd>WASD</kbd></i><span>MOVE</span>       <i><kbd>MOUSE</kbd></i><span>AIM</span>
+    <i><kbd>SHIFT</kbd></i><span>WALK</span>      <i><kbd>LMB</kbd></i><span>FIRE</span>
+    <i><kbd>SPACE</kbd></i><span>JUMP</span>      <i><kbd>RMB</kbd></i><span>ZOOM</span>
+    <i><kbd>Q</kbd><kbd>E</kbd></i><span>ROLL</span> <i><kbd>1</kbd><kbd>2</kbd></i><span>WEAPON</span>
+    <i><kbd>C</kbd></i><span>CLASS</span>         <i><kbd>WHEEL</kbd></i><span>SWAP WEAPON</span>
+    <i><kbd>TAB</kbd></i><span>SCORES</span>      <i><kbd>ESC</kbd></i><span>MENU</span>
+  </div>
 
   <div id="tune">
     <h2>Feel</h2>

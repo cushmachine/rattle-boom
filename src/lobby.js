@@ -128,8 +128,8 @@ function defaultName() {
  * decides whether that is the loadout (first time) or a resume.
  */
 export function wireMenu(onSolo) {
-  // The game's keys live on window: typing a name with an R in it must not
-  // respawn anybody, a T must not open the tuner, and a C must not swap class.
+  // The game's keys live on window: typing a name with a C in it must not
+  // swap class, and a 2 must not draw the pistol.
   const gate = $('gate')
   gate.addEventListener('keydown', e => e.stopPropagation())
   gate.addEventListener('keyup', e => e.stopPropagation())

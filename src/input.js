@@ -17,7 +17,6 @@ export class Input {
     this.firing = false
     this.ads = false          // right mouse held: zoom
     this.onJump = () => {}
-    this.onRespawn = () => {}
     this.onToggleTune = () => {}
     this.onClass = () => {}         // C: the other class, for your next life
     this.onWeapon = () => {}        // fn(index) — 1 and 2, outright
@@ -64,10 +63,11 @@ export class Input {
       if (e.repeat) return
       this.keys.add(e.code)
       if (e.code === 'Space') { e.preventDefault(); this.onJump() }
-      if (e.code === 'KeyR') this.onRespawn()
+      // T is the dev tuner, and does nothing unless the page asked for it
+      // (main.js, ?tune). There is no R: a reload key from muscle memory.
       if (e.code === 'KeyT') this.onToggleTune()
-      // C for class: under the left hand and not spoken for (WASD, Q/E, R, T
-      // and the digits are). It only ever queues: see main.js, applyClass.
+      // C for class: under the left hand and not spoken for (WASD, Q/E and the
+      // digits are). It only ever queues: see main.js, applyClass.
       if (e.code === 'KeyC') this.onClass()
       // Swapping has to be cheap and one-handed, and the left hand is spoken
       // for: Q/E roll, SHIFT walks, WASD crawls. The digits and the wheel are

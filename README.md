@@ -114,8 +114,8 @@ The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 
 Every star in the room — where it sits, how big it is, which way it is
 turned, even the grain of its texture — comes out of one 32-bit number. The
-HUD shows it, the tuner shows it, and `?seed=deadbeef` in the URL builds
-that exact room again. The tuner panel (**T**) has a box to type one in and a
+tuner shows it, and `?seed=deadbeef` in the URL builds that exact room
+again. The tuner panel (**T**, with `?tune` in the URL) has a box to type one in and a
 **roll** button for a room nobody has seen.
 
 That matters for two reasons. You can now hand someone a URL and they will be
@@ -148,8 +148,7 @@ the rock table rather than the seed.
 | `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
-| `R` | respawn on a random rock — in a room, a self-destruct that counts as a death |
-| `T` | tuning panel — frees the cursor so you can reach it |
+| `T` | tuning panel, only with `?tune` in the URL — frees the cursor so you can reach it |
 | `ESC` | the in-game menu — RESUME, the room, the host's map and round controls, switch room; the room carries on without you (`?solo` pauses) |
 
 ## The start screen
@@ -217,8 +216,7 @@ One crosshair, pinned to the middle of the screen and always the same size.
 Whatever is under it is what a shot hits and where a jump goes: `resolveAim` in
 `main.js` casts one ray out of the camera through the centre, and the round
 flies from your body to that point (`Combat.shotDir`) while a jump heads for the
-first rock along it. There is no ring on the rock any more (removed 2026-10-06);
-the HUD still gives the jump's range and flight time.
+first rock along it. There is no ring on the rock any more (removed 2026-10-06).
 
 - **centre dot lit** — you are gripping a rock and `SPACE` goes straight to the
   rock under the crosshair.
@@ -323,9 +321,10 @@ round trip for the victim to say so. The victim's client still decides; a
 wrong guess brings the body back after 1.5 s.
 
 Ten drones drift the room at 12 m/s, bouncing off the walls and the rocks;
-shoot one and it pops and STAYS popped. Clear all ten and the range says so;
-**R** then warps a fresh wave in 45–120 m round you. (`droneRespawn` in
-config.js brings back the old trickle of replacements, if anyone wants it.) Hits, shots and accuracy are on the HUD.
+shoot one and it pops and STAYS popped. Clear all ten and the range says so,
+then three seconds later warps a fresh wave in 45–120 m round you.
+(`droneRespawn` in config.js brings back the old trickle of replacements, if
+anyone wants it.)
 
 The shot leaves your body and converges on whatever is under the crosshair, so
 what you see is what you hit; the gun is posed along that same line. The round
@@ -424,7 +423,7 @@ round, so the clock survives the room hibernating.
   Each side **spawns near its own gate**: on the stars nearest it, of the ones
   nearer it than the other gate (in Corner, the ones down its own arm). The
   score is the side's total, the bigger one when the clock runs out wins,
-  shown in the HUD's score line, on the TAB board in two blocks with the totals
+  shown on the TAB board in two blocks with the totals
   big, and in the round-over banner in the winner's colour. Each side **wears
   its colour**: the light armour plates are dyed cyan or amber (the plate
   texture's own brightness keeps the shading and scuffs; the dark cloth stays
