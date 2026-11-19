@@ -9,9 +9,8 @@ export class Input {
     this.keys = new Set()
     this.dx = 0
     this.dy = 0
-    // Not false outright: PLAY SOLO can take the lock while main.js is still
-    // awaiting the bloom import, before this exists, and then no
-    // pointerlockchange is coming to say so.
+    // Read, not assumed false: a lock taken before this existed (main.js
+    // awaits the room and the bloom import first) sends no pointerlockchange.
     this.locked = document.pointerLockElement === canvas
     this.suppressGate = false // tuning panel is up: the cursor is free, but it is not the menu
     this.firing = false

@@ -5,8 +5,8 @@ import { choice } from './prefs.js'
 // still decides where every star goes inside it, and which way each one is
 // turned, so a (map, seed) pair names one arena. A room picks its map when it
 // is first opened and the server keeps it with the seed (server/worker.js), so
-// everyone who joins builds the same room. Solo plays whatever the menu has
-// selected, or ?map=.
+// everyone who joins builds the same room. Off a room (the landing's
+// backdrop, the dev tools) it is ?map=, or the last map this browser picked.
 //
 // Every star is a cube (2026-10-23). rockMin/rockMax/big* are HALF-SIDES. Blocks
 // lines them up with the walls; every other map has rockTilt, and each cube is
@@ -41,13 +41,11 @@ export const MAPS = {
     label: 'BLOCKS',
     roomHalf: 58, fieldRadius: 40, starCount: 14,
     rockMin: 4, rockMax: 8, rockGap: 6,
-    droneSpawnMin: 20, droneSpawnMax: 50,
   },
   compact: {
     label: 'COMPACT',
     roomHalf: 66, fieldRadius: 48, starCount: 18, rockTilt: true,
     rockMin: 3, rockMax: 6, rockGap: 7,     // 6-12 m; under 6 m a turned cube reads as a die
-    droneSpawnMin: 22, droneSpawnMax: 60,
   },
   // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
   // between the gates and a few more big ones round it, so the straight line
@@ -60,7 +58,6 @@ export const MAPS = {
     bigCentre: 20,            // half-side of the star at the origin: 40 m (was 20; Charles, 2026-10-26: twice as big)
     bigMin: 4.5, bigMax: 5.5, // the others, 9-11 m: what still fits round a 40 m centre
     bigCountMin: 2, bigCountMax: 4,
-    droneSpawnMin: 22, droneSpawnMax: 60,
   },
   // CORNER (2026-10-23): a tube. A junction and three square arms, along +X,
   // +Y and +Z, so no arm sees down another: from 2*armHalf past a mouth the
@@ -73,7 +70,6 @@ export const MAPS = {
     room: 'corner', junctionHalf: 22, armHalf: 14, armLen: 80,
     roomHalf: 102,            // the bounding half-extent, junctionHalf + armLen
     starCount: 9, rockTilt: true, rockMin: 3.5, rockMax: 5.5, rockGap: 5,
-    droneSpawnMin: 15, droneSpawnMax: 45,
   },
 }
 export const DEFAULT_MAP = 'blocks'

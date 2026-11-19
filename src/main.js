@@ -7,7 +7,7 @@ import { Combat, CLASSES } from './combat.js'
 import { attachModel, bodyReady } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
-import { seedFromLocation, formatSeed, randomSeed, mulberry32 } from './rng.js'
+import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
 import { Match, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
@@ -28,22 +28,17 @@ const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.
 
 // ?room=CODE joins a match BEFORE anything is built, because the room decides
 // the seed and the seed decides the arena. With no room, or a room that could
-// not be reached, this is the solo drone range and nothing below changes.
-// PLAY SOLO only exists behind ?solo: the loadout the first time, then a resume.
-wireMenu(() => started ? enter() : loadout.show())
+// not be reached, this is the landing: the arena is only its backdrop, and
+// nobody plays in it (the dev tools in tools/ drive it through BR).
+wireMenu()
 // `let`: the in-game menu can switch rooms in place (switchRoom, below).
 let net = await joinFromLocation()
-// A deathmatch is people shooting people. Drones stay home unless asked for.
-if (net && !new URLSearchParams(location.search).has('drones')) CFG.targetCount = 0
 
-// ?seed=1a2b3c4d rebuilds a room you have already seen; no seed means a new
-// one. The tuner panel shows it and can reroll it (buildSeedRow below).
-// The map sets the room's size and its rocks (src/maps.js): a room's comes
-// from the server, solo's from ?map= or the menu.
-// A room's host can change its game and map (lobby.js wireRoom), so in a room
-// all three are `let`: setArena below swaps them.
+// Off a room, the backdrop's seed, map and mode come from the URL (?seed=,
+// ?map=, ?mode=), which is how the dev tools pick an arena; a room's come
+// from the server. A room's host can change its game and map (lobby.js
+// wireRoom), so all three are `let`: setArena below swaps them.
 let mapKey = applyMap(net ? net.map : (mapFromLocation() ?? savedMap()))
-// Deathmatch or Team: a room's from the server, solo's from ?mode= or the menu.
 let modeKey = net ? modePref.resolve(net.mode) : modePref.picked('mode')
 let arenaObjects = scene.children.slice()
 let world = new World(scene, net ? net.seed : seedFromLocation())
@@ -56,8 +51,8 @@ if (net) world.play = mulberry32(randomSeed())
 const player = new Player(world)
 scene.add(player.mesh)
 const combat = new Combat(scene, world)
-// The camera IS the audio listener, so a drone's wind-up arrives from the
-// direction you have to turn. One call, not one a frame: sfx reads the camera's
+// The camera IS the audio listener, so a shot arrives from the direction you
+// have to turn. One call, not one a frame: sfx reads the camera's
 // matrix itself (src/audio.js).
 sfx.listen(camera)
 
@@ -141,8 +136,7 @@ function updatePlume(dt) {
 // --- no jump marker --------------------------------------------------------
 // There used to be a ring painted on the rock you were pointed at and a line
 // out to it. Both went (2026-10-06) for a fixed crosshair in the middle of the
-// screen that a jump and a shot both go to — see resolveAim. The HUD still says
-// how far the jump is and how long the flight.
+// screen that a jump and a shot both go to — see resolveAim.
 
 // --- bloom ------------------------------------------------------------------
 // Neon without bloom is just flat bright paint. Loaded dynamically so a CDN
@@ -184,11 +178,6 @@ const hpNum = document.getElementById('hpnum')
 const hurt = document.getElementById('hurt')
 const downPanel = document.getElementById('down')
 const wedges = [...document.querySelectorAll('#threats svg')]
-const arcs = [...document.querySelectorAll('#incoming svg')]
-const arcPaths = arcs.map(a => a.querySelector('path'))
-// Measured once: the dash that fills the arc is a fraction of its own length,
-// and getTotalLength forces layout, which is not something to do every frame.
-const arcLen = arcPaths.map(a => a.getTotalLength())
 
 let aim = null
 let tuneOpen = false
@@ -301,7 +290,6 @@ function flashSide() {
   sideEl.classList.add('on')
 }
 combat.onDamage = markThreat
-combat.onHit = flashHit
 // The HUD lights the held slot every frame (updateVitals). This fills in the
 // two names, which only change with the class, and flashes the strip on the
 // swap itself: a highlight moving one slot over is not something you notice
@@ -314,20 +302,17 @@ combat.onWeapon = w => {
 }
 
 // --- in, or not ---------------------------------------------------------------
-// Nothing runs against you until you are in (2026-10-23: a solo game used to
-// start behind the start screen, and the drones killed you while you were
-// still picking a class). Three states, read off the pointer lock every frame
-// (the loop, below):
+// Nothing runs against you until you are in. Three states, read off the
+// pointer lock every frame (the loop, below):
 //
-//   BACKDROP — never been in. The arena renders and the drones drift, but
-//              Combat is handed no player (no aim, no return fire, no health),
-//              your body stands on its rock with a camera circling it, and in
-//              a room it is not sent at all, so nobody can see it or shoot it.
+//   BACKDROP — never been in. The arena renders, but Combat is handed no
+//              player (no aim, no health), your body stands on its rock with
+//              a camera circling it, and the room is not sent it at all, so
+//              nobody can see it or shoot it.
 //   IN       — locked, or the tuner is up. The first frame of it is a spawn
 //              like any other (deploy): a fresh rock, the class you picked.
-//   MENU     — been in, ESC'd back out. Solo that is a pause: nothing steps.
-//              A room cannot pause for one person; it carries on, and the
-//              menu says so in red.
+//   MENU     — been in, ESC'd back out. A room cannot pause for one person;
+//              it carries on, and the menu says so in red.
 //
 // A test with no pointer lock gets IN by setting BR.input.locked = true, which
 // is also what input.held() reads.
@@ -336,13 +321,12 @@ const isIn = () => input.locked || input.suppressGate
 const inGame = () => started && isIn()
 if (net) document.body.classList.add('room')
 
-// Your class, one rule solo and in a room (2026-10-23). A pick — the menu's
-// class row, or C in the game — is for your NEXT LIFE: it lands at the next
-// spawn (applyClass, from every one of them: going in, a death, R, a new
-// round) and never mid-life, so nobody swaps mains in the middle of a fight.
-// In a room the pick also goes to the server ({ t: 'cls' }), which keeps it on
-// the roster for everyone's scoreboard. Solo used to swap on the spot; it
-// queues like a room now, and R is the instant way to take it.
+// Your class (2026-10-23). A pick — the loadout, the death screen, or C in the
+// game — is for your NEXT LIFE: it lands at the next spawn (applyClass, from
+// every one of them: going in, a death, a new round) and never mid-life, so
+// nobody swaps mains in the middle of a fight. The pick also goes to the
+// server ({ t: 'cls' }), which keeps it on the roster for everyone's
+// scoreboard.
 //
 // Ours, not read back off the roster: hello carried this same value, and the
 // roster's copy is a round trip behind a second C.
@@ -432,9 +416,8 @@ function deploy() {
   combat.revive()
 }
 
-// Your side in team mode, else null. Solo Team is CYAN, against the drones:
-// there are no bots solo (only a room's host runs them), so the drones are
-// the other side.
+// Your side in team mode, else null. Off a room (the dev tools' Team) it is
+// CYAN.
 const myTeam = () => modeKey !== 'team' ? null : net?.teamOf(net.you) ?? 0
 // Where you come back outside a match's own pick (match.spawnStar): any rock,
 // or in team mode one round your own gate.
@@ -446,7 +429,6 @@ function startStar() {
 }
 
 buildTuner()
-buildSeedRow()
 player.spawn(startStar())
 
 /** The match for the room this page is in now. */
@@ -630,10 +612,8 @@ renderer.setAnimationLoop(now => {
   if (nowIn && !started) deploy()
   showMenu(!nowIn)
   if (!started) backdrop(dt)
-  else if (nowIn || net) play(dt)
-  // else: solo, in the menu. Paused — nothing steps, the last frame is redrawn.
+  else play(dt) // in or in the menu: a room does not stop for you
   updateClock() // the HUD's and the in-game menu's, whichever is up
-  pauseSound(started && !nowIn && !net)
 
   followLamp()
   BR.preRender?.(dt)
@@ -642,22 +622,6 @@ renderer.setAnimationLoop(now => {
 
   BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
 })
-
-/**
- * Paused, every sound that holds goes quiet. The thruster is one looping voice
- * whose gain only player.update moves, so ESC (or a tab switch, which drops
- * the lock) mid-burn left it hissing at full under the menu; a drone's wind-up
- * is the other thing that sustains. One-shots just finish. The room tone is a
- * bed and stays.
- */
-let paused = false
-function pauseSound(now) {
-  if (now === paused) return
-  paused = now
-  if (!now) return
-  sfx.thrust(0)
-  sfx.cancelAll()
-}
 
 /**
  * Free the GPU side of objects that have left the scene: geometries,
@@ -701,7 +665,7 @@ const _odir = new THREE.Vector3()
 const _oat = new THREE.Vector3()
 function backdrop(dt) {
   player.update(dt, NO_INPUT)
-  combat.update(dt) // no player: drones drift, nothing aims, nothing hurts
+  combat.update(dt) // no player: rounds fly, nothing aims, nothing hurts
   match?.update(dt)
   fx.update(dt)
 
@@ -755,7 +719,7 @@ function play(dt) {
   aim = resolveAim()
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
-  // from the impact through combat.onHit.
+  // to the impact, by the match (flashHit, via its ui.onHit).
   if (input.firing && !combat.down) combat.fire(player)
   match?.update(dt)
   fadeBody()
@@ -763,9 +727,8 @@ function play(dt) {
   fx.update(dt)
   updatePlume(dt)
   updateReticle()
-  updateHud(dt)
+  updateHud()
   updateVitals(dt)
-  updateIncoming(dt)
 }
 
 // --- your own body in the way -----------------------------------------------
@@ -801,7 +764,7 @@ function play(dt) {
 // — arm over chest over thigh — and with depthWrite off those layers stack, so
 // 0.3 lands nearer 0.48 through the torso. depthWrite has to stay off anyway:
 // the body is drawn in the transparent pass, and turning it on would z-reject
-// every drone halo, bolt and marker BEHIND the ghost, which is precisely what
+// every round, streak and spray BEHIND the ghost, which is precisely what
 // you fade the body to be able to see. A body-only depth prepass would give one
 // clean layer; it is not worth a second scene object for it yet.
 let bodyFade = 1
@@ -986,15 +949,14 @@ function updateZoom(dt) {
 }
 
 let hitFlash = 0
-let rangeClear = false
-const banner = document.getElementById('banner')
 
 /**
- * Wired to combat.onHit rather than to fire()'s return value, because with a
- * travelling round the trigger and the impact are different moments — and that
- * gap is the AR's whole character: at 150 m you watch the round go and find out
- * 0.4 s later. A kill gets its own class and a longer flash, because now that
- * drones have a health pool, "I hit it" and "it is dead" are two results.
+ * Called by the match when one of your rounds lands (match.js, ui.onHit), not
+ * off fire()'s return value, because with a travelling round the trigger and
+ * the impact are different moments — and that gap is the AR's whole
+ * character: at 150 m you watch the round go and find out 0.4 s later. A kill
+ * gets its own class and a longer flash: "I hit it" and "it is dead" are two
+ * results.
  */
 function flashHit(killed) {
   hitFlash = killed ? 0.18 : 0.1
@@ -1034,7 +996,7 @@ function markThreat(fromWorld) {
   const deg = Math.atan2(_rel.x, -_rel.z) * 180 / Math.PI
 
   // Reuse the wedge already pointing about the same way rather than stacking a
-  // second one on top of it — two drones on the same flank is one arrow.
+  // second one on top of it — two shooters on the same flank is one arrow.
   let slot = threats.findIndex(t => t.life > 0 && Math.abs(angleGap(t.deg, deg)) < 22)
   if (slot < 0) slot = (nextWedge = (nextWedge + 1) % threats.length)
   threats[slot].deg = deg
@@ -1103,55 +1065,6 @@ function updateVitals(dt) {
   }
 }
 
-// --- incoming ---------------------------------------------------------------
-// A drone telegraphs for droneTell (0.85 s) before it fires. Behind you that
-// was worth nothing: the first you knew was the damage. This puts the wind-up
-// on the same compass as the damage arcs, one ring further out and white — see
-// the CSS in index.html for why those two things are what keeps them apart.
-const incoming = arcs.map(() => ({ t: null, flash: 0 }))
-const _inc = new THREE.Vector3()
-const _icam = new THREE.Quaternion()
-
-function updateIncoming(dt) {
-  _icam.copy(camera.quaternion).invert()
-
-  // Let go, died, or was shot off you: either way the wind-up is over. Pop the
-  // arc to full for a moment — THAT is the frame the bolt is in the air on, and
-  // it is the one you want to be moving on.
-  for (const s of incoming) {
-    if (s.t && (s.t.dead > 0 || s.t.charge <= 0)) { s.flash = 0.18; s.t = null }
-  }
-  for (const t of combat.targets) {
-    if (t.dead > 0 || t.charge <= 0 || incoming.some(s => s.t === t)) continue
-    // Prefer a slot that is not mid-flash, so a fresh wind-up never eats the
-    // pop from the shot that just left.
-    const free = incoming.find(s => !s.t && s.flash <= 0) ?? incoming.find(s => !s.t)
-    if (free) { free.t = t; free.flash = 0 }
-  }
-
-  for (let i = 0; i < incoming.length; i++) {
-    const s = incoming[i]
-    if (s.t) {
-      const k = Math.min(1, s.t.charge / CFG.droneTell)
-      // Same bearing maths as markThreat: camera space, horizontal only.
-      _inc.copy(s.t.mesh.position).sub(player.pos).applyQuaternion(_icam)
-      const drawn = arcLen[i] * (0.16 + 0.84 * k)
-      arcs[i].style.transform = `rotate(${Math.atan2(_inc.x, -_inc.z) * 180 / Math.PI}deg)`
-      arcPaths[i].style.strokeDasharray = `${drawn} ${arcLen[i]}`
-      arcPaths[i].style.strokeDashoffset = `${-(arcLen[i] - drawn) / 2}` // fills from the middle out
-      // Never faint: a wind-up you have to hunt for is the bug this fixes. It
-      // starts at 0.45 the frame the drone commits and blinks at the top.
-      arcs[i].style.opacity = k > 0.7 ? 0.74 + 0.26 * Math.sin(performance.now() / 40) : 0.45 + 0.5 * k
-    } else if (s.flash > 0) {
-      s.flash -= dt
-      arcPaths[i].style.strokeDasharray = 'none'
-      arcs[i].style.opacity = Math.max(0, s.flash / 0.18)
-    } else {
-      arcs[i].style.opacity = 0
-    }
-  }
-}
-
 /**
  * The round clock, top middle (index.html #clock), and the same time in the
  * in-game menu's LIVE line. Written only when the second changes.
@@ -1169,53 +1082,11 @@ function updateClock() {
   igClock.textContent = text ? `${text} left` : ''
 }
 
-// Solo, a cleared range rolls its next wave on its own after this long.
-const WAVE_GAP = 3
-let waveT = 0
-
-function updateHud(dt) {
+function updateHud() {
   if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
-
-  // The last drone going down is the end of something, so say so, and give
-  // it a beat before the next wave warps in round where you are standing.
-  // Not a spawn, but it is the start of the next go, so a class queued with C
-  // lands here too: otherwise the HUD would go on promising "next life" for a
-  // life that never comes.
-  const clear = !net && combat.cleared
-  if (clear !== rangeClear) {
-    rangeClear = clear
-    waveT = WAVE_GAP
-    banner.textContent = clear ? 'RANGE CLEAR' : ''
-    banner.classList.toggle('on', clear)
-  }
-  if (clear && (waveT -= dt) <= 0) { combat.newWave(); applyClass() }
 
   // Safety net. The room is closed, so this shouldn't fire.
   if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())
-}
-
-/**
- * Rebuilding the world in place would mean re-seating the player, the drones and
- * the camera on rocks that no longer exist, so the seed box reloads the page with
- * ?seed= instead. It costs a second and it cannot leave a stale reference behind.
- */
-function buildSeedRow() {
-  const box = document.getElementById('seedin')
-  const go = seed => {
-    const u = new URL(location.href)
-    u.searchParams.set('seed', formatSeed(seed))
-    location.href = u
-  }
-  const typed = () => parseInt(box.value.trim(), 16) || 0
-  box.value = world.seedText
-  // The game's keys are on window. Without this, typing a seed with an "e" in
-  // it closes the panel you are typing into.
-  box.addEventListener('keydown', e => {
-    e.stopPropagation()
-    if (e.key === 'Enter') go(typed())
-  })
-  document.getElementById('seedgo').addEventListener('click', () => go(typed()))
-  document.getElementById('seedroll').addEventListener('click', () => go(randomSeed()))
 }
 
 function buildTuner() {

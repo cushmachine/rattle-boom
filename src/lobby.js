@@ -19,14 +19,10 @@ const pickedMode = () => modePref.picked('mode')
 //              STARTs; everyone else sees the same rows read-only and waits.
 //   LOADOUT  — Assault or Marksman, once, right before your first spawn.
 //
-// The old solo drone range is still here behind `?solo` (its game and map
-// rows and PLAY SOLO), off the menu but not deleted.
-//
 // Everything in here is DOM. Nothing behind it runs against you until you
 // have been through the loadout (main.js, the loop).
 
 const $ = id => document.getElementById(id)
-const soloRange = () => new URLSearchParams(location.search).has('solo')
 
 function goRoom(code, map = null, mode = null) {
   const u = new URL(location.href)
@@ -43,13 +39,11 @@ function goRoom(code, map = null, mode = null) {
  * saves — highlighting the current choice on load must not pin it, or a change
  * of default never reaches anyone who has opened the game once.
  *
- * By default a click reloads with the choice in the URL, because solo is
- * already built from the old one (the map). `reload: false` is for a choice
- * that is passed on instead (a room's settings): the URL is rewritten in place
- * so a reload keeps it, and `onPick` hands the key over. Returns `light(key)`
- * for whoever has the real answer (the room) to relight it.
+ * A click rewrites the URL in place, so a reload keeps the choice, and
+ * `onPick` hands the key over (a room's settings). Returns `light(key)` for
+ * whoever has the real answer (the room) to relight it.
  */
-function picker(el, entries, current, save, param, { reload = true, onPick } = {}) {
+function picker(el, entries, current, save, param, onPick) {
   const buttons = []
   const light = k => {
     for (const b of buttons) {
@@ -62,9 +56,8 @@ function picker(el, entries, current, save, param, { reload = true, onPick } = {
     light(key)
     const u = new URL(location.href)
     u.searchParams.set(param, key)
-    if (reload) { location.href = u; return }
     history.replaceState(history.state, '', u)
-    onPick?.(key)
+    onPick(key)
   }
   for (const [key, e] of Object.entries(entries)) {
     const b = document.createElement('button')
@@ -123,11 +116,8 @@ function defaultName() {
   return 'Pilot-' + String((Math.random() * 900 + 100) | 0)
 }
 
-/**
- * Wire the landing. `onSolo` is PLAY SOLO's, which only `?solo` shows: main.js
- * decides whether that is the loadout (first time) or a resume.
- */
-export function wireMenu(onSolo) {
+/** Wire the landing: a callsign, then CREATE ROOM or a code and JOIN. */
+export function wireMenu() {
   // The game's keys live on window: typing a name with a C in it must not
   // swap class, and a 2 must not draw the pistol.
   const gate = $('gate')
@@ -137,19 +127,9 @@ export function wireMenu(onSolo) {
   name.value = savedName()
   name.placeholder = 'Pilot-000'
   const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
-  // On every keystroke, not only on change: a pick that reloads the page
-  // would otherwise take a name typed but not yet blurred with it.
+  // On every keystroke, not only on change: CREATE ROOM and JOIN leave the
+  // page, and would otherwise take a name typed but not yet blurred with them.
   name.addEventListener('input', keep)
-
-  // ?solo: the drone range's own game and map, as they were. They reload,
-  // because solo is built from them.
-  if (soloRange()) {
-    $('menu').hidden = false
-    $('solorow').hidden = false
-    picker($('maps'), MAPS, mapFromLocation() ?? savedMap(), saveMap, 'map')
-    picker($('modes'), MODES, pickedMode(), modePref.save, 'mode')
-    $('foothint').textContent = 'The solo drone range. ESC brings you back here.'
-  }
 
   // A new room starts on this browser's last game and map (or a ?map= /
   // ?mode= link's); its host can change both in the room.
@@ -163,7 +143,6 @@ export function wireMenu(onSolo) {
   }
   $('joingo').addEventListener('click', join)
   $('joinin').addEventListener('keydown', e => { if (e.key === 'Enter') join() })
-  $('solo').addEventListener('click', () => { keep(); onSolo() })
 }
 
 /**
@@ -206,8 +185,7 @@ export async function joinFromLocation() {
   if (!code) return null
   // The room has its own setup, so the landing's rows and buttons go.
   $('landing').hidden = true
-  $('menu').hidden = true
-  $('soloacts').hidden = true
+  $('landacts').hidden = true
   const name = savedName() || await askName()
   const status = $('gatestatus')
   status.textContent = `joining room ${code}…`
@@ -217,7 +195,7 @@ export async function joinFromLocation() {
   } catch (why) {
     status.textContent = ''
     $('landing').hidden = false
-    $('soloacts').hidden = false
+    $('landacts').hidden = false
     $('menuerr').textContent = `could not join ${code}: ${why}`
     return null
   }
@@ -319,8 +297,8 @@ export function wireRoom(getNet, onEnter) {
     if (!getNet().started || !document.body.classList.contains('started')) send(change)
     else { draft = { ...want(), ...change }; draw() }
   }
-  const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', { reload: false, onPick: mode => pick({ mode }) })
-  const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', { reload: false, onPick: map => pick({ map }) })
+  const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', mode => pick({ mode }))
+  const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', map => pick({ map }))
   const note = $('setupnote')
   const btn = $('enter')
   btn.addEventListener('click', onEnter)

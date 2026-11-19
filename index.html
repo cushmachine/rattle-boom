@@ -71,8 +71,8 @@
   #reticle.blocked .arm { opacity: .55; }
   #reticle.hit { --xh: #fff; }
   #reticle.hit .arm { box-shadow: 0 0 6px #ff3d6e; }
-  /* A drone has a health pool, so a connecting round and a kill are two
-     results. Listed after .hit because it only ever rides on top of it. */
+  /* A connecting round and a kill are two results. Listed after .hit
+     because it only ever rides on top of it. */
   #reticle.killed .arm { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
 
   /* --- hit marker ---
@@ -276,20 +276,6 @@
     filter: drop-shadow(0 0 5px #ff3d6e);
   }
 
-  /* A drone winding up a shot at you: the same compass, one ring further out,
-     and white rather than pink. Pink is damage you have already taken; white
-     is the hue the drone's own flare goes as it charges, so the two never read
-     as the same event. The arc FILLS as the tell runs — the ring says which way
-     to look and how long you have, which is the whole of the 0.85 s window. */
-  #incoming { position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
-  #incoming svg {
-    position: absolute; left: -210px; top: -210px; width: 420px; height: 420px; opacity: 0;
-  }
-  #incoming path {
-    fill: none; stroke: #f2fbff; stroke-width: 5.2; stroke-linecap: round;
-    filter: drop-shadow(0 0 9px #bfefff);
-  }
-
   /* --- down --- */
   #down {
     position: fixed; inset: 0; display: none; place-content: center;
@@ -329,23 +315,6 @@
   #tune .row { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; }
   #tune .row b { color: var(--ink); font-weight: 600; }
   #tune input { width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
-  #seedrow {
-    display: flex; gap: 5px; align-items: center;
-    margin: 0 0 12px; font-size: 11px; color: var(--dim);
-  }
-  #seedrow input {
-    width: 84px; flex: none; margin: 0; padding: 3px 5px;
-    font: inherit; font-family: ui-monospace, SFMono-Regular, monospace;
-    background: #0b1220; color: var(--ink);
-    border: 1px solid #23364f; border-radius: 3px;
-  }
-  #seedrow button {
-    font: inherit; padding: 3px 7px; cursor: pointer;
-    background: #16233a; color: var(--ink);
-    border: 1px solid #2b415f; border-radius: 3px;
-  }
-  #seedrow button:hover { background: #1e3050; }
-
   #tune .note { margin-top: 10px; color: var(--dim); font-size: 11px; line-height: 1.5; }
 
   /* --- start screen ---
@@ -372,7 +341,7 @@
   /* Hidden while you play. main.js keeps body.menu in step with the pointer
      lock, and with the tuner, which frees the cursor without being the menu. */
   body:not(.menu) #gate { display: none; }
-  body.menu :is(#reticle, #vitals, #keys, #threats, #incoming, #hurt, #down, #banner, #roomstat) { display: none; }
+  body.menu :is(#reticle, #vitals, #keys, #threats, #hurt, #down, #banner, #roomstat) { display: none; }
   #gate .sheet { margin: auto 0; width: min(452px, 100%); display: grid; gap: 20px; }
   @media (max-width: 760px) {
     #gate { background: rgba(5, 7, 12, .88); }
@@ -466,12 +435,11 @@
   #gate .leave { justify-self: start; height: auto; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; letter-spacing: .06em; }
   #gate .leave:hover { background: none; color: var(--ink); }
 
-  /* The same buttons say different things once you have been in: Play solo
-     comes back as Resume, Enter the fight as Back to the fight. body.started
-     is main.js's, set on the first spawn. */
+  /* The same buttons say different things once you have been in: START comes
+     back as Back to the fight. body.started is main.js's, set on the first
+     spawn. */
   body.started #gate .pre, body:not(.started) #gate .post { display: none; }
-  /* Under the panel: what ESC does here. Solo pauses. A room cannot, and says
-     so in the panel, right over the button that takes you back out. */
+  /* Under the panel: what to do next, until you have been in. */
   #gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
   #gate .aboutline { margin: 10px 0 0; }
   #gate #aboutbtn { padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .12em; text-decoration: underline; text-underline-offset: 3px; }
@@ -495,7 +463,6 @@
   #about a:hover { color: var(--accent); }
   #about form { display: flex; justify-content: flex-end; margin: 0; }
   #about button { font: inherit; padding: 6px 14px; letter-spacing: .12em; border: 1px solid var(--accent); border-radius: 3px; color: #05070c; background: var(--accent); font-weight: 700; cursor: pointer; }
-  body.room #gate .foot .solo { display: none; }
 
   /* Room settings a guest cannot touch: the same picker, read-only, with the
      host's choice still lit so everybody can see what is coming. */
@@ -692,13 +659,6 @@
     <svg viewBox="-60 -60 120 120"><path d="M-22 -51.5A56 56 0 0 1 22 -51.5"/></svg>
   </div>
 
-  <div id="incoming" aria-hidden="true">
-    <svg viewBox="-84 -84 168 168"><path d="M-30 -67.1A73.5 73.5 0 0 1 30 -67.1"/></svg>
-    <svg viewBox="-84 -84 168 168"><path d="M-30 -67.1A73.5 73.5 0 0 1 30 -67.1"/></svg>
-    <svg viewBox="-84 -84 168 168"><path d="M-30 -67.1A73.5 73.5 0 0 1 30 -67.1"/></svg>
-    <svg viewBox="-84 -84 168 168"><path d="M-30 -67.1A73.5 73.5 0 0 1 30 -67.1"/></svg>
-  </div>
-
   <div id="vitals">
     <div class="cap"><span>vitals</span><b id="hpnum">100</b></div>
     <div id="hpbar"><i id="hpghost"></i><i id="hpfill"></i></div>
@@ -736,15 +696,8 @@
 
   <div id="tune">
     <h2>Feel</h2>
-    <div id="seedrow">
-      <span>seed</span>
-      <input id="seedin" spellcheck="false" autocomplete="off" maxlength="8">
-      <button id="seedgo" title="rebuild the room from this seed">go</button>
-      <button id="seedroll" title="a room nobody has seen">roll</button>
-    </div>
     <div id="tune-sliders"></div>
-    <div class="note">surfaceSmooth is the edge-jolt dial. camRotSmooth is the nausea one.<br>
-       The seed builds the rocks — same seed, same room, so a bug you hit again.<br>T closes this and resumes.</div>
+    <div class="note">surfaceSmooth is the edge-jolt dial. camRotSmooth is the nausea one.<br>T closes this and resumes.</div>
   </div>
 
   <div id="gate">
@@ -760,12 +713,6 @@
              alone is a room with AI pilots in it. -->
         <div id="landing" class="rows">
           <label class="row"><span class="lab">callsign</span><input id="namein" maxlength="16" spellcheck="false" autocomplete="off"></label>
-        </div>
-
-        <!-- ?solo only: the old drone range, kept reachable but off the menu. -->
-        <div id="menu" class="rows" hidden>
-          <div class="row"><span class="lab">game</span><div id="modes" class="seg"></div></div>
-          <div class="row"><span class="lab">map</span><div id="maps" class="seg"></div></div>
         </div>
 
         <!-- First time through an invite link: a callsign before anything else. -->
@@ -784,9 +731,8 @@
           <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
         </div>
 
-        <div id="soloacts" class="rows acts">
+        <div id="landacts" class="rows acts">
           <div class="row"><span class="lab">play</span><button id="mkroom" class="primary">CREATE ROOM</button></div>
-          <div class="row" id="solorow" hidden><span class="lab"></span><button id="solo"><span class="pre">PLAY SOLO</span><span class="post">RESUME</span></button></div>
           <div class="row"><span class="lab">join</span><div class="pair wide">
             <input id="joinin" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
             <button id="joingo">JOIN</button>
@@ -805,7 +751,6 @@
 
       <p class="foot">
         <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
-        <span class="post solo">Paused. Nothing moves until you resume.</span>
       </p>
       <p class="aboutline"><button type="button" id="aboutbtn">about</button></p>
     </div>

@@ -221,8 +221,7 @@ const PINK = '#ff8aa6'
 
 const haloTex = new Map() // css colour -> texture, one per colour ever asked for
 /**
- * A faint glow round a body — the same trick the drones use, for the same
- * reason: a 1.7 m figure is fifteen pixels at 70 m in a 264 m room, and a
+ * A faint glow round a body: a 1.7 m figure is fifteen pixels at 70 m in a 264 m room, and a
  * fight you cannot find is not a fight. Depth-tested, so it does not give
  * away anybody behind a rock. Pink in a deathmatch, the team's colour in a
  * team game.

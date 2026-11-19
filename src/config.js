@@ -127,17 +127,6 @@ export const CFG = {
   fireInterval: 0.1,      // seconds between AR rounds, held down
   beamLife: 0.09,         // how long a bolt hangs in the air
   range: 2000,
-  targetCount: 10,
-  targetRadius: 2.4,
-  targetSpeed: 12,        // m/s, scaled 0.6-1.4x per target
-  targetRespawn: 1.2,     // seconds before a popped one comes back — only
-                          // with droneRespawn on
-  droneRespawn: false,    // Off: a dead drone STAYS dead, and clearing the
-                          // range is something you finish. A constant trickle
-                          // of replacements made every kill feel like nothing.
-                          // A fresh wave warps in a few seconds after the
-                          // last one goes down (main.js, WAVE_GAP).
-  popLife: 0.35,          // the flash when one dies
 
   // --- optional rigged model (assets/player.glb) ---
   modelScale: 0.93,       // the staged rig measures 1.83 units; this puts it at 1.7
@@ -171,7 +160,7 @@ export const CFG = {
   bigMax: 0,
   bigCountMin: 0,
   bigCountMax: 0,
-  // (Every map in src/maps.js overwrites these and the drone spawn shell, and a
+  // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
 
@@ -186,21 +175,6 @@ export const CFG = {
                           // whole trip back to cover.
   hpRegen: 22,            // hp/s once it starts. Near-dead to full in ~4.5 s.
   hpRespawn: 2,           // s down before you come back on another rock
-
-  // --- drones shooting back ---
-  // A health bar nothing shoots at is a number that never moves, so the drones
-  // fight. Every dial here exists to keep their fire READABLE: in range, line
-  // of sight, a charge-up you can see, and a bolt slow enough to cross.
-  droneDamage: 14,        // 7 bolts puts you down
-  droneRange: 95,         // m. Past this they ignore you — in a 264 m room
-                          // every drone in it would otherwise be shooting.
-  droneTell: 0.85,        // s of charge-up before the bolt leaves. THE dial:
-                          // this is the entire reaction window.
-  droneReload: 3.4,       // s between one drone's shots, scaled 0.7-1.3x each
-                          // time so ten of them never sync into a volley
-  droneBoltSpeed: 52,     // m/s. Slow on purpose — crawling at 6 m/s clears the
-                          // line over a 60 m flight, so cover isn't the only out.
-  droneHitRadius: 1.3,    // m around your centre that a bolt counts as a hit
 
   // --- rolling the view while you are gripping ---
   // Q/E twist the camera's carried up about the aim axis when attached (see
@@ -251,15 +225,15 @@ export const CFG = {
   sfxRoom: 0.5,           // the low bed under everything, so silence never
                           // reads as a bug. Meant to be felt, not heard
   sfxReverb: 0.45,        // wet level on the shared procedural impulse. Past
-                          // about 0.7 the tail smears the drone tell's
-                          // DIRECTION, which is the one thing sound is here for
+                          // about 0.7 the tail smears a shot's DIRECTION,
+                          // which is the one thing sound is here for
   sfxVoices: 64,          // cap on simultaneous one-shots in YOUR browser (each
                           // client mixes only what it hears). 26 was sized for
-                          // solo; a full room is your AR (~10) + everyone
+                          // one player; a full room is your AR (~10) + everyone
                           // else's, throttled to 30/s (~21) + impacts and hits.
                           // The top quarter is reserved for your own gun, hit
-                          // ticks and kills (see _busy). The wind-up tell and
-                          // taking damage ignore it on purpose
+                          // ticks and kills (see _busy). Taking damage ignores
+                          // it on purpose
 
   // --- running (the default; hold shift to walk) ---
   runSpeed: 1.5,          // multiplier on crawlSpeed, not a second speed: however
@@ -274,7 +248,7 @@ export const CFG = {
   readyAim: 1,            // the pose at REST, trigger up and standing still.
                           // 1 is shouldered, sights down the barrel, always —
                           // a soldier holding a rifle at his hip while he
-                          // drops sniper rounds into drones at 200 m read as
+                          // drops sniper rounds into people at 200 m read as
                           // a puppet. 0 brings back low ready. (2026-10-01)
   carryAim: 0.5,          // how much of the firing pose a moving soldier wears
                           // with the trigger up. Full sights down the barrel;
@@ -366,23 +340,21 @@ export const CFG = {
   // is what makes carrying both a choice — a fast gun and a slow gun with the
   // same instant ray is one gun with two sliders.
   //
-  // arBoltSpeed is the load-bearing number, and it is set from the room rather
-  // than from taste. A crossing drone does targetSpeed (12 m/s) and is
-  // targetRadius (2.4 m) across, so an UNLED shot stops landing at the range
+  // arBoltSpeed is the load-bearing number, and it was set from the room rather
+  // than from taste, against the drones the game had then: a crossing target
+  // at 12 m/s and 2.4 m across, so an UNLED shot stops landing at the range
   // where the required lead exceeds the radius:
-  //     d* = arBoltSpeed * targetRadius / targetSpeed = 375 * 2.4 / 12 = 75 m
-  // That puts the crossover in the middle of the engagement band (droneRange is
-  // 95 m): point-blank you ignore it, past ~75 m you have to lead. At 150 m the
+  //     d* = arBoltSpeed * radius / speed = 375 * 2.4 / 12 = 75 m
+  // That put the crossover in the middle of the engagement band: point-blank
+  // you ignore it, past ~75 m you have to lead. At 150 m the
   // flight is 0.40 s and the lead is 4.8 m, which is 1.8 deg of mouse — a real
   // correction you can actually make. Slower and it becomes a mortar: at 200 m/s
   // a 150 m shot needs 9 m of lead and 0.75 s, long enough for the target to
   // bounce off a wall mid-flight. Faster and it stops being a projectile: at 800
-  // m/s the 150 m lead is 2.25 m, inside the drone, so leading never matters and
+  // m/s the 150 m lead is 2.25 m, inside the target, so leading never matters and
   // you have paid for hitscan with extra steps.
   arBoltSpeed: 490,       // m/s. THE dial. See the crossover maths above (worked
                           // at the old 375; +30% on 2026-10-08, per playtest)
-  arDamage: 25,           // 4 rounds kills a drone. Weak per round on purpose —
-                          // the AR's case is volume, not weight
   arTrail: 9,             // m of trail behind the head. It is the trail, not the
                           // head, that makes 375 m/s read as a moving THING: one
                           // 0.3 m dot at 8 rounds a second is a flickering pixel
@@ -392,13 +364,10 @@ export const CFG = {
   // and that gun was already an AR in everything but name.
   sniperInterval: 0.85,   // s between rounds. Slow enough that missing costs you
                           // the engagement, which is what makes stillness pay
-  sniperDamage: 100,      // one round, one drone (targetHp)
   sniperLinger: 0.30,     // s the thin thread hangs on after the bright core has
                           // gone (beamLife). Two stages, because an instant ray
                           // has no travel to watch — what sells it is that the
                           // line was THERE and is going
-  targetHp: 100,          // a drone's pool. Exists so that "heavy" and "weak"
-                          // are statements about the same target and not vibes
 
   // --- overheat, not a cooldown -------------------------------------------
   // Heat per round, shed per second, and you are locked out at 1 until it falls
@@ -432,8 +401,7 @@ export const CFG = {
                           // gives you one round per frame at the ceiling
 
   // --- player vs player ---------------------------------------------------
-  // Drones are glass so the guns feel strong; people are not. Per-weapon damage
-  // against another PLAYER (hpMax 100). The AR is a 15-round kill, 1.4 s held
+  // Per-weapon damage against another PLAYER (hpMax 100). The AR is a 15-round kill, 1.4 s held
   // at 10/s — long enough to turn round and fight back, which is the whole of
   // what makes a duel a duel. The sniper is two bodies, or one and a burst.
   arPlayerDamage: 20,
@@ -444,7 +412,6 @@ export const CFG = {
   // round it draws is its own (pistolTrail, combat.js roundLooks).
   // Slower and heavier per shot than the AR: a sidearm, not a third main.
   pistolInterval: 0.22,   // s between rounds, held. 4.5/s: you hear each one
-  pistolDamage: 34,       // drones: 3 rounds (targetHp 100)
   pistolPlayerDamage: 25, // 4 body rounds, 0.66 s held; 2 headshots
   pistolHeat: 0.125,      // 8 rounds held to lock. The plan said 0.12, which is 9
   pistolCool: 0.6,        // /s shed once pistolCoolDelay has passed
@@ -472,14 +439,6 @@ export const CFG = {
                           // hit count
   botFlightAim: 2,
 
-  // --- drone respawn ---------------------------------------------------------
-  // A popped drone comes back in a shell round YOU rather than anywhere in a
-  // 264 m cube: uniform over the room, most of them came back behind a rock or
-  // past the fog and the field simply looked like it was emptying out.
-  droneSpawnMin: 45,
-  droneSpawnMax: 120,
-  droneWarp: 0.55,        // s a fresh drone takes to grow in. Visible, audible,
-                          // and it cannot fire until it is done
 }
 
 // Which of the above get sliders, and their ranges. Order matters — the dials
@@ -515,7 +474,6 @@ export const TUNABLES = [
   ['jumpSpeed',      8,   90,  1],
   ['crawlSpeed',     1,   20,  0.5],
   ['crouchTime',     0,   0.6, 0.02],
-  ['targetSpeed',    0,   40,  1],
   ['fireInterval',   0.04, 0.5, 0.01],
   ['mouseSens',      0.0005, 0.006, 0.0001],
   ['rollSpeed',      0.5, 6,   0.1],
@@ -529,12 +487,6 @@ export const TUNABLES = [
   ['hpRegenDelay',   0,   8,   0.1],
   ['hpRegen',        0,   80,  1],
   ['hpRespawn',      0,   6,   0.25],
-  ['droneDamage',    0,   50,  1],
-  ['droneRange',     10,  260, 5],
-  ['droneTell',      0.1, 3,   0.05],
-  ['droneReload',    0.4, 12,  0.1],
-  ['droneBoltSpeed', 10,  160, 2],
-  ['droneHitRadius', 0.5, 5,   0.1],
   ['rollLevel',      0,   6,   0.1],
   ['sfxVolume',      0,   1,   0.02],
   ['sfxSamples',     0,   1,   1],
@@ -560,14 +512,11 @@ export const TUNABLES = [
   ['bodyFadeMin',    0,   1,   0.02],
   ['thrust',         0,   8,   0.1],
   ['arBoltSpeed',  120, 900, 5],
-  ['arDamage',       2, 100, 1],
   ['arTrail',        1,  40, 0.5],
   ['pistolTrail',    0.5, 20, 0.5],
   ['arBoltRange',   50, 900, 10],
   ['sniperInterval', 0.1, 3, 0.05],
-  ['sniperDamage',  10, 200, 5],
   ['sniperLinger',   0,   1, 0.02],
-  ['targetHp',      10, 300, 5],
   ['arHeat',         0,  0.5, 0.005],
   ['arCool',         0,   2, 0.02],
   ['sniperHeat',     0,   1, 0.01],
@@ -579,7 +528,6 @@ export const TUNABLES = [
   ['arPlayerDamage', 1,  50, 1],
   ['sniperPlayerDamage', 10, 150, 5],
   ['pistolInterval', 0.05, 1, 0.01],
-  ['pistolDamage',    5, 150, 1],
   ['pistolPlayerDamage', 1, 100, 1],
   ['pistolHeat',      0,  1,   0.005],
   ['pistolCool',      0,  2,   0.02],
@@ -596,6 +544,4 @@ export const TUNABLES = [
   ['adsSens',        0.2, 2,  0.05],
   ['botAim',         0, 0.08, 0.002],
   ['botFlightAim',   0,  8, 0.25],
-  ['droneSpawnMin',  10, 150, 5],
-  ['droneSpawnMax',  30, 250, 5],
 ]

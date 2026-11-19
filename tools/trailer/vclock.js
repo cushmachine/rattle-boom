@@ -1,8 +1,9 @@
 // Injected before any page script (playwright addInitScript). Replaces the
 // browser's clock and frame pump with a virtual one, so the game advances
 // exactly as far as the capture script says per frame, however long a frame
-// takes to render and read back. Math.random is seeded too: with the solo
-// world's own seeded play stream, a take can be re-run frame for frame.
+// takes to render and read back. Math.random is seeded too: with the world's
+// own play stream (reseeded by cine.setup), a take can be re-run frame for
+// frame.
 //
 // Nothing runs until __vt.step(ms) is called: main.js's loop is a
 // requestAnimationFrame chain (three's setAnimationLoop), and rAF here only

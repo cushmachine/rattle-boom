@@ -11,15 +11,14 @@ every decision here:
 > feel like flying, or does it feel like drowning?
 
 What exists now: the movement, a rigged character, two weapons (a projectile AR
-and a hitscan sniper), ten drones that drift and shoot back, regenerating
-health, fully procedural spatial audio, and **online deathmatch**: rooms of up
+and a hitscan sniper), regenerating health, fully procedural spatial audio, and **online deathmatch**: rooms of up
 to eight, humans and AI pilots, in five-minute rounds. The gates are still
 scenery.
 
 ## Run it
 
 ```sh
-npm start          # static server, no rooms: the landing, and ?solo → http://localhost:8123
+npm start          # static server, no rooms: the landing only, for the tools/ checks → http://localhost:8123
 npm run dev        # rooms too: the real Worker locally → http://localhost:8787
 ```
 
@@ -90,7 +89,7 @@ arm-to-arm star jumps launch, the longest after 11.6 s of crawl).
 `tools/maps-check.mjs` checks every map headless against `npm start`: every
 wall lands, a crawl from every wall quad crosses its seam or rim cleanly (no
 hop, no stall, attached and inside, aim untouched, square on the next wall),
-the seat never jumps, drones stay inside, Corner's arms stay out of each
+the seat never jumps, Corner's arms stay out of each
 other's sight, the cubes still build six walls and twelve bars. It wants
 playwright installed outside the repo (see its header).
 
@@ -113,20 +112,16 @@ The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 ## The seed
 
 Every star in the room — where it sits, how big it is, which way it is
-turned, even the grain of its texture — comes out of one 32-bit number. The
-tuner shows it, and `?seed=deadbeef` in the URL builds that exact room
-again. The tuner panel (**T**, with `?tune` in the URL) has a box to type one in and a
-**roll** button for a room nobody has seen.
-
-That matters for two reasons. You can now hand someone a URL and they will be
-standing in the arena you are describing, so a bug report is reproducible. And
-it is the thing multiplayer needs first: the host sends four bytes, not a
-mesh.
+turned, even the grain of its texture — comes out of one 32-bit number. A
+room keeps its seed on the server, so everyone in it builds the same arena:
+the host sends four bytes, not a mesh. Off a room, `?seed=deadbeef` in the
+URL builds that exact arena again, which is how the checks in `tools/` pin
+one down.
 
 Under the hood there are two streams off the one seed. `world.rng` builds the
 room and is set to `null` the moment the build ends, so anything reaching for
 it later throws instead of silently shifting the next arena. `world.play` runs
-the rest — which rock you respawn on, where a drone pops in. The split is why
+the rest — which rock you respawn on. The split is why
 your tenth respawn cannot change what the same seed builds.
 
 Seeded geometry is reproducible on one engine, not guaranteed across them:
@@ -149,7 +144,7 @@ the rock table rather than the seed.
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
 | `T` | tuning panel, only with `?tune` in the URL — frees the cursor so you can reach it |
-| `ESC` | the in-game menu — RESUME, the room, the host's map and round controls, switch room; the room carries on without you (`?solo` pauses) |
+| `ESC` | the in-game menu — RESUME, the room, the host's map and round controls, switch room; the room carries on without you |
 
 ## The start screen
 
@@ -206,10 +201,6 @@ newcomer: its setup, or ENTER THE FIGHT and the loadout if it is playing.
 elements on both screens; they move between the setup panel and the in-game
 menu (`layoutRoom` in `lobby.js`).
 
-**The old solo range** is still there, off the menu: `?solo` puts its game
-and map rows and PLAY SOLO back on the landing. It is the drone range as it
-always was, and ESC pauses it.
-
 ## The crosshair
 
 One crosshair, pinned to the middle of the screen and always the same size.
@@ -250,12 +241,11 @@ the URL; the last pick is remembered (`rattleboom.class`).
 
 The three guns differ in kind (see the weapons block in `config.js`):
 
-- **AR** — a round that flies at 490 m/s, 10 a second. 4 rounds kill a drone,
-  5 kill a player. Past about 75 m you lead a crossing target.
-- **Sniper** — hitscan, one round every 0.85 s. One drone, or 60 of a
-  player's 100.
+- **AR** — a round that flies at 490 m/s, 10 a second. 5 rounds kill a
+  player. Past about 75 m you lead a crossing target.
+- **Sniper** — hitscan, one round every 0.85 s. 60 of a player's 100.
 - **Pistol** — a round on the AR's path, 4.5 a second and heavier per
-  shot: 3 rounds a drone, 4 a player (2 to the head). It locks after 8 rounds
+  shot: 4 rounds a player (2 to the head). It locks after 8 rounds
   held and is out for just under a second. A chunky sci-fi revolver with a
   red-dot sight, held out two-handed. Its round is its own: a short fat
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
@@ -299,7 +289,7 @@ lines, each fading out after five seconds.
 A round that hits rock or plating spits a short spray of sparks and a white-hot
 pinprick for a few frames (`_pop` in `combat.js`, `chip` in `fx.js`). It was a
 pink ball, which cut into the face it hit and read as a flat pink disc on the
-stone; a drone going up still blooms the old way.
+stone.
 
 Every round that connects snaps an X out round the crosshair, white for a
 chip and red for a kill, with a tick you can hear over the gunfire. A round
@@ -320,31 +310,13 @@ position, so the shooter can tell a round is lethal without waiting a network
 round trip for the victim to say so. The victim's client still decides; a
 wrong guess brings the body back after 1.5 s.
 
-Ten drones drift the room at 12 m/s, bouncing off the walls and the rocks;
-shoot one and it pops and STAYS popped. Clear all ten and the range says so,
-then three seconds later warps a fresh wave in 45–120 m round you.
-(`droneRespawn` in config.js brings back the old trickle of replacements, if
-anyone wants it.)
-
 The shot leaves your body and converges on whatever is under the crosshair, so
 what you see is what you hit; the gun is posed along that same line. The round
 is *drawn* from the gun in your hand. That's deliberate: it reads as a weapon
 being held rather than as a beam from your navel.
 
-Drones are small across a 132 m room or down a 100 m arm, so each carries an
-additive halo that holds up at 100 m and pulses slowly — movement in the corner
-of your eye is how you notice one drifting up behind you.
-
-They shoot back. 100 hp, 14 a bolt, 2.2 s of not being hit before it recharges
-at 22/s. Every shot is telegraphed for 0.85 s — the halo swells white-hot and
-draws a line to you — and line of sight is re-tested *at release*, so ducking
-behind a rock mid-charge cancels it outright. The bolt is slow and unled, so
-moving sideways beats it.
-
-In null-g "behind you" is most of a sphere, which makes a purely visual tell
-close to useless. Two things cover it: an incoming arc on the compass ring, and
-the charge sound, which is positioned in 3D at the drone. You should never eat
-a bolt you had no way to see or hear coming.
+Health is 100 and comes back on its own: 2.2 s without being hit, then
+22 a second.
 
 ## Multiplayer
 
@@ -431,9 +403,7 @@ round, so the clock survives the room hibernating.
   (`setTint` in `model.js`, `wear` in `avatar.js`; plain kit in a Deathmatch).
   Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and
-  still only show for `tagReveal` after it fires. Solo Team is you on CYAN at
-  the cyan gate, with the drones as the other side: solo has no bots, because
-  only a room's host runs them.
+  still only show for `tagReveal` after it fires.
 
 **Who decides what.** `server/worker.js` is one Durable Object per room and it
 is a relay with a scoreboard, nothing more — no physics runs on it. Each client
@@ -482,21 +452,20 @@ The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
 
 Guns, impacts and explosions are **recordings of the real thing**: AK-47
 singles for the AR, heavy rifles for the sniper, real bullet impacts and
-ricochets, a steel shooting-gallery target for a round into a drone, visceral
+ricochets, a steel shooting-gallery target under the kill sound, visceral
 bullet hits for taking one yourself, and real explosions for kills. All CC0
 from Freesound, one hit sliced out of each original; `assets/sfx/SOURCES.md`
 links every source. Each sound is a pool of variants picked at random with a
 few percent of pitch jitter, loudness-matched on load so no one file wins.
-The warp-in stays sci-fi (Kenney, CC0) on purpose. Everything else — the
+Everything else — the
 pistol, hit ticks, jumps, overheat — and anything whose file fails to load is synthesised
 at runtime in `src/audio.js`. `sfxSamples` in the tuner A/Bs recordings
 against synth. To try other sounds, drop files in `assets/sfx/` and edit
 `BANK` at the top of `audio.js`.
 
-The one that earns its place is the drone charge: it plays through a
-`PannerNode` at the drone's own position with the camera as listener, so it
-tells you *where*. Its swell follows the same curve as the visual halo, so ear
-and eye agree.
+Every sound out in the room plays through a `PannerNode` at its own position
+with the camera as listener, so it tells you *where* — and in null g,
+"behind you" is most of a sphere.
 
 The gotcha, and it is a nasty one: a source refuses `stop()` before `start()`,
 and both throw *after* the voice is booked. Over 300 shots that pinned 26 voices

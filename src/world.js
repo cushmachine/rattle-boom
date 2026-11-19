@@ -18,7 +18,7 @@ export class World {
     // Two streams off the one seed, and the split is the whole point.
     //
     //   rng   spent building the room, then thrown away
-    //   play  spawn picks, drone rolls — anything that happens while playing
+    //   play  spawn picks — anything that happens while playing
     //
     // Sharing one stream would mean your tenth respawn changed which numbers
     // the next build drew, so "same seed, same room" would only hold in a fresh
@@ -374,7 +374,7 @@ export class World {
 
       const mesh = new THREE.Mesh(geo, rockMat)
       mesh.position.copy(p)
-      // An OUTER bound: spawn probes and drone clearance read it.
+      // An OUTER bound: spawn probes read it.
       mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
@@ -436,24 +436,6 @@ export class World {
     for (const h of this.ray.intersectObjects(this.surfaces, false)) {
       if (h.object === ignore) continue
       return { object: h.object, point: h.point.clone(), normal: worldNormal(h) }
-    }
-    return null
-  }
-
-  /**
-   * First hit on ONE specific surface. The plain sweep returns whatever is
-   * nearest, which near a wall or a close neighbour can be something other
-   * than the rock you're gripping — and then the crawl probe wrongly decides
-   * you've run out of surface.
-   */
-  sweepFor(origin, dir, dist, target) {
-    this.ray.set(origin, dir)
-    this.ray.near = 0
-    this.ray.far = dist
-    for (const h of this.ray.intersectObjects(this.surfaces, false)) {
-      if (h.object === target) {
-        return { object: h.object, point: h.point.clone(), normal: worldNormal(h) }
-      }
     }
     return null
   }
@@ -625,46 +607,6 @@ export class World {
     return this.cells.some(c => inBox(c, p, margin))
   }
 
-  /**
-   * Bounce: if p has left every box (shrunk by `margin`), put it back into the
-   * nearest one and reverse vel on the axes it had to be moved along. For the
-   * one-box cube this is exactly the per-axis bounce it replaces.
-   */
-  keepInside(p, vel, margin = 0) {
-    if (this.inside(p, margin)) return
-    let best = null, bestD = Infinity
-    for (const c of this.cells) {
-      _lo.copy(c.min).addScalar(margin)
-      _hi.copy(c.max).subScalar(margin)
-      _cl.copy(p).clamp(_lo, _hi)
-      const d = _cl.distanceToSquared(p)
-      if (d < bestD) { bestD = d; best = _bk.copy(_cl) }
-    }
-    for (const k of AXES) {
-      if (best[k] !== p[k]) { p[k] = best[k]; vel[k] *= -1 }
-    }
-  }
-
-  /**
-   * A uniform point inside the room shrunk by `margin`: a box by volume, then
-   * a point in it, drawn again if an earlier box holds it too — the boxes
-   * overlap, and counting the overlap twice would crowd the junction.
-   */
-  randomInside(rng, margin = 0) {
-    const cells = this.cells
-    if (cells.length === 1) return randomInBox(cells[0], margin, rng)
-    const vol = b => Math.max(0, b.max.x - b.min.x - 2 * margin) *
-                     Math.max(0, b.max.y - b.min.y - 2 * margin) *
-                     Math.max(0, b.max.z - b.min.z - 2 * margin)
-    const total = cells.reduce((s, b) => s + vol(b), 0)
-    for (;;) {
-      let pick = rng() * total
-      const i = Math.max(0, cells.findIndex(b => (pick -= vol(b)) <= 0))
-      const p = randomInBox(cells[i], margin, rng)
-      if (!cells.slice(0, i).some(c => inBox(c, p, margin))) return p
-    }
-  }
-
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
   randomStar() {
     return this.stars[(this.play() * this.stars.length) | 0]
@@ -787,10 +729,6 @@ function settleOn(qs, R, x) {
   for (let i = 0; i < m; i++) if (Math.abs(quadDist(qs[i], x, _cc, _gn[i]) - R) > 1e-6) return false
   return true
 }
-const _lo = new THREE.Vector3()
-const _hi = new THREE.Vector3()
-const _cl = new THREE.Vector3()
-const _bk = new THREE.Vector3()
 const _nm = new THREE.Matrix3()
 const _q = new THREE.Vector3()
 const _cp = new THREE.Vector3()
@@ -936,8 +874,7 @@ const inBox = (c, p, margin) =>
 
 /** Uniform in a box shrunk by `margin`. */
 function randomInBox(c, margin, rng) {
-  // Centre plus (2u - 1) * half: the arithmetic the cube's drones always
-  // used, so a one-box room draws the very same points from the same stream.
+  // Centre plus (2u - 1) * half.
   const at = k => (c.min[k] + c.max[k]) / 2 + (rng() * 2 - 1) * ((c.max[k] - c.min[k]) / 2 - margin)
   return new THREE.Vector3(at('x'), at('y'), at('z'))
 }

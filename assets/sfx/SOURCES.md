@@ -21,13 +21,9 @@ All CC0 (public domain): no attribution required, safe to deploy. Listed anyway 
 | flesh_1.wav | [VisceralBulletImpacts.wav](https://freesound.org/people/u1769092/sounds/423301/) (Freesound) | u1769092 |
 | flesh_2.wav | [VisceralBulletImpacts.wav](https://freesound.org/people/u1769092/sounds/423301/) (Freesound) | u1769092 |
 | flesh_3.wav | [VisceralBulletImpacts.wav](https://freesound.org/people/u1769092/sounds/423301/) (Freesound) | u1769092 |
-| blast_0.wav | [Small Explosion](https://freesound.org/people/Cyberios/sounds/145788/) (Freesound) | Cyberios |
-| blast_1.wav | [small explosion](https://freesound.org/people/bevibeldesign/sounds/315826/) (Freesound) | bevibeldesign |
-| blast_2.wav | [Sharp Explosion 4 (of 5)](https://freesound.org/people/Rudmer_Rotteveel/sounds/336011/) (Freesound) | Rudmer_Rotteveel |
 | boom_0.wav | [explosion.wav](https://freesound.org/people/IdkMrGarcia/sounds/446625/) (Freesound) | IdkMrGarcia |
 | boom_1.wav | [Explosion 2.wav](https://freesound.org/people/Deganoth/sounds/165910/) (Freesound) | Deganoth |
 | boom_2.wav | [large explosion 1](https://freesound.org/people/V-ktor/sounds/482993/) (Freesound) | V-ktor |
-| forceField_00{0,1,2}.ogg | Sci-Fi Sounds (kenney.nl) | Kenney |
 
 Each WAV is one hit sliced out of the original, trimmed at -48 dB, faded and peak-normalised to -1 dBFS (scratchpad pipeline, see git history of this file for the date: 2026-10-01).
 | hup.mp3 | [Hup.mp3](https://freesound.org/people/MRdeadH/sounds/613568/) (Freesound), the HQ preview as published. Alternates if it doesn't land: [jump_grunt_01](https://freesound.org/people/arther1974/sounds/808213/), [808215](https://freesound.org/people/arther1974/sounds/808215/), [808216](https://freesound.org/people/arther1974/sounds/808216/) (all CC0) | MRdeadH |

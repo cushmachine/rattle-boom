@@ -1,13 +1,12 @@
-// Every sound in the room is synthesised here — oscillators, one shared noise
-// buffer, filters, envelopes. No assets: nothing to download, nothing to
-// license, nothing to 404 the way assets/player.glb does.
+// Every sound in the room comes through here: recorded samples where there are
+// some (below), and a synth — oscillators, one shared noise buffer, filters,
+// envelopes — under every one of them, so a sample that fails to load costs
+// its recording and never the sound.
 //
-// WHY it is not decoration. A drone telegraphs its shot with 0.85 s of visual
-// charge (POLISH.md), which is worth nothing when the drone is behind you — and
-// in a room with no world up, "behind you" is most of the sphere. The charge
-// tell is played through a PannerNode at the drone's own world position with
-// the camera as the listener, so the wind-up arrives from the direction you
-// have to turn towards. That is the whole reason this file exists.
+// WHY it is not decoration. Every sound out in the room is played through a
+// PannerNode at its own world position with the camera as the listener, so a
+// shot arrives from the direction you have to turn towards — and in a room
+// with no world up, "behind you" is most of the sphere.
 //
 // THE gotcha, and it is the first one everybody hits: an AudioContext is born
 // suspended and only a real user gesture may start it. We therefore create the
@@ -62,11 +61,9 @@ const BANK = {
   // snare drum. This layer stays down there whatever the pitch slider says.
   sniperBoom:  { files: ['sniper_boom.ogg'], gain: 1.1, jitter: 0, mix: 'sniperBass' },
   ricochet: { files: pool('ricochet', 6), gain: 1.3, jitter: 0.08 },  // a round into rock
-  ping:     { files: pool('ping', 2), gain: 1.3, jitter: 0.06 },      // a round into a drone
+  ping:     { files: pool('ping', 2), gain: 1.3, jitter: 0.06 },      // metal giving: under the kill sound
   flesh:    { files: pool('flesh', 4), gain: 1.8, jitter: 0.06 },      // a round into YOU
-  blast:    { files: pool('blast', 3), gain: 1.25, jitter: 0.05 },      // a drone going up
   boom:     { files: pool('boom', 3), gain: 3.0, jitter: 0.04 },      // a player going up
-  warp:     { files: ['forceField_000.ogg', 'forceField_001.ogg', 'forceField_002.ogg'], gain: 0.5, jitter: 0.03 },
   hup:      { files: ['hup.mp3'], gain: 0.9, jitter: 0, mix: 'hupMix', pitch: 'hupPitch' }, // you, jumping
 }
 
@@ -89,7 +86,6 @@ export class Sfx {
     this.freed = 0     // voices whose nodes have been disconnected
     this.live = 0      // voices currently holding nodes. made - freed - live == 0
     this.dropped = 0   // one-shots refused by the voice cap
-    this._charges = new Map()  // target object -> the sustained wind-up voice
     this._cam = null
     this._lastLaser = -1
     this._lastRemote = -1
@@ -200,8 +196,8 @@ export class Sfx {
 
     // One shared reverb, not one per sound. The room is a 264 m metal cube and
     // a dry click in it sounds like a menu, not a place — but the tail is kept
-    // short and quiet, because a long wash smears the drone tell's direction,
-    // which is the one thing here that has to stay readable.
+    // short and quiet, because a long wash smears a shot's direction, which is
+    // the one thing here that has to stay readable.
     this.wet = ctx.createGain()
     this.wet.gain.value = CFG.sfxReverb
     this.wet.connect(this.master)
@@ -337,7 +333,6 @@ export class Sfx {
       v.nodes.length = 0
       this.live--
       this.freed++
-      this._charges.delete(v.owner)
       if (v.timer) clearTimeout(v.timer)
     }
     // Insurance, not the plan: free() is idempotent, and a source whose onended
@@ -367,7 +362,7 @@ export class Sfx {
    * A panner at a world point. HRTF, not equalpower: the whole point is that
    * "behind and above" reads as behind and above, and equalpower only knows
    * left from right. inverse rolloff over a 264 m room with refDistance 8 so a
-   * drone at 100 m is present but plainly far.
+   * shot at 100 m is present but plainly far.
    */
   _pan(v, at) {
     const p = this.ctx.createPanner()
@@ -431,116 +426,6 @@ export class Sfx {
     if (this.live < cap) return false
     this.dropped++   // counted, not silent: a rising count means the cap is wrong
     return true
-  }
-
-  // ------------------------------------------------------- the drone wind-up
-
-  /**
-   * The one that earns the pass. A rising tone that peaks at release, panned
-   * at the drone and moved with it every frame. The swell is k^2, matching the
-   * halo in combat.js exactly, so what you hear and what you'd see if you were
-   * facing it are the same curve.
-   */
-  charge(owner, at, dur = CFG.droneTell) {
-    if (!this.ok || this.ctx.state !== 'running') return
-    if (this._charges.has(owner)) return
-    // The cap never refuses a tell: ten drones can wind up at once and the one
-    // behind you is precisely the one you must not lose.
-    const v = this._voice('charge')
-    v.owner = owner
-    this._charges.set(owner, v)
-
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
-    const pan = this._pan(v, at)
-
-    const g = ctx.createGain()
-    const bp = ctx.createBiquadFilter()
-    bp.type = 'bandpass'
-    bp.Q.value = 3.5
-    const osc = ctx.createOscillator()
-    osc.type = 'sawtooth'
-    const sub = ctx.createOscillator()
-    sub.type = 'sine'
-
-    const f0 = 150, f1 = 820
-    osc.frequency.setValueAtTime(f0, t0)
-    osc.frequency.exponentialRampToValueAtTime(f1, t0 + dur)
-    sub.frequency.setValueAtTime(f0 * 0.5, t0)
-    sub.frequency.exponentialRampToValueAtTime(f1 * 0.5, t0 + dur)
-    bp.frequency.setValueAtTime(f0 * 2, t0)
-    bp.frequency.exponentialRampToValueAtTime(f1 * 2.2, t0 + dur)
-
-    // k^2 in five segments rather than setValueCurveAtTime: a value curve
-    // locks the param, and a wind-up has to be cancellable mid-flight — the
-    // dodge is the whole reason the tell exists.
-    const peak = 0.34
-    g.gain.setValueAtTime(0.0001, t0)
-    for (let i = 1; i <= 5; i++) {
-      const k = i / 5
-      g.gain.linearRampToValueAtTime(0.0001 + peak * k * k, t0 + dur * k)
-    }
-
-    osc.connect(bp)
-    sub.connect(bp)
-    bp.connect(g)
-    g.connect(pan)
-    v.nodes.push(osc, sub, bp, g)
-    v.gain = g
-    v.osc = osc
-    v.sub = sub
-
-    osc.onended = v.free   // sub is disconnected by the same free()
-    const stopAt = t0 + dur + 0.6  // safety: a dropped release must not hang
-    osc.start(t0); osc.stop(stopAt)
-    sub.start(t0); sub.stop(stopAt)
-    return v
-  }
-
-  /** Follow the drone. Called every frame it is winding up. */
-  moveCharge(owner, at) {
-    const v = this._charges.get(owner)
-    if (v) this._move(v, at)
-  }
-
-  /** The wind-up let go: cut the tone hard and put a crack where it ended. */
-  release(owner, at) {
-    this._endCharge(owner, 0.015)
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
-    const ctx = this.ctx
-    const t0 = ctx.currentTime
-    const v = this._voice('release')
-    const pan = this._pan(v, at)
-    const g = ctx.createGain()
-    const o = ctx.createOscillator()
-    o.type = 'square'
-    o.frequency.setValueAtTime(1200, t0)
-    o.frequency.exponentialRampToValueAtTime(220, t0 + 0.1)
-    g.gain.setValueAtTime(0.26, t0)
-    g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.14)
-    o.connect(g); g.connect(pan)
-    v.nodes.push(o, g)
-    o.start(t0); o.stop(t0 + 0.15)
-    return this._ends(v, o)
-  }
-
-  /** Dodged, or the drone died mid-wind-up. Fade, don't cut: a cut is a click. */
-  cancel(owner) { this._endCharge(owner, 0.05) }
-
-  cancelAll() { for (const owner of [...this._charges.keys()]) this._endCharge(owner, 0.05) }
-
-  _endCharge(owner, fade) {
-    const v = this._charges.get(owner)
-    if (!v) return
-    this._charges.delete(owner)
-    if (v.dead) return
-    const t = this.ctx.currentTime
-    try {
-      v.gain.gain.cancelScheduledValues(t)
-      v.gain.gain.setTargetAtTime(0.0001, t, fade / 3)
-      v.osc.stop(t + fade)
-      v.sub.stop(t + fade)
-    } catch { v.free() }   // already stopped: just let the nodes go
   }
 
   /**
@@ -864,21 +749,16 @@ export class Sfx {
   // --------------------------------------------------------- hits and deaths
 
   /**
-   * A target coming apart, at the target. `size` 1 = a drone, 0.5 = a splash.
-   * Three layers: a sharp crackle on the front, a noise burst sweeping down, and
-   * a sine drop for a body — noise alone is a hiss, not a thing breaking.
+   * A round into the room, at `at`. The ricochet recordings, or without them
+   * a synth: a sharp crackle on the front, a noise burst sweeping down, and a
+   * sine drop under it — noise alone is a hiss, not a thing breaking.
    */
-  /**
-   * Something got hit, at `at`. `kind` says what: 'blast' a drone dying,
-   * 'ping' a round into a drone that survives it, 'ricochet' a round into the
-   * room. Left out, it is read off the size the way the synth always was.
-   */
-  pop(at, size = 1, kind = null) {
+  pop(at, size = 1) {
     if (!this._live() || this._busy()) return
     const t0 = this.ctx.currentTime
     const v = this._voice('pop')
     const pan = this._pan(v, at)
-    const rec = this._sample(v, kind ?? (size >= 0.9 ? 'blast' : 'ricochet'), pan, t0, Math.min(1.2, 0.6 + size * 0.4))
+    const rec = this._sample(v, 'ricochet', pan, t0, Math.min(1.2, 0.6 + size * 0.4))
     if (rec) return this._ends(v, rec)
     const dur = 0.3 * size + 0.1
     this._hiss(v, pan, t0, { type: 'highpass', f0: 3800, gain: 0.22 * size, attack: 0.0006, dur: 0.03, rate: 1.3 })
@@ -912,26 +792,6 @@ export class Sfx {
   }
 
   /**
-   * The kill confirm. A crunch and a low pop for the weight, then a bright
-   * rising fifth (A5 -> E6) for the reward — the part your hindbrain learns to
-   * want. Not panned: the drone's own pop() is already in the room; this is the
-   * scoreboard talking.
-   */
-  hit() {
-    if (!this._live() || this._busy(true)) return
-    const t0 = this.ctx.currentTime
-    const v = this._voice('hit')
-    const out = this._out(v, 0.25)
-    this._hiss(v, out, t0, { type: 'lowpass', f0: 3200, f1: 380, glide: 0.15, Q: 1.2, gain: 0.26, attack: 0.001, dur: 0.18, rate: 0.7 })
-    const low = this._tone(v, out, t0, { f0: 190, f1: 52, glide: 0.12, gain: 0.4, attack: 0.002, dur: 0.22 })
-    // The rising chime is the most arcade thing in the file. With recordings
-    // on, the drone's own crunch is the reward and the chime stays out of it.
-    if (CFG.sfxSamples > 0 && this.bank?.blast?.bufs.length) return this._ends(v, low)
-    this._tone(v, out, t0 + 0.03, { type: 'triangle', f0: 880, gain: 0.085, attack: 0.004, dur: 0.22 })
-    return this._ends(v, this._tone(v, out, t0 + 0.1, { type: 'triangle', f0: 1318.5, gain: 0.095, attack: 0.004, dur: 0.38 }))
-  }
-
-  /**
    * Taking a hit. A low thud, an octave and a half below anything your own gun
    * makes, so there is never a frame where you have to work out whose shot that
    * was — and panned at the bolt's origin, which is the same information the
@@ -952,25 +812,6 @@ export class Sfx {
     this._hiss(v, dest, t0, { type: 'lowpass', f0: 900, f1: 120, glide: 0.2, gain: 0.3 * size, attack: 0.001, dur: 0.22 })
     this._tone(v, dest, t0, { type: 'square', f0: 640, f1: 380, glide: 0.06, gain: 0.05 * size, attack: 0.001, dur: 0.09, lp: 1400 })
     return this._ends(v, this._tone(v, dest, t0, { f0: 110, f1: 42, glide: 0.28, gain: 0.55 * size, attack: 0.008, dur: 0.34 }))
-  }
-
-  /**
-   * Something materialising at `at` — a drone respawning, a player dropping in.
-   * A bandpassed whoosh opening upward over 0.45 s under a rising sine, and a
-   * sparkle of bright noise at the top: the arrival, panned, so you hear WHERE
-   * the new threat is before you have turned to see it.
-   */
-  warpIn(at) {
-    if (!this._live() || !at || this._busy()) return
-    const t0 = this.ctx.currentTime
-    const v = this._voice('warpIn')
-    const pan = this._pan(v, at)
-    const rec = this._sample(v, 'warp', pan, t0)
-    if (rec) return this._ends(v, rec)
-    this._hiss(v, pan, t0, { f0: 300, f1: 3600, glide: 0.45, Q: 2, gain: 0.26, attack: 0.38, dur: 0.55 })
-    this._tone(v, pan, t0, { f0: 420, f1: 1680, glide: 0.45, gain: 0.07, attack: 0.33, dur: 0.6 })
-    this._tone(v, pan, t0, { f0: 633, f1: 2530, glide: 0.45, gain: 0.04, attack: 0.33, dur: 0.6 })
-    return this._ends(v, this._hiss(v, pan, t0 + 0.42, { type: 'highpass', f0: 5000, gain: 0.13, attack: 0.004, dur: 0.2 }))
   }
 
   /**
@@ -996,7 +837,7 @@ export class Sfx {
    * short, sharp, saturated and the same every time, and that they cut through
    * a firefight. Four layers, all at once, 2D because it is a message to you:
    *   - a stapler-sharp transient on top (a few ms of bright noise),
-   *   - a metallic ping (the recorded drone ping, an armour plate giving),
+   *   - a metallic ping (the recorded ping, an armour plate giving),
    *   - a sub thump you feel more than hear,
    *   - and a bright two-note ring that hangs a moment, the reward.
    * Never busy-gated and never jittered.
@@ -1016,10 +857,8 @@ export class Sfx {
   }
 
   /**
-   * Another PLAYER dying, at their position. A drone pop scaled up with more of
-   * everything: a crackle, a deep sub, a long bandpass sweep down, and a tail of
-   * debris noise — a person coming apart has to be unmistakably bigger than a
-   * drone doing the same.
+   * Another PLAYER dying, at their position: a crackle, a deep sub, a long
+   * bandpass sweep down, and a tail of debris noise.
    */
   frag(at) {
     // Priority since 2026-10-08: a corpse coming apart is the end of a kill,
@@ -1256,7 +1095,6 @@ export class Sfx {
       room: !!this._roomGain,
       thruster: this._thrustGain ? +this._thrustGain.gain.value.toFixed(4) : null,
       listener: this.lpos ?? null,
-      charges: [...this._charges.values()].map(v => ({ name: v.name, pos: v.pos })),
     }
   }
 }
@@ -1267,9 +1105,9 @@ export class Sfx {
 // has to be a missing sound, never a dropped frame. Wrapping the entry points
 // once beats a try/catch at every call site in combat.js, and the log is fired
 // once so a fault is findable without flooding the console.
-for (const k of ['charge', 'moveCharge', 'release', 'cancel', 'cancelAll', 'laser',
+for (const k of ['laser',
   'pistol', 'rifle', 'shotAt', 'overheat', 'swap',
-  'pop', 'hit', 'hitMarker', 'kill', 'hup', 'damage', 'warpIn', 'playerDown', 'frag',
+  'pop', 'hitMarker', 'kill', 'hup', 'damage', 'playerDown', 'frag',
   'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]
   Sfx.prototype[k] = function (...a) {

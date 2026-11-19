@@ -31,7 +31,7 @@ export function step(inp = NO) {
   updateCamera(BR.camera, BR.player, BR.world, DT, { ads: 0, mag: 1 })
 }
 
-/** Make world.play (spawn directions, drones) repeatable. */
+/** Make world.play (spawn directions) repeatable. */
 export function reseed(n) { BR.world.play = mulberry32(n >>> 0) }
 
 /** Spawn on star i and let the camera's teleport frame and easing pass. */

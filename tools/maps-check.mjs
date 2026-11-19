@@ -14,7 +14,6 @@
 //   seat     the seat is continuous: 40 000 points within a crawl step of the
 //            walls, each against a point 2 mm off; the seat may move at most
 //            2.5x that (a hop at a saddle measured 93x before the fix)
-//   drones   60 s fixed-step: every live drone inside the room every step
 //   sight    Corner only: 200 point pairs per pair of arms, each more than
 //            2*armHalf + junctionHalf out, walls only: every one blocked
 //   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates
@@ -61,7 +60,7 @@ for (const map of maps) {
     BR.renderer.setAnimationLoop(null) // nothing steps the sim but us
     const { mulberry32 } = await import('./src/rng.js')
     const V = BR.camera.position.constructor
-    const W = BR.world, P = BR.player, C = BR.combat, CFG = BR.CFG, dt = 1 / 60
+    const W = BR.world, P = BR.player, CFG = BR.CFG, dt = 1 / 60
     const walls = W.surfaces.filter(s => !s.userData.convex)
     const out = { walls: walls.length, gates: W.gates.length, bad: [] }
     let neon = 0
@@ -154,17 +153,6 @@ for (const map of maps) {
       if (worst > 2.5) out.bad.push(`seat jumps ${worst.toFixed(1)}x near ${at.toArray().map(v => v.toFixed(2))}`)
     }
 
-    // --- drones
-    W.play = mulberry32(7)
-    for (const t of C.targets) C._respawn(t, true)
-    let outside = 0, steps = 0
-    for (let i = 0; i < 3600; i++) {
-      C.update(dt, null)
-      for (const t of C.targets) if (t.dead <= 0) { steps++; if (!W.inside(t.mesh.position)) outside++ }
-    }
-    out.droneSteps = steps
-    if (outside) out.bad.push(`drones outside the room on ${outside} of ${steps} steps`)
-
     // --- sight (Corner)
     if (CFG.room === 'corner') {
       const rng = mulberry32(99)
@@ -196,7 +184,7 @@ for (const map of maps) {
   const ok = r.bad.length === 0
   failed ||= !ok
   console.log(`${ok ? 'PASS' : 'FAIL'} ${map}: ${r.walls} walls, ${r.neon} bars, ${r.gates} gates; ` +
-    `${r.landed} landings, ${r.crawls} crawls over ${r.kinds.seam} seams and ${r.kinds.rim} rims, seat stretch ${r.stretch.toFixed(2)}x; ${r.droneSteps} drone steps` + (r.sight ? `; sight ${r.sight}` : ''))
+    `${r.landed} landings, ${r.crawls} crawls over ${r.kinds.seam} seams and ${r.kinds.rim} rims, seat stretch ${r.stretch.toFixed(2)}x` + (r.sight ? `; sight ${r.sight}` : ''))
   for (const m of r.bad.slice(0, 8)) console.log('   ' + m)
   await page.close()
 }

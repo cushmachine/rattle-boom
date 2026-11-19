@@ -1,6 +1,6 @@
-// The trailer's director, loaded into a running ?solo page by shoot.mjs.
+// The trailer's director, loaded by shoot.mjs into a page with no room.
 //
-// A cast of AI pilots in the solo backdrop (no server, no drones): real Bots,
+// A cast of AI pilots in the landing's backdrop (no server): real Bots,
 // wired into Combat the way Match wires a host's bots, so they fight each
 // other with the game's own guns, hits and corpses. With vclock.js in front of
 // the page, the whole thing is a pure function of the seed and the frame
@@ -49,8 +49,9 @@ function spawnStar(id, team) {
 
 cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, lamps = true } = {}) => {
   globalThis.__vt.reseed(seed)
-  for (const t of combat.targets) scene.remove(t.mesh)
-  combat.targets.length = 0
+  // The world's play stream too, so where the cast spawns depends on the seed
+  // alone and not on whatever the page drew from it while it booted.
+  world.play = mulberry32((seed * 2654435761) >>> 0)
   BR.player.mesh.visible = !!me
 
   for (let i = 0; i < count; i++) {

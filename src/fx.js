@@ -131,18 +131,6 @@ export class Fx {
     for (let i = 0; i < nd; i++) this._drop(at, cone(_s, dir, 0.6), 2 + Math.random() * 4, 0.35 + Math.random() * 0.3, 0.012 + Math.random() * 0.01)
   }
 
-  /** Sparks every direction at once: a drone going up. `drops` adds droplets. */
-  burst(at, k = 1, drops = false) {
-    for (let i = 0; i < 70 * k; i++) {
-      _v.randomDirection()
-      this._spark(at, _v, 5 + Math.random() * 22, 0.3 + Math.random() * 0.5)
-    }
-    for (let i = 0; drops && i < 14 * k; i++) {
-      _v.randomDirection()
-      this._drop(at, _v, 1 + Math.random() * 6, 0.6 + Math.random() * 0.5, 0.014 + Math.random() * 0.012)
-    }
-  }
-
   /** A round chipping rock or plating: a short spit of sparks every way. */
   chip(at, k = 0.5) {
     for (let i = 0; i < Math.round(16 * k); i++) {
