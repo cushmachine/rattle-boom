@@ -145,6 +145,7 @@ the rock table rather than the seed.
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
 | `T` | tuning panel, only with `?tune` in the URL — frees the cursor so you can reach it |
 | `ESC` | the in-game menu — RESUME, the room, the host's map and round controls, switch room; the room carries on without you |
+| `CAPS LOCK` | in the game, the controls list for as long as the lock is on; the HUD's bottom-right corner shows only this key. The menus' **controls** link opens the same list |
 
 ## The start screen
 
@@ -157,10 +158,11 @@ for both (2026-11-17: the monospace title "lacked any character or
 gravitas"). Everything else on the screens stays monospace.
 
 1. **Landing** — your callsign (remembered, `rattleboom.name`), then
-   **CREATE ROOM**, or a room code and **JOIN**. Nothing else, bar a small
-   **about** link under it: who made it and whose work is in it (the pilot,
-   the guns, the sounds, three.js), a `<dialog>` in `index.html` that opens
-   before the game has even finished loading.
+   **CREATE ROOM**, or a room code and **JOIN**. Nothing else, bar two small
+   links under it, on this screen, the room's and the in-game menu:
+   **controls** (the key list) and **about** (who made it and whose work is in
+   it: the pilot, the guns, the sounds, three.js). Both are `<dialog>`s in
+   `index.html` that open before the game has even finished loading.
 2. **Room** — the code, the invite link, then the room's **game**
    (Deathmatch / Team) and **map**, the pilots, and **AI pilots − / +**. The
    host sets all of that and presses **START**; everybody else sees the same

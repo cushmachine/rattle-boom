@@ -110,22 +110,22 @@
     100% { opacity: 0; transform: scale(1.6); }
   }
 
-  /* --- controls --- */
-  /* A standard legend: keycap, then the action, two pairs to a row. */
-  #keys {
-    position: fixed; right: 16px; bottom: 16px; pointer-events: none;
-    display: grid; grid-template-columns: repeat(2, auto auto); align-items: center;
-    gap: 5px 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim);
-    text-shadow: 0 1px 3px #000;
-  }
-  #keys i { justify-self: end; display: flex; gap: 3px; font-style: normal; }
-  #keys span:nth-child(4n + 2) { margin-right: 14px; }
-  #keys kbd {
+  /* --- controls ---
+     One list, in the #controls dialog: opened from the menus, and in the
+     game brought up by CAPS LOCK (body.peek). The corner keeps only the key
+     that brings it up. */
+  :is(#keyhint, #controls) kbd {
     font: inherit; font-size: 10px; letter-spacing: .06em; color: var(--ink);
     min-width: 17px; height: 17px; padding: 0 5px; box-sizing: border-box;
     display: grid; place-items: center;
     border: 1px solid #2a4060; border-radius: 2px; background: rgba(7, 12, 20, .72);
   }
+  #keyhint {
+    position: fixed; right: 16px; bottom: 16px; pointer-events: none;
+    display: flex; align-items: center; gap: 8px; opacity: .75;
+    font-size: 11px; letter-spacing: .14em; color: var(--dim); text-shadow: 0 1px 3px #000;
+  }
+  body.peek #keyhint { opacity: 0; }
 
   /* --- vitals --- */
   /* Bottom-left, because that corner is where you look for state. The bar is
@@ -341,7 +341,7 @@
   /* Hidden while you play. main.js keeps body.menu in step with the pointer
      lock, and with the tuner, which frees the cursor without being the menu. */
   body:not(.menu) #gate { display: none; }
-  body.menu :is(#reticle, #vitals, #keys, #threats, #hurt, #down, #banner, #roomstat) { display: none; }
+  body.menu :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #banner, #roomstat) { display: none; }
   #gate .sheet { margin: auto 0; width: min(452px, 100%); display: grid; gap: 20px; }
   @media (max-width: 760px) {
     #gate { background: rgba(5, 7, 12, .88); }
@@ -441,17 +441,17 @@
   body.started #gate .pre, body:not(.started) #gate .post { display: none; }
   /* Under the panel: what to do next, until you have been in. */
   #gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
-  #gate .aboutline { margin: 10px 0 0; }
-  #gate #aboutbtn { padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .12em; text-decoration: underline; text-underline-offset: 3px; }
-  #gate #aboutbtn:hover { color: var(--ink); background: none; }
-  #about {
+  #gate .aboutline { margin: 10px 0 0; display: flex; gap: 18px; }
+  #gate .aboutline button { height: auto; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .12em; text-decoration: underline; text-underline-offset: 3px; }
+  #gate .aboutline button:hover { color: var(--ink); background: none; }
+  #about, #controls {
     width: min(560px, calc(100vw - 32px)); padding: 22px 24px 20px; box-sizing: border-box;
     color: var(--ink); background: #0a111c; border: 1px solid #1d2c40; border-radius: 4px;
     font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
   }
-  #about::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
-  #about h2 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 28px; font-weight: 800; letter-spacing: .05em; }
-  #about .gatebar {
+  :is(#about, #controls)::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
+  :is(#about, #controls) h2 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 28px; font-weight: 800; letter-spacing: .05em; }
+  :is(#about, #controls) .gatebar {
     height: 3px; margin: 12px 0 16px; border-radius: 2px;
     background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
   }
@@ -461,8 +461,23 @@
   #about dd { margin: 0; font-size: 12px; color: #c9d4e2; }
   #about a { color: var(--ink); text-underline-offset: 2px; }
   #about a:hover { color: var(--accent); }
-  #about form { display: flex; justify-content: flex-end; margin: 0; }
-  #about button { font: inherit; padding: 6px 14px; letter-spacing: .12em; border: 1px solid var(--accent); border-radius: 3px; color: #05070c; background: var(--accent); font-weight: 700; cursor: pointer; }
+  :is(#about, #controls) form { display: flex; justify-content: flex-end; margin: 0; }
+  :is(#about, #controls) form button { font: inherit; padding: 6px 14px; letter-spacing: .12em; border: 1px solid var(--accent); border-radius: 3px; color: #05070c; background: var(--accent); font-weight: 700; cursor: pointer; }
+  /* Three groups side by side, each a column of keycap then action. */
+  #controls { width: min(640px, calc(100vw - 32px)); }
+  #controls .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 22px; margin: 0 0 18px; }
+  #controls h3 { margin: 0 0 8px; color: var(--dim); font-size: 11px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; }
+  #controls dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin: 0; }
+  #controls dt { justify-self: end; display: flex; gap: 3px; }
+  #controls dd { margin: 0; font-size: 11px; letter-spacing: .14em; color: #c9d4e2; white-space: nowrap; }
+  /* In the game: the same panel, not modal and not clickable, over a light
+     dim (the fight is still on behind it) for as long as CAPS LOCK is on. */
+  body.peek:not(.menu) #controls {
+    display: block; position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 5;
+    pointer-events: none; box-shadow: 0 0 0 100vmax rgba(3, 5, 9, .4);
+  }
+  body.peek:not(.menu) #controls:not([open]) form { display: none; }
+  body.peek:not(.menu) #controls:not([open]) .groups { margin-bottom: 0; }
 
   /* Room settings a guest cannot touch: the same picker, read-only, with the
      host's choice still lit so everybody can see what is coming. */
@@ -683,16 +698,9 @@
     <span id="downhint"></span>
   </div></div>
 
-  <!-- Key, then what it does, and nothing else: how a thing behaves is for
-       playing to teach, not for a corner of the screen to narrate. -->
-  <div id="keys">
-    <i><kbd>WASD</kbd></i><span>MOVE</span>       <i><kbd>MOUSE</kbd></i><span>AIM</span>
-    <i><kbd>SHIFT</kbd></i><span>WALK</span>      <i><kbd>LMB</kbd></i><span>FIRE</span>
-    <i><kbd>SPACE</kbd></i><span>JUMP</span>      <i><kbd>RMB</kbd></i><span>ZOOM</span>
-    <i><kbd>Q</kbd><kbd>E</kbd></i><span>ROLL</span> <i><kbd>1</kbd><kbd>2</kbd></i><span>WEAPON</span>
-    <i><kbd>C</kbd></i><span>CLASS</span>         <i><kbd>WHEEL</kbd></i><span>SWAP WEAPON</span>
-    <i><kbd>TAB</kbd></i><span>SCORES</span>      <i><kbd>ESC</kbd></i><span>MENU</span>
-  </div>
+  <!-- The controls themselves are the #controls dialog; CAPS LOCK brings it
+       up in the game. -->
+  <div id="keyhint"><kbd>CAPS LOCK</kbd><span>CONTROLS</span></div>
 
   <div id="tune">
     <h2>Feel</h2>
@@ -752,7 +760,7 @@
       <p class="foot">
         <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
       </p>
-      <p class="aboutline"><button type="button" id="aboutbtn">about</button></p>
+      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button></p>
     </div>
 
     <!-- ESC in a room you have been in: the room carries on behind this. The
@@ -790,6 +798,7 @@
           </div>
         </div>
       </div>
+      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button></p>
     </div>
 
     <!-- Your loadout, once, right before your first spawn. -->
@@ -876,10 +885,54 @@
     </dl>
     <form method="dialog"><button class="primary">CLOSE</button></form>
   </dialog>
+  <!-- Controls: keycap, then what it does, and nothing else. How a thing
+       behaves is for playing to teach. -->
+  <dialog id="controls" aria-labelledby="controlstitle">
+    <h2 id="controlstitle">CONTROLS</h2>
+    <div class="gatebar" aria-hidden="true"></div>
+    <div class="groups">
+      <section><h3>movement</h3><dl>
+        <dt><kbd>WASD</kbd></dt><dd>MOVE</dd>
+        <dt><kbd>SHIFT</kbd></dt><dd>WALK</dd>
+        <dt><kbd>SPACE</kbd></dt><dd>JUMP</dd>
+        <dt><kbd>Q</kbd><kbd>E</kbd></dt><dd>ROLL</dd>
+      </dl></section>
+      <section><h3>combat</h3><dl>
+        <dt><kbd>MOUSE</kbd></dt><dd>AIM</dd>
+        <dt><kbd>LMB</kbd></dt><dd>FIRE</dd>
+        <dt><kbd>RMB</kbd></dt><dd>ZOOM</dd>
+        <dt><kbd>1</kbd><kbd>2</kbd></dt><dd>WEAPON</dd>
+        <dt><kbd>WHEEL</kbd></dt><dd>SWAP WEAPON</dd>
+      </dl></section>
+      <section><h3>game</h3><dl>
+        <dt><kbd>C</kbd></dt><dd>CLASS</dd>
+        <dt><kbd>TAB</kbd></dt><dd>SCORES</dd>
+        <dt><kbd>ESC</kbd></dt><dd>MENU</dd>
+        <dt><kbd>CAPS LOCK</kbd></dt><dd>CONTROLS</dd>
+      </dl></section>
+    </div>
+    <form method="dialog"><button class="primary">CLOSE</button></form>
+  </dialog>
   <script>
-    // Plain script, not the game's modules: the credits open before (and
-    // whether or not) the game finishes loading.
-    document.getElementById('aboutbtn').addEventListener('click', () => document.getElementById('about').showModal())
+    // Plain script, not the game's modules: the credits and the controls open
+    // before (and whether or not) the game finishes loading.
+    for (const b of document.querySelectorAll('[data-open]'))
+      b.addEventListener('click', () => document.getElementById(b.dataset.open).showModal())
+    // The game's keys live on window: a C or a 1 typed in a dialog is not a
+    // class pick or a weapon (the gate does the same, lobby.js).
+    for (const d of document.querySelectorAll('dialog'))
+      for (const t of ['keydown', 'keyup']) d.addEventListener(t, e => e.stopPropagation())
+    // In the game the controls are up while CAPS LOCK is on (body.peek; the
+    // CSS shows them only with the menu down). Read off the lock's state on
+    // every key and mouse event, not flipped on a CapsLock keydown: macOS
+    // sends that keydown only when the lock goes on, and a keyup when it goes
+    // off. Capture, so the gate and the dialogs stopping keys cannot hide it.
+    let peek = false
+    const peekSync = e => {
+      const on = !!e.getModifierState?.('CapsLock')
+      if (on !== peek) document.body.classList.toggle('peek', (peek = on))
+    }
+    for (const t of ['keydown', 'keyup', 'mousedown', 'mousemove']) addEventListener(t, peekSync, true)
   </script>
 </body>
 </html>
