@@ -160,6 +160,10 @@ export const CFG = {
   bigMax: 0,
   bigCountMin: 0,
   bigCountMax: 0,
+  // Sniper stones (2026-11-22, the LANE map): hand-placed slabs whose floor
+  // tilts up to a wall with gaps in it. A list of specs (World.addStone); none
+  // on any map yet but a dev one (?stone, world.js devStones).
+  stones: [],
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
@@ -197,6 +201,12 @@ export const CFG = {
                           // screen zoomed as not (sensitivity divided by the
                           // zoom); lower is slower
   adsEye: 0.55,           // m from body centre to the eye, along the view's up
+  // A sniper stone's wall (World.addStone). The gap's bottom edge is cut so
+  // that a body pressed against the wall has its zoomed eye this far over
+  // it: the head shows, the shoulders do not. wallBody is how close the
+  // body's centre gets to a wall piece, crawling or landing.
+  stoneEyeClear: 0.15,
+  wallBody: 0.45,
 
 
   // --- sound (src/audio.js) ---

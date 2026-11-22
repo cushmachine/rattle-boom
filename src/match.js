@@ -503,6 +503,7 @@ export class Match {
    * farthest, or everybody queues up on the same two corner rocks.
    */
   spawnStar(id) {
+    if (this.world.devStone && id === this.net.you) return this.world.devStone // ?stone
     // Team mode: only the stars round your own gate, and only the other side
     // repels. The roster rather than the body, because a bot spawns once in
     // its constructor, before it has a body to carry a team.

@@ -93,6 +93,46 @@ the seat never jumps, Corner's arms stay out of each
 other's sight, the cubes still build six walls and twelve bars. It wants
 playwright installed outside the repo (see its header).
 
+### Sniper stones (2026-11-22, for LANE)
+
+The pieces of the long-sightline map, LANE, which is being built now; its
+layout was agreed in `tools/lane-sketch.html` (serve the repo and open it).
+A sniper stone is a slab whose floor tilts up, 2 m over its 12 m, toward a
+wall along its front edge. The wall is five boxes, two gaps between three
+merlons. Walk forward and your eye rises to the gaps: pressed to the wall,
+the zoomed eye is `stoneEyeClear` (0.15 m) over a gap's bottom edge, so the
+head shows and the shoulders do not. At the back of the floor it is 1.3 m
+under it. The slab runs 2.5 m past the wall at each end: the wings, bare
+floor to launch from.
+
+What makes it buildable is that nothing new had to learn to crawl:
+
+- The slab is one convex block, so the crawl seats you on it with the same
+  projection as on a cube (`projectOnHull`), tilt and all.
+- The wall is never landed on or climbed. Its pieces are in `world.surfaces`,
+  so rounds, sight lines, the camera and the bots' line-of-sight all stop at
+  it. A crawl is pushed out of them (`World.clearWalls`, `CFG.wallBody`
+  0.45 m): you slide along the wall, and stop where you meet it square. A
+  flight into one lands you on its stone (`Player._wallLanding`), into a
+  face at the nearest place clear of it, onto its top just behind it.
+- You spawn on a stone's floor, back half, facing the wall, from its own
+  spawn points.
+- No jump into or through your own wall. At a gap the crosshair sees over
+  the wall from the eye, but a jump leaves from the body, so the dot stays
+  dark (`aim.ownWall`, main.js).
+- Unzoomed, the round leaves from the body's centre, under the wall, and the
+  crosshair breaks. Zoomed, from the eye, over it.
+
+`World.addStone(spec)` builds one from `CFG.stones`, which no map sets yet.
+To try one, run `npm run dev` and open `/?stone`, then create a room: one
+stone sits low over the floor wall at the cyan end of whatever map is up,
+the field stars round it cleared, and you spawn on it. Only your tab builds
+it (it is kept for the tab's session; `?stone=0` drops it).
+`tools/stone-check.mjs` drives the real player through it headless: spawn,
+crawl into the wall and along it, the eye at the back and at the wall, the
+hip round, what a sniper 150 m off can see of you, the wing, and landings
+into a wall's face and onto its top.
+
 ## Rules
 
 The game was faster until 2026-10-08. Measured against other shooters, the

@@ -184,7 +184,7 @@ let tuneOpen = false
 
 const input = new Input(renderer.domElement)
 input.onJump = () => {
-  if (!inGame() || combat.down) return
+  if (!inGame() || combat.down || aim?.ownWall) return
   player.requestJump(aim)
 }
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
@@ -422,6 +422,7 @@ const myTeam = () => modeKey !== 'team' ? null : net?.teamOf(net.you) ?? 0
 // Where you come back outside a match's own pick (match.spawnStar): any rock,
 // or in team mode one round your own gate.
 function startStar() {
+  if (world.devStone) return world.devStone // ?stone: you start on it
   const t = myTeam()
   if (t == null) return world.randomStar()
   const home = homeStars(world, t)
@@ -902,8 +903,18 @@ function resolveAim() {
   // for the whole approachTimeout.
   const toward = hit.point.clone().sub(player.pos).normalize()
   const blocked = player.grounded && toward.dot(player.normal) < -0.1
+  // Your own stone's wall is not somewhere to go, nor through: no jump, and the
+  // dot stays dark. Through matters most — at a gap the crosshair looks over
+  // the wall from the eye, but a jump leaves from the body, straight into it.
+  // (Another stone's wall is somewhere to go: the flight grabs that stone,
+  // Player._attach.)
+  let ownWall = !!player.host && hit.object.userData.stone === player.host
+  if (!ownWall && player.grounded && player.host?.userData.walls?.length) {
+    const first = world.sweep(player.pos, toward, hit.point.distanceTo(player.pos), player.host)
+    ownWall = !!first && first.object.userData.stone === player.host
+  }
   return {
-    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false,
+    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false, ownWall,
     reason: blocked ? 'over the horizon — SPACE crawls you there' : undefined,
   }
 }
@@ -920,7 +931,7 @@ const _shot = new THREE.Vector3()
  *               or open space, it stays dark.
  */
 function updateReticle() {
-  reticle.classList.toggle('jump', player.mode === 'attached' && !aim.blocked && !aim.open)
+  reticle.classList.toggle('jump', player.mode === 'attached' && !aim.blocked && !aim.open && !aim.ownWall)
   reticle.classList.toggle('blocked', aim.shotBlocked)
 }
 

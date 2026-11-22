@@ -42,6 +42,7 @@ const PITCH_MAX = 85 * Math.PI / 180   // aim above the face you grip (see _look
 const PITCH_MIN = -88 * Math.PI / 180  // and into it
 const _thPush = new THREE.Vector3()
 const _landQ = new THREE.Quaternion()   // _settleLanding scratch
+const _wl = new THREE.Vector3()          // _wallLanding scratch
 const _landTurn = new THREE.Quaternion()
 
 /**
@@ -345,6 +346,9 @@ export class Player {
       this.host, this.pos.clone().addScaledVector(dir, dist), this.normal
     )
     if (!snap) return false
+    // A sniper stone's wall stops the crawl (World.clearWalls): slide along it
+    // where you meet it at an angle, stop where you meet it square.
+    if (!this.world.clearWalls(this.host, snap)) return false
     // What the surface GAVE us, which is not what we asked for: the hull
     // projection is 1-Lipschitz, so a step into a ridge comes back short. The
     // clip timescale reads this, and a timescale taken off CFG.crawlSpeed
@@ -590,6 +594,10 @@ export class Player {
   }
 
   _attach(hit) {
+    // A sniper stone's wall is never landed on: you grab the stone it stands
+    // on, at the nearest place on it clear of the wall, and failing that one
+    // of its spawn points.
+    if (hit.object.userData.stone) hit = this._wallLanding(hit)
     this.host = hit.object
     this.normal.copy(hit.normal)
     this.pos.copy(hit.point).addScaledVector(this.normal, CFG.playerRadius)
@@ -628,15 +636,43 @@ export class Player {
     this.landT = 0
   }
 
+  /** A flight into a wall, as a landing on its stone (see _attach). */
+  _wallLanding(hit) {
+    const stone = hit.object.userData.stone, w = this.world, R = CFG.playerRadius
+    const land = s => ({ object: stone, point: s.pos.clone().addScaledVector(s.normal, -R), normal: s.normal.clone() })
+    // Into a face of the wall: the nearest place on the stone clear of it.
+    let s = w.snapToSurface(stone, hit.point.clone().addScaledVector(hit.normal, R), hit.normal)
+    if (w.clearWalls(stone, s)) return land(s)
+    // Onto its top, where the nearest place is under it: step down onto the
+    // floor behind it, the side a sniper belongs on.
+    const box = hit.object.userData.box
+    const back = hit.point.clone().addScaledVector(box.ax[1], R)
+    const z = _wl.copy(back).sub(box.c).dot(box.ax[2])
+    back.addScaledVector(box.ax[2], -(z + box.h.z + CFG.wallBody + 0.05))
+    s = w.snapToSurface(stone, back, box.ax[1])
+    if (w.clearWalls(stone, s)) return land(s)
+    // Nothing near is clear: the nearest of its spawn points.
+    const sp = stone.userData.spawns.reduce((a, b) => a.point.distanceTo(hit.point) < b.point.distanceTo(hit.point) ? a : b)
+    return { object: stone, point: sp.point.clone(), normal: sp.normal.clone() }
+  }
+
   spawn(star) {
-    const n = randomDir(this.world.play, new THREE.Vector3())
-    const from = star.position.clone().addScaledVector(n, star.userData.radius * 1.8)
-    const hit = this.world.sweep(from, n.clone().negate(), star.userData.radius * 2.5)
+    // A sniper stone has its own spawn points, on its floor: dropped anywhere
+    // on the hull you could land inside a wall or under the slab.
+    const sp = star.userData.spawns
+    const pick = sp?.length ? sp[(this.world.play() * sp.length) | 0] : null
+    const n = pick ? pick.normal.clone() : randomDir(this.world.play, new THREE.Vector3())
+    const from = pick
+      ? pick.point.clone().addScaledVector(n, 3)
+      : star.position.clone().addScaledVector(n, star.userData.radius * 1.8)
+    const hit = this.world.sweep(from, n.clone().negate(), pick ? 6 : star.userData.radius * 2.5)
 
     this.vel.set(0, 0, 0)
     this.orient.identity()
     this.bodyUp.copy(n)
-    this.aimDir.copy(anyTangent(n)).multiplyScalar(Math.cos(REST_PITCH))
+    // On a stone's floor, facing its wall: you spawn looking down the lane.
+    const tan = pick ? pick.face.clone().projectOnPlane(n).normalize() : anyTangent(n)
+    this.aimDir.copy(tan).multiplyScalar(Math.cos(REST_PITCH))
       .addScaledVector(n, Math.sin(REST_PITCH)).normalize()
     this.timer = 0
     this.landT = null // _attach starts a settle; the fallback has none to finish
