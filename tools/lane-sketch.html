@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LANE sketch</title>
+<!-- A low-res sketch of the long-sightline map, before any of it is real: plain
+     boxes to scale, the room cut away from outside, pilots 1.8 m tall. Nothing
+     here is game code; when the layout is agreed it becomes room cells and
+     hand-placed stars in src/maps.js. Serve the repo (npm start) and open
+     /tools/lane-sketch.html. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070c; }
+  body { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8eef6; }
+  canvas { display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #ui {
+    position: fixed; left: 14px; top: 14px; width: 270px; padding: 12px 14px;
+    background: rgba(10, 16, 26, .86); border: 1px solid #1d2c40; border-radius: 4px;
+    display: grid; gap: 10px;
+  }
+  h1 { margin: 0; font-size: 13px; letter-spacing: .2em; font-weight: 700; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  button {
+    font: inherit; font-size: 11px; letter-spacing: .08em; color: #7e8da0; background: #0b1422;
+    border: 1px solid #24364c; border-radius: 3px; padding: 5px 6px; cursor: pointer; text-align: left;
+    white-space: nowrap;
+  }
+  button:hover { color: #e8eef6; }
+  button.on { color: #ffb347; border-color: #ffb347; }
+  button kbd { font: inherit; opacity: .55; margin-right: 6px; }
+  label { display: grid; grid-template-columns: 7ch 1fr 6ch; gap: 8px; align-items: center; color: #7e8da0; font-size: 11px; }
+  label b { color: #e8eef6; font-weight: 400; text-align: right; }
+  input[type=range] { width: 100%; accent-color: #ffb347; }
+  dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 11px; }
+  dt { color: #7e8da0; } dd { margin: 0; text-align: right; }
+  dd.warn { color: #ff8aa6; }
+  .tip { color: #4d5d72; font-size: 10px; }
+  .tag {
+    position: fixed; pointer-events: none; transform: translate(-50%, -50%); white-space: nowrap;
+    font-size: 10px; letter-spacing: .2em; text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  }
+  #caption {
+    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); pointer-events: none;
+    font-size: 12px; letter-spacing: .14em; color: #e8eef6; text-shadow: 0 1px 3px #000;
+    background: rgba(10, 16, 26, .7); padding: 4px 10px; border-radius: 3px;
+  }
+  #caption:empty { display: none; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>LANE · SKETCH</h1>
+  <div class="views" id="views"></div>
+  <label>lane <input id="len" type="range" min="180" max="320" step="10" value="250"><b id="lenv"></b></label>
+  <label>width <input id="wid" type="range" min="40" max="80" step="5" value="60"><b id="widv"></b></label>
+  <label>sill <input id="sill" type="range" min="1.0" max="2.2" step="0.1" value="1.4"><b id="sillv"></b></label>
+  <label>tilt <input id="rise" type="range" min="0" max="3" step="0.1" value="2.0"><b id="risev"></b></label>
+  <dl id="stats"></dl>
+  <div class="tip">drag to look · wheel to zoom</div>
+</div>
+<div id="caption"></div>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three/three.module.js" } }
+</script>
+<script type="module" src="lane-sketch.js"></script>
+</body>
+</html>
