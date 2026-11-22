@@ -219,17 +219,18 @@ export class World {
     // (_seatInRoom). Not one per PLANE: two arms' side walls share one, and a
     // sweep that skips the wall you are on must still find the other.
     const { walls, outline } = roomBoundary(this.cells)
-    const corner = CFG.room === 'corner'
+    const corner = CFG.room === 'corner', lane = CFG.room === 'lane'
     const H = CFG.roomHalf
     // Five plating panels across a cube wall, as ever. Corner's are measured
     // from the origin, two to an arm's width, so a panel seam runs down the
-    // middle of every arm wall and the rims land on seams.
-    const panel = corner ? CFG.armHalf : H * 2 / 5
+    // middle of every arm wall and the rims land on seams. LANE's are five
+    // across its width too, from its side walls.
+    const panel = corner ? CFG.armHalf : lane ? CFG.laneHalfW * 2 / 5 : H * 2 / 5
     // Every quad, with the mesh it belongs to, is what a crawl is seated on:
     // the walls are one surface to crawl over, not one per mesh (_seatInRoom).
     this.roomQuads = []
     for (const piece of walls) {
-      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : -H), mat)
+      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : lane ? -CFG.laneHalfW : -H), mat)
       wall.userData.convex = false // seated by _seatInRoom, never projectOnHull
       this.scene.add(wall)
       this.surfaces.push(wall)
@@ -253,11 +254,14 @@ export class World {
         { pos: new THREE.Vector3(0, 0, E), normal: new THREE.Vector3(0, 0, -1), color: AMBER },
       ].map(g => ({ ...g, w: 1.3 * A, h: 0.85 * A }))
     } else {
+      // LANE's end walls are 60 m, and a keep's two back stones stand 12 m
+      // either side of the gate: a smaller gate, between them.
+      const E = lane ? CFG.laneHalfL : H
       this.gates = [-1, 1].map(face => ({
-        pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
+        pos: new THREE.Vector3(0, 0, face * (E - 0.8)),
         normal: new THREE.Vector3(0, 0, -face), // into the room
         color: face < 0 ? CYAN : AMBER,
-        w: 58, h: 36,
+        w: lane ? 18 : 58, h: lane ? 12 : 36,
       }))
     }
     this._gates(this.gates)
@@ -414,6 +418,9 @@ export class World {
     // sits at least 3 m off the arm's walls however it is turned (a corner
     // reaches r * sqrt 3, and the arms are only 28 m across): room to crawl
     // past it, and nothing pokes through a wall.
+    // Hand-placed cubes (LANE's stepping stones), lined up with the walls.
+    for (const [x, y, z, h] of CFG.cubes ?? []) place(new THREE.Vector3(x, y, z), h)
+
     const arms = CFG.room === 'corner' ? this.cells.slice(1) : null
     let field = 0, guard = 0
     while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
@@ -790,6 +797,13 @@ const CENTER = new THREE.Vector2(0, 0)
  * beside a rim is behind the arm wall's plane, off its end, and the way out
  * from there is round the rim (and on a rim's own edge a rounding error,
  * 2e-15 m behind, threw the seat 1.9 m across the mouth).
+ *
+ * And only SHALLOWLY behind (2026-11-22): deeper than the seat's own reach
+ * plus a metre, p is past a thin solid, not in it. LANE's ribs are 2 m thick,
+ * and the open lane beyond one is straight behind its far face; counted as
+ * inside the rock, every seat in a corner down that side found nowhere clear
+ * and fell flat onto the nearest wall. Any point really inside a thin solid
+ * is within half its thickness of the face it is nearer, which still says so.
  */
 function quadDist(q, p, c, dir) {
   c.copy(p).clamp(q.lo, q.hi)
@@ -797,7 +811,7 @@ function quadDist(q, p, c, dir) {
   const d = dir.length()
   if (d < 1e-9) { dir.copy(q.n); return 0 }
   const s = dir.dot(q.n)
-  if (s < 0 && d * d - s * s < 1e-12) { dir.copy(q.n); return -d }
+  if (s < 0 && d * d - s * s < 1e-12 && d < CFG.playerRadius + CFG.seamFillet + 1) { dir.copy(q.n); return -d }
   dir.divideScalar(d)
   return d
 }
@@ -1029,6 +1043,21 @@ function roomCells() {
       box(-A, 0, -A, A, E, A),   // +Y: open
       box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
     ]
+  }
+  if (CFG.room === 'lane') {
+    // Full cross-section between the ribs, and through each rib only the
+    // middle, ribDepth in from every long wall. Not one long core box with
+    // the end pieces round it: the gate's own cell (homeStars, match.js) is
+    // then the end piece alone, so a keep is the stars in it.
+    const W = CFG.laneHalfW, L = CFG.laneHalfL, R = CFG.laneRibDepth, T = 1
+    const out = []
+    let z0 = -L
+    for (const z of [...CFG.laneRibs].sort((a, b) => a - b)) {
+      out.push(box(-W, -W, z0, W, W, z - T), box(-W + R, -W + R, z - T, W - R, W - R, z + T))
+      z0 = z + T
+    }
+    out.push(box(-W, -W, z0, W, W, L))
+    return out
   }
   const H = CFG.roomHalf
   return [box(-H, -H, -H, H, H, H)]

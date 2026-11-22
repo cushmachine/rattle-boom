@@ -164,6 +164,16 @@ export const CFG = {
   // tilts up to a wall with gaps in it. A list of specs (World.addStone); none
   // on any map yet but a dev one (?stone, world.js devStones).
   stones: [],
+  // Hand-placed cubes, [x, y, z, halfSide] each, placed before (and with no
+  // field after, on LANE) the seeded ones.
+  cubes: [],
+  // LANE's room (room: 'lane'): a box laneHalfW across and laneHalfL long
+  // with gates on its end walls, and a rib round the four long walls at each
+  // z in laneRibs, laneRibDepth proud and 2 m thick (world.js roomCells).
+  laneHalfW: 0,
+  laneHalfL: 0,
+  laneRibs: [],
+  laneRibDepth: 3,
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)

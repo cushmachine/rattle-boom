@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Four arenas, picked by a room's host in the room (or seeded by `?map=`):
+Five arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -53,6 +53,18 @@ Four arenas, picked by a room's host in the room (or seeded by `?map=`):
   across and turned at random, are dealt round the arms. No arm sees down
   another: past about 22 m into an arm the rest of every other arm is behind a
   wall.
+- **Lane** (2026-11-22): the long-sightline map. A 60 m square tube, 250 m
+  gate to gate, and nothing seeded. At each end a keep of eight sniper stones
+  (see *Sniper stones* below): six in a ring round the axis, floors facing in,
+  in two staggered rows, and two either side of the gate. In the middle, one
+  slab with a nest on each face, back to back: the top one's wall faces amber
+  (cyan's forward nest), the bottom one's cyan. Four cubes a side to hop
+  between, zigzagged; no hop on the way in is longer than about 28 m, 1.6 s in
+  the air. A rib 3 m proud runs round the four long walls at four stations,
+  cover for crawling the long way. Amber's half is cyan's turned half a turn
+  about the x axis, so each forward nest faces the same keep the other's does.
+  Team spawns are your own keep's stones. The layout was agreed in
+  `tools/lane-sketch.html` and is written out in `src/maps.js` (laneLayout).
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a
@@ -123,7 +135,7 @@ What makes it buildable is that nothing new had to learn to crawl:
 - Unzoomed, the round leaves from the body's centre, under the wall, and the
   crosshair breaks. Zoomed, from the eye, over it.
 
-`World.addStone(spec)` builds one from `CFG.stones`, which no map sets yet.
+`World.addStone(spec)` builds one from `CFG.stones`, which Lane sets.
 To try one, run `npm run dev` and open `/?stone`, then create a room: one
 stone sits low over the floor wall at the cyan end of whatever map is up,
 the field stars round it cleared, and you spawn on it. Only your tab builds
