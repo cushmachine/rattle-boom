@@ -677,7 +677,16 @@ export class Player {
     this.timer = 0
     this.landT = null // _attach starts a settle; the fallback has none to finish
 
-    if (hit && hit.object === star) { this._attach(hit); return }
+    if (hit && hit.object === star) {
+      this._attach(hit)
+      // Stand on the face you actually came down on. The probe's direction is
+      // random, and a cube's face can be up to ~55 deg off it near a corner:
+      // the rest aim above it was then anything from 17 deg into the rock to
+      // 66 deg up (the gun held over the head on the start screen), and the
+      // body rolled onto the face for a second after every spawn.
+      this._restOn(tan)
+      return
+    }
 
     // Sphere fallback. Never leave a spawn in 'flying' with no velocity —
     // that is a stuck player with no way out but another respawn.
@@ -687,6 +696,23 @@ export class Player {
     alignUp(this.orient, this.normal)
     this._seedHeading()
     this.mode = 'attached'
+  }
+
+  /**
+   * A spawn's rest, against the face it is seated on: the aim REST_PITCH above
+   * it along `tan` (or any heading, if `tan` runs into the face), the body
+   * already standing on it, and no landing settle to play out.
+   */
+  _restOn(tan) {
+    const n = this.normal
+    const t = tan.clone().projectOnPlane(n)
+    if (t.lengthSq() < 1e-6) t.copy(anyTangent(n)); else t.normalize()
+    this.aimDir.copy(t).multiplyScalar(Math.cos(REST_PITCH)).addScaledVector(n, Math.sin(REST_PITCH)).normalize()
+    this.bodyUp.copy(n)
+    this.landFrom.copy(n)
+    this.landT = null
+    alignUp(this.orient, n)
+    this._seedHeading()
   }
 
   // ------------------------------------------------------------------ posing
