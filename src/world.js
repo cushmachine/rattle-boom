@@ -472,12 +472,13 @@ export class World {
    * The spec is in the stone's own frame — n out of the floor, f toward
    * whoever it faces, u = n x f along the wall — with `at` the middle of the
    * floor's back edge:
-   *   { at, n, f, wallW, wing, d, t, rise, two }
+   *   { at, n, f, wallW, wing, d, t, rise, gap, pier, two }
+   * gap is each gap's width and pier the merlon between them.
    * `two` (the centre nest) puts a second floor on the slab's far face, its
    * wall toward -f, back to back with the first.
    */
   addStone(spec, rng) {
-    const { wallW = 10, wing = 2.5, d = 12, t = 4, rise = 2, two = false } = spec
+    const { wallW = 10, wing = 2.5, d = 12, t = 4, rise = 2, gap = CRENEL, pier = 1.6, two = false } = spec
     const at = new THREE.Vector3(...spec.at)
     const n = new THREE.Vector3(...spec.n).normalize()
     const f = new THREE.Vector3(...spec.f).projectOnPlane(n).normalize()
@@ -521,9 +522,9 @@ export class World {
       const eye = off + rise * (fp + d / 2) / d + R * Math.cos(alpha) + CFG.adsEye
       const sill = eye - clear
       const top = sill + MERLON_OVER
-      const end = (wallW - 2 * CRENEL - 1.6) / 2
-      const spans = [[-wallW / 2, -wallW / 2 + end, top], [-wallW / 2 + end, -wallW / 2 + end + CRENEL, sill],
-        [-0.8, 0.8, top], [wallW / 2 - end - CRENEL, wallW / 2 - end, sill], [wallW / 2 - end, wallW / 2, top]]
+      const end = (wallW - 2 * gap - pier) / 2
+      const spans = [[-wallW / 2, -wallW / 2 + end, top], [-wallW / 2 + end, -wallW / 2 + end + gap, sill],
+        [-pier / 2, pier / 2, top], [wallW / 2 - end - gap, wallW / 2 - end, sill], [wallW / 2 - end, wallW / 2, top]]
       // The floor under the wall, across its thickness: the pieces' bottoms
       // follow it, so they sit on the tilt with no crack and nothing sunk.
       const floorAt = f2 => off + rise * (f2 + d / 2) / d

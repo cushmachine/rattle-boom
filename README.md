@@ -58,7 +58,9 @@ Five arenas, picked by a room's host in the room (or seeded by `?map=`):
   (see *Sniper stones* below): six in a ring round the axis, floors facing in,
   in two staggered rows, and two either side of the gate. In the middle, one
   slab with a nest on each face, back to back: the top one's wall faces amber
-  (cyan's forward nest), the bottom one's cyan. Four cubes a side to hop
+  (cyan's forward nest), the bottom one's cyan. Kept small (2026-11-23), 11 m
+  across and about 11 end-on with its walls: at 17 x 19 it stood in front of
+  the far keep. Four cubes a side to hop
   between, zigzagged; no hop on the way in is longer than about 28 m, 1.6 s in
   the air. A rib 3 m proud runs round the four long walls at four stations,
   cover for crawling the long way. Amber's half is cyan's turned half a turn
@@ -157,7 +159,11 @@ alternative beside the old "Arena" one, won outright, and became the game:
 - jumps 18 m/s (was 28), crawl 4 m/s (run 6, was 6 / 9);
 - the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
 - enemy name tags and glows show only for 2 s after that player fires
-  (`tagReveal`), so you can hide, and firing gives you away.
+  (`tagReveal`), so you can hide, and firing gives you away. And any tag or
+  glow, a teammate's too, shows only while the camera has a straight line to
+  the head or the body's centre (main.js hideUnseenTags, 2026-11-23): a tag is
+  drawn above the head on screen, so with nothing more than the depth test a
+  body tucked behind a wall's top had its name floating clear over it.
 
 The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 

@@ -45,6 +45,8 @@ import { choice } from './prefs.js'
  *           side of the gate. Every wall faces down the lane.
  *   centre  one slab, a floor on each big face, back to back: the top one's
  *           wall faces amber (cyan's forward nest), the bottom one's cyan.
+ *           Kept small, 11 m across and about 11 end-on with its walls, so
+ *           it does not stand in front of the far keep.
  *   cubes   four a side, zigzagged so no two line up with a keep; no hop on
  *           the way in is longer than about 28 m, 1.6 s in the air.
  */
@@ -58,7 +60,10 @@ function laneLayout(W, L) {
   for (const side of [-1, 1]) cyan.push({ at: [side * 12, 0, -(L - 12)], n: [-side, 0, 0], f: [0, 0, 1] })
   const turn = v => [v[0], -v[1], -v[2]]
   const amber = cyan.map(st => ({ ...st, at: turn(st.at), n: turn(st.n), f: turn(st.f) }))
-  const centre = { at: [0, 2.5, 0], n: [0, 1, 0], f: [0, 0, 1], wing: 3.5, t: 5, two: true }
+  // Smaller than a keep stone (2026-11-23, Charles: at 17 x 19 m end-on it
+  // "blocks most of the view to the far keep"): 11 m wide, 8 deep, 3 thick,
+  // narrower gaps. `at` is half its thickness up, so it is centred on the axis.
+  const centre = { at: [0, 1.5, 0], n: [0, 1, 0], f: [0, 0, 1], wallW: 8, wing: 1.5, d: 8, t: 3, rise: 1.2, gap: 2, pier: 1.2, two: true }
   const half = [[0.42, -0.42, -0.50, 4], [-0.47, 0.30, -0.46, 3.5], [0.45, 0.40, -0.24, 4], [-0.40, -0.35, -0.27, 4]]
     .map(([x, y, z, h]) => [x * W, y * W, z * L, h])
   return {

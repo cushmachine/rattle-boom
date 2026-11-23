@@ -618,11 +618,43 @@ renderer.setAnimationLoop(now => {
 
   followLamp()
   BR.preRender?.(dt)
+  hideUnseenTags()
   if (composer) composer.render()
   else renderer.render(scene, camera)
 
   BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
 })
+
+// --- tags only for what you can see -------------------------------------------
+// A name tag is drawn ABOVE the head on screen (avatar.js nameTag) at the
+// head's depth, so a body tucked behind the top of a wall had its tag floating
+// in the clear air over it: depth-tested, and still a wallhack (2026-11-23,
+// on LANE's walls). The glow's upper half did the same on a smaller scale. So,
+// last thing before the draw, once the camera is where it will render from: a
+// tag or a glow shows only while the camera has a straight line to the head or
+// to the body's centre. Teammates' too: what you see of anyone is what the
+// camera sees.
+const _tagUp = new THREE.Vector3()
+const _tagAt = new THREE.Vector3()
+const _tagTo = new THREE.Vector3()
+function hideUnseenTags() {
+  if (!match) return
+  for (const bodies of [match.avatars, match.bots]) {
+    for (const o of bodies.values()) {
+      if (!o.tag?.visible && !o.halo?.visible) continue
+      const p = o.player
+      _tagUp.set(0, 1, 0).applyQuaternion(p.orient)
+      if (inSight(p.pos) || inSight(_tagAt.copy(p.pos).addScaledVector(_tagUp, 0.75))) continue
+      if (o.tag) o.tag.visible = false
+      if (o.halo) o.halo.visible = false
+    }
+  }
+}
+function inSight(at) {
+  _tagTo.copy(at).sub(camera.position)
+  const L = _tagTo.length()
+  return L < 0.5 || !world.sweep(camera.position, _tagTo.divideScalar(L), L - 0.4)
+}
 
 /**
  * Free the GPU side of objects that have left the scene: geometries,
