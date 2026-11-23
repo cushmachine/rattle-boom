@@ -34,6 +34,7 @@ export class World {
     this._room()
     this._environment() // after _room: it paints the gates
     this._stars()
+    this._stones()
     this._bodyRig()
     // Raycasts read matrixWorld, and three only fills that in when it renders.
     // Without this the FIRST spawn sweeps rocks that are all still sitting at
@@ -218,17 +219,18 @@ export class World {
     // (_seatInRoom). Not one per PLANE: two arms' side walls share one, and a
     // sweep that skips the wall you are on must still find the other.
     const { walls, outline } = roomBoundary(this.cells)
-    const corner = CFG.room === 'corner'
+    const corner = CFG.room === 'corner', lane = CFG.room === 'lane'
     const H = CFG.roomHalf
     // Five plating panels across a cube wall, as ever. Corner's are measured
     // from the origin, two to an arm's width, so a panel seam runs down the
-    // middle of every arm wall and the rims land on seams.
-    const panel = corner ? CFG.armHalf : H * 2 / 5
+    // middle of every arm wall and the rims land on seams. LANE's are five
+    // across its width too, from its side walls.
+    const panel = corner ? CFG.armHalf : lane ? CFG.laneHalfW * 2 / 5 : H * 2 / 5
     // Every quad, with the mesh it belongs to, is what a crawl is seated on:
     // the walls are one surface to crawl over, not one per mesh (_seatInRoom).
     this.roomQuads = []
     for (const piece of walls) {
-      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : -H), mat)
+      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : lane ? -CFG.laneHalfW : -H), mat)
       wall.userData.convex = false // seated by _seatInRoom, never projectOnHull
       this.scene.add(wall)
       this.surfaces.push(wall)
@@ -252,11 +254,14 @@ export class World {
         { pos: new THREE.Vector3(0, 0, E), normal: new THREE.Vector3(0, 0, -1), color: AMBER },
       ].map(g => ({ ...g, w: 1.3 * A, h: 0.85 * A }))
     } else {
+      // LANE's end walls are 60 m, and a keep's two back stones stand 12 m
+      // either side of the gate: a smaller gate, between them.
+      const E = lane ? CFG.laneHalfL : H
       this.gates = [-1, 1].map(face => ({
-        pos: new THREE.Vector3(0, 0, face * (H - 0.8)),
+        pos: new THREE.Vector3(0, 0, face * (E - 0.8)),
         normal: new THREE.Vector3(0, 0, -face), // into the room
         color: face < 0 ? CYAN : AMBER,
-        w: 58, h: 36,
+        w: lane ? 18 : 58, h: lane ? 12 : 36,
       }))
     }
     this._gates(this.gates)
@@ -345,6 +350,8 @@ export class World {
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
     })
+    this._rockMat = rockMat // the sniper stones (_stones) are the same stone
+    this._edgeMat = edgeMat
 
     const placed = []
 
@@ -411,6 +418,9 @@ export class World {
     // sits at least 3 m off the arm's walls however it is turned (a corner
     // reaches r * sqrt 3, and the arms are only 28 m across): room to crawl
     // past it, and nothing pokes through a wall.
+    // Hand-placed cubes (LANE's stepping stones), lined up with the walls.
+    for (const [x, y, z, h] of CFG.cubes ?? []) place(new THREE.Vector3(x, y, z), h)
+
     const arms = CFG.room === 'corner' ? this.cells.slice(1) : null
     let field = 0, guard = 0
     while (field < CFG.starCount && guard++ < CFG.starCount * 60) {
@@ -424,6 +434,171 @@ export class World {
       place(p, r)
       field++
     }
+  }
+
+  // ----------------------------------------------------------- sniper stones
+
+  /**
+   * Hand-placed sniper stones (2026-11-22, the LANE map): CFG.stones, or the
+   * dev one with ?stone. Each draws its look off its own stream, not the
+   * build's, so adding one never moves a field star.
+   */
+  _stones() {
+    this.stones = []
+    const specs = CFG.stones?.length ? CFG.stones : devStones()
+    specs.forEach((spec, i) => this.addStone(spec, mulberry32((this.seed ^ (0x51ed + i * 7919)) >>> 0)))
+    if (!CFG.stones?.length && this.stones.length) {
+      // The dev stone goes into whatever map is up: clear the field stars
+      // round it, and put you on it (main.js startStar, match.spawnStar).
+      this.devStone = this.stones[0]
+      const keep = this.devStone.userData.radius + 6
+      for (const s of [...this.stars]) {
+        if (s === this.devStone || s.position.distanceTo(this.devStone.position) > keep + s.userData.radius) continue
+        this.scene.remove(s)
+        this.stars.splice(this.stars.indexOf(s), 1)
+        this.surfaces.splice(this.surfaces.indexOf(s), 1)
+      }
+    }
+  }
+
+  /**
+   * One sniper stone. A convex slab you crawl like any star, whose floor
+   * tilts up toward a wall along its front edge: walk forward and your eye
+   * comes up to the wall's gaps, a ramp without a ramp. The wall is five
+   * boxes, solid to rounds, sight, the camera and the crawl, and never landed
+   * on (Player._attach hands a wall hit to its stone). The slab runs past the
+   * wall at both ends: those are the wings, bare floor to launch from.
+   *
+   * The spec is in the stone's own frame — n out of the floor, f toward
+   * whoever it faces, u = n x f along the wall — with `at` the middle of the
+   * floor's back edge:
+   *   { at, n, f, wallW, wing, d, t, rise, gap, pier, two }
+   * gap is each gap's width and pier the merlon between them.
+   * `two` (the centre nest) puts a second floor on the slab's far face, its
+   * wall toward -f, back to back with the first.
+   */
+  addStone(spec, rng) {
+    const { wallW = 10, wing = 2.5, d = 12, t = 4, rise = 2, gap = CRENEL, pier = 1.6, two = false } = spec
+    const at = new THREE.Vector3(...spec.at)
+    const n = new THREE.Vector3(...spec.n).normalize()
+    const f = new THREE.Vector3(...spec.f).projectOnPlane(n).normalize()
+    const u = new THREE.Vector3().crossVectors(n, f)
+    const W = wallW + 2 * wing
+    const P = (uu, nn, ff) => at.clone().addScaledVector(u, uu).addScaledVector(n, nn).addScaledVector(f, ff)
+
+    // The slab: its cross-section across f and n, pushed out along u.
+    const prof = two
+      ? [[-d / 2, -t - rise], [d / 2, -t], [d / 2, rise], [-d / 2, 0]]
+      : [[-d / 2, -t], [d / 2, -t], [d / 2, rise], [-d / 2, 0]]
+    const ends = [-W / 2, W / 2].map(uu => prof.map(([ff, nn]) => P(uu, nn, ff)))
+    const polys = [ends[0], ends[1]]
+    for (let i = 0; i < prof.length; i++) {
+      const j = (i + 1) % prof.length
+      polys.push([ends[0][i], ends[0][j], ends[1][j], ends[1][i]])
+    }
+    const slab = this._solid(polys, STONE_TINT, rng)
+    slab.userData.convex = true
+    slab.userData.walls = []
+    slab.userData.spawns = []
+    this.scene.add(slab)
+    this.stars.push(slab)
+    this.surfaces.push(slab)
+    this.stones.push(slab)
+
+    // The floor's tilt, and where on it a body pressed to the wall stands.
+    const alpha = Math.atan2(rise, d)
+    const R = CFG.playerRadius, clear = CFG.stoneEyeClear
+    const floors = [{ frame: [u, n, f], off: 0, at }]
+    if (two) {
+      // The far floor, seen from its own side: turned 180 deg about u, where
+      // it is the near floor shifted t along the turned n.
+      floors.push({ frame: [u, n.clone().negate(), f.clone().negate()], off: t, at })
+    }
+    for (const { frame: [fu, fn, ff], off } of floors) {
+      const Q = (uu, nn, f2) => at.clone().addScaledVector(fu, uu).addScaledVector(fn, nn).addScaledVector(ff, f2)
+      const hw = off + rise * (d - WALL_T) / d        // the floor at the wall's back face
+      const fc = d / 2 - WALL_T - CFG.wallBody          // a pressed body's centre
+      const fp = fc + R * Math.sin(alpha)               // ...and the floor under it
+      const eye = off + rise * (fp + d / 2) / d + R * Math.cos(alpha) + CFG.adsEye
+      const sill = eye - clear
+      const top = sill + MERLON_OVER
+      const end = (wallW - 2 * gap - pier) / 2
+      const spans = [[-wallW / 2, -wallW / 2 + end, top], [-wallW / 2 + end, -wallW / 2 + end + gap, sill],
+        [-pier / 2, pier / 2, top], [wallW / 2 - end - gap, wallW / 2 - end, sill], [wallW / 2 - end, wallW / 2, top]]
+      // The floor under the wall, across its thickness: the pieces' bottoms
+      // follow it, so they sit on the tilt with no crack and nothing sunk.
+      const floorAt = f2 => off + rise * (f2 + d / 2) / d
+      for (const [a, b, h] of spans) {
+        const lo = [a, hw - 0.6, d / 2 - WALL_T], hi = [b, h, d / 2]
+        const wall = this._solid(boxPolys(Q, lo, hi, floorAt), WALL_TINT, rng)
+        wall.userData.convex = true // baked, so worldNormal reads it as is; never a host
+        wall.userData.stone = slab
+        wall.userData.box = {
+          c: Q((a + b) / 2, (lo[1] + h) / 2, d / 2 - WALL_T / 2),
+          ax: [fu.clone(), fn.clone(), ff.clone()],
+          h: new THREE.Vector3((b - a) / 2, (h - lo[1]) / 2, WALL_T / 2),
+        }
+        this.scene.add(wall)
+        this.surfaces.push(wall)
+        slab.userData.walls.push(wall)
+      }
+      // Spawn points: the back half of the floor, across its width.
+      const up = fn.clone().multiplyScalar(Math.cos(alpha)).addScaledVector(ff, -Math.sin(alpha))
+      for (const uu of [-W / 4, 0, W / 4]) for (const f2 of [-d / 2 + 2, -d / 6]) {
+        slab.userData.spawns.push({ point: Q(uu, off + rise * (f2 + d / 2) / d, f2), normal: up.clone(), face: ff.clone() })
+      }
+      slab.userData.sill = sill // over the back edge of the floor, for the checks
+    }
+    slab.userData.frame = { u, n, f, at, d, W, wallW, wing, rise }
+    return slab
+  }
+
+  /**
+   * A convex solid from CCW-outward polygons in world space, built the way
+   * the stars are: rotation baked into the vertices, the mesh's position its
+   * centroid (projectOnHull and worldNormal read it that way), edges drawn.
+   */
+  _solid(polys, tint, rng) {
+    const c = new THREE.Vector3(), all = polys.flat()
+    for (const v of all) c.add(v)
+    c.divideScalar(all.length)
+    // Wind every face outward, whatever order it was listed in.
+    const faces = polys.map(poly => {
+      const local = poly.map(v => v.clone().sub(c))
+      const mid = local.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(local.length)
+      return faceNormal(local, _fn).dot(mid) < 0 ? local.reverse() : local
+    })
+    const geo = polysGeometry(faces, tint, rng)
+    const mesh = new THREE.Mesh(geo, this._rockMat)
+    mesh.position.copy(c)
+    mesh.userData.radius = Math.max(...all.map(v => v.distanceTo(c)))
+    const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), this._edgeMat)
+    wire.scale.setScalar(1.004)
+    mesh.add(wire)
+    return mesh
+  }
+
+  /**
+   * Keep a seated body out of its stone's walls: push `s.pos` out of any wall
+   * piece it is within CFG.wallBody of, and re-seat it on the stone. False if
+   * it cannot be got clear — it is inside a piece, or still touching after a
+   * few rounds — and the caller keeps the body where it was.
+   */
+  clearWalls(host, s) {
+    const walls = host.userData.walls
+    if (!walls?.length) return true
+    const R = CFG.wallBody
+    for (let round = 0; round < 3; round++) {
+      let moved = false
+      for (const w of walls) {
+        const k = obbPush(w.userData.box, s.pos, R)
+        if (k < 0) return false
+        if (k > 0) moved = true
+      }
+      if (!moved) return true
+      projectOnHull(host, s.pos, s)
+    }
+    return walls.every(w => obbPush(w.userData.box, _probe.copy(s.pos), R - 0.02) === 0)
   }
 
   // ------------------------------------------------------------------ queries
@@ -623,6 +798,13 @@ const CENTER = new THREE.Vector2(0, 0)
  * beside a rim is behind the arm wall's plane, off its end, and the way out
  * from there is round the rim (and on a rim's own edge a rounding error,
  * 2e-15 m behind, threw the seat 1.9 m across the mouth).
+ *
+ * And only SHALLOWLY behind (2026-11-22): deeper than the seat's own reach
+ * plus a metre, p is past a thin solid, not in it. LANE's ribs are 2 m thick,
+ * and the open lane beyond one is straight behind its far face; counted as
+ * inside the rock, every seat in a corner down that side found nowhere clear
+ * and fell flat onto the nearest wall. Any point really inside a thin solid
+ * is within half its thickness of the face it is nearer, which still says so.
  */
 function quadDist(q, p, c, dir) {
   c.copy(p).clamp(q.lo, q.hi)
@@ -630,7 +812,7 @@ function quadDist(q, p, c, dir) {
   const d = dir.length()
   if (d < 1e-9) { dir.copy(q.n); return 0 }
   const s = dir.dot(q.n)
-  if (s < 0 && d * d - s * s < 1e-12) { dir.copy(q.n); return -d }
+  if (s < 0 && d * d - s * s < 1e-12 && d < CFG.playerRadius + CFG.seamFillet + 1) { dir.copy(q.n); return -d }
   dir.divideScalar(d)
   return d
 }
@@ -862,6 +1044,21 @@ function roomCells() {
       box(-A, 0, -A, A, E, A),   // +Y: open
       box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
     ]
+  }
+  if (CFG.room === 'lane') {
+    // Full cross-section between the ribs, and through each rib only the
+    // middle, ribDepth in from every long wall. Not one long core box with
+    // the end pieces round it: the gate's own cell (homeStars, match.js) is
+    // then the end piece alone, so a keep is the stars in it.
+    const W = CFG.laneHalfW, L = CFG.laneHalfL, R = CFG.laneRibDepth, T = 1
+    const out = []
+    let z0 = -L
+    for (const z of [...CFG.laneRibs].sort((a, b) => a - b)) {
+      out.push(box(-W, -W, z0, W, W, z - T), box(-W + R, -W + R, z - T, W - R, W - R, z + T))
+      z0 = z + T
+    }
+    out.push(box(-W, -W, z0, W, W, L))
+    return out
   }
   const H = CFG.roomHalf
   return [box(-H, -H, -H, H, H, H)]
@@ -1152,6 +1349,74 @@ function boxFaces(size) {
     }
   }
   return out
+}
+
+// ------------------------------------------------------------- sniper stones
+
+// The slab in the rock's own range of greys; the wall a shade lighter, so a
+// built thing reads against a found one.
+const STONE_TINT = 0x6f8197
+const WALL_TINT = 0x9aa9bd
+const WALL_T = 1.2        // wall thickness, along f
+const CRENEL = 2.5        // a gap's width
+const MERLON_OVER = 1.6   // a merlon's height over the gap's bottom edge
+
+/**
+ * A box's six faces, any winding (World._solid winds them), from local
+ * corners. With `floorAt(f)` its bottom follows that instead of lo[1]: a wall
+ * piece standing on a tilted floor. (Its push-out box, World.addStone, stays
+ * the plain box down to lo[1], which only ever errs inside the slab.)
+ */
+function boxPolys(Q, lo, hi, floorAt = null) {
+  const C = (i, j, k) => {
+    const f = k ? hi[2] : lo[2]
+    return Q(i ? hi[0] : lo[0], j ? hi[1] : floorAt ? floorAt(f) : lo[1], f)
+  }
+  return [
+    [C(0, 0, 0), C(0, 1, 0), C(0, 1, 1), C(0, 0, 1)], [C(1, 0, 0), C(1, 1, 0), C(1, 1, 1), C(1, 0, 1)],
+    [C(0, 0, 0), C(1, 0, 0), C(1, 0, 1), C(0, 0, 1)], [C(0, 1, 0), C(1, 1, 0), C(1, 1, 1), C(0, 1, 1)],
+    [C(0, 0, 0), C(1, 0, 0), C(1, 1, 0), C(0, 1, 0)], [C(0, 0, 1), C(1, 0, 1), C(1, 1, 1), C(0, 1, 1)],
+  ]
+}
+
+/**
+ * Push p out to R from an oriented box { c, ax: [3 unit axes], h }, along the
+ * line from the box's nearest point. 0 clear, 1 pushed, -1 inside the box
+ * itself, where there is no honest way out to pick.
+ */
+function obbPush(b, p, R) {
+  _ob.copy(p).sub(b.c)
+  const x = _ob.dot(b.ax[0]), y = _ob.dot(b.ax[1]), z = _ob.dot(b.ax[2])
+  const dx = x - Math.max(-b.h.x, Math.min(b.h.x, x))
+  const dy = y - Math.max(-b.h.y, Math.min(b.h.y, y))
+  const dz = z - Math.max(-b.h.z, Math.min(b.h.z, z))
+  const dist = Math.hypot(dx, dy, dz)
+  if (dist >= R) return 0
+  if (dist < 1e-5) return -1
+  const k = (R - dist) / dist
+  p.addScaledVector(b.ax[0], dx * k).addScaledVector(b.ax[1], dy * k).addScaledVector(b.ax[2], dz * k)
+  return 1
+}
+const _ob = new THREE.Vector3()
+const _probe = new THREE.Vector3()
+
+/**
+ * ?stone: one sniper stone in whatever map is up, low over the floor wall at
+ * the cyan end, facing down the room. Dev only — the room's other clients do
+ * not build it. Kept for the tab's session (?stone=0 drops it), because
+ * making a room is a fresh page load at the room's own URL.
+ */
+const DEV_STONE = (() => {
+  const ss = globalThis.sessionStorage, K = 'rattleboom.stone'
+  if (!ss || !globalThis.location) return false
+  const v = new URLSearchParams(globalThis.location.search).get('stone')
+  if (v !== null) v === '0' ? ss.removeItem(K) : ss.setItem(K, '1')
+  return ss.getItem(K) === '1'
+})()
+function devStones() {
+  if (!DEV_STONE) return []
+  const H = CFG.roomHalf
+  return [{ at: [0, -(H - 8), -H * 0.45], n: [0, 1, 0], f: [0, 0, 1] }]
 }
 
 // ------------------------------------------------------------------ textures

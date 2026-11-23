@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Four arenas, picked by a room's host in the room (or seeded by `?map=`):
+Five arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -53,6 +53,20 @@ Four arenas, picked by a room's host in the room (or seeded by `?map=`):
   across and turned at random, are dealt round the arms. No arm sees down
   another: past about 22 m into an arm the rest of every other arm is behind a
   wall.
+- **Lane** (2026-11-22): the long-sightline map. A 60 m square tube, 250 m
+  gate to gate, and nothing seeded. At each end a keep of eight sniper stones
+  (see *Sniper stones* below): six in a ring round the axis, floors facing in,
+  in two staggered rows, and two either side of the gate. In the middle, one
+  slab with a nest on each face, back to back: the top one's wall faces amber
+  (cyan's forward nest), the bottom one's cyan. Kept small (2026-11-23), 11 m
+  across and about 11 end-on with its walls: at 17 x 19 it stood in front of
+  the far keep. Four cubes a side to hop
+  between, zigzagged; no hop on the way in is longer than about 28 m, 1.6 s in
+  the air. A rib 3 m proud runs round the four long walls at four stations,
+  cover for crawling the long way. Amber's half is cyan's turned half a turn
+  about the x axis, so each forward nest faces the same keep the other's does.
+  Team spawns are your own keep's stones. The layout was agreed in
+  `tools/lane-sketch.html` and is written out in `src/maps.js` (laneLayout).
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a
@@ -93,6 +107,46 @@ the seat never jumps, Corner's arms stay out of each
 other's sight, the cubes still build six walls and twelve bars. It wants
 playwright installed outside the repo (see its header).
 
+### Sniper stones (2026-11-22, for LANE)
+
+The pieces of the long-sightline map, LANE, which is being built now; its
+layout was agreed in `tools/lane-sketch.html` (serve the repo and open it).
+A sniper stone is a slab whose floor tilts up, 2 m over its 12 m, toward a
+wall along its front edge. The wall is five boxes, two gaps between three
+merlons. Walk forward and your eye rises to the gaps: pressed to the wall,
+the zoomed eye is `stoneEyeClear` (0.15 m) over a gap's bottom edge, so the
+head shows and the shoulders do not. At the back of the floor it is 1.3 m
+under it. The slab runs 2.5 m past the wall at each end: the wings, bare
+floor to launch from.
+
+What makes it buildable is that nothing new had to learn to crawl:
+
+- The slab is one convex block, so the crawl seats you on it with the same
+  projection as on a cube (`projectOnHull`), tilt and all.
+- The wall is never landed on or climbed. Its pieces are in `world.surfaces`,
+  so rounds, sight lines, the camera and the bots' line-of-sight all stop at
+  it. A crawl is pushed out of them (`World.clearWalls`, `CFG.wallBody`
+  0.45 m): you slide along the wall, and stop where you meet it square. A
+  flight into one lands you on its stone (`Player._wallLanding`), into a
+  face at the nearest place clear of it, onto its top just behind it.
+- You spawn on a stone's floor, back half, facing the wall, from its own
+  spawn points.
+- No jump into or through your own wall. At a gap the crosshair sees over
+  the wall from the eye, but a jump leaves from the body, so the dot stays
+  dark (`aim.ownWall`, main.js).
+- Unzoomed, the round leaves from the body's centre, under the wall, and the
+  crosshair breaks. Zoomed, from the eye, over it.
+
+`World.addStone(spec)` builds one from `CFG.stones`, which Lane sets.
+To try one, run `npm run dev` and open `/?stone`, then create a room: one
+stone sits low over the floor wall at the cyan end of whatever map is up,
+the field stars round it cleared, and you spawn on it. Only your tab builds
+it (it is kept for the tab's session; `?stone=0` drops it).
+`tools/stone-check.mjs` drives the real player through it headless: spawn,
+crawl into the wall and along it, the eye at the back and at the wall, the
+hip round, what a sniper 150 m off can see of you, the wing, and landings
+into a wall's face and onto its top.
+
 ## Rules
 
 The game was faster until 2026-10-08. Measured against other shooters, the
@@ -105,7 +159,11 @@ alternative beside the old "Arena" one, won outright, and became the game:
 - jumps 18 m/s (was 28), crawl 4 m/s (run 6, was 6 / 9);
 - the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
 - enemy name tags and glows show only for 2 s after that player fires
-  (`tagReveal`), so you can hide, and firing gives you away.
+  (`tagReveal`), so you can hide, and firing gives you away. And any tag or
+  glow, a teammate's too, shows only while the camera has a straight line to
+  the head or the body's centre (main.js hideUnseenTags, 2026-11-23): a tag is
+  drawn above the head on screen, so with nothing more than the depth test a
+  body tucked behind a wall's top had its name floating clear over it.
 
 The sniper is hitscan: no travel time at all. The AR's rounds fly at 490 m/s.
 

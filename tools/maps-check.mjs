@@ -16,7 +16,8 @@
 //            2.5x that (a hop at a saddle measured 93x before the fix)
 //   sight    Corner only: 200 point pairs per pair of arms, each more than
 //            2*armHalf + junctionHalf out, walls only: every one blocked
-//   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates
+//   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates; LANE
+//            every stone and cube, and eight stones in each gate's own cell
 //   pairs    every ordered pair of maps, A then B in one page (a room's host
 //            changing map in place, main.js setArena), builds exactly the
 //            world a fresh boot of B builds from the same seed: walls, quads,
@@ -175,6 +176,19 @@ for (const map of maps) {
       W.surfaces = all
       out.sight = `${tested - seen}/${tested} blocked`
       if (seen) out.bad.push(`${seen} of ${tested} deep pairs in different arms see each other`)
+    } else if (CFG.room === 'lane') {
+      // LANE is hand-placed: every stone and cube, the gates, and each
+      // keep's eight stones in its gate's own cell (homeStars spawns there).
+      const n = W.stones.length, cubes = W.stars.length - n
+      if (out.gates !== 2 || n !== CFG.stones.length || cubes !== CFG.cubes.length) {
+        out.bad.push(`lane built ${out.gates} gates, ${n} stones, ${cubes} cubes`)
+      }
+      for (const g of W.gates) {
+        const cell = W.cells.find(c => c.containsPoint(g.pos))
+        const own = W.stones.filter(s => cell.containsPoint(s.position)).length
+        if (own !== 8) out.bad.push(`the gate at z ${g.pos.z.toFixed(0)} has ${own} stones in its cell, not 8`)
+      }
+      out.sight = `${n} stones, ${cubes} cubes`
     } else if (out.walls !== 6 || out.neon !== 12 || out.gates !== 2) {
       out.bad.push(`cube built ${out.walls} walls, ${out.neon} neon bars, ${out.gates} gates`)
     }

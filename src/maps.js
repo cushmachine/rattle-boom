@@ -31,6 +31,47 @@ import { choice } from './prefs.js'
 // an old ?map=classic link, a saved 'classic' and a room the server opened as
 // 'classic' all build the same arena on every client instead of erroring.
 
+/**
+ * LANE's stones and cubes (World.addStone, CFG.cubes), for a lane W across and
+ * L long. Cyan's half is written out; amber's is cyan's turned half a turn
+ * about the x axis, (x, y, z) -> (x, -y, -z), which is what makes the centre
+ * fair: its two floors are each other turned the same way, so each side's
+ * forward nest looks at the same keep the other's does.
+ *
+ *   keep    eight stones. Six in a ring round the axis, floors 18 m out and
+ *           facing IN (a gap shows you only what is above your wall's top,
+ *           and the lane is inward of you), alternately 40 and 26 m off the
+ *           end wall so neighbours never touch. Two behind them, 12 m either
+ *           side of the gate. Every wall faces down the lane.
+ *   centre  one slab, a floor on each big face, back to back: the top one's
+ *           wall faces amber (cyan's forward nest), the bottom one's cyan.
+ *           Kept small, 11 m across and about 11 end-on with its walls, so
+ *           it does not stand in front of the far keep.
+ *   cubes   four a side, zigzagged so no two line up with a keep; no hop on
+ *           the way in is longer than about 28 m, 1.6 s in the air.
+ */
+function laneLayout(W, L) {
+  const ring = 18
+  const cyan = []
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 2 + k * Math.PI / 3, c = Math.cos(a), s = Math.sin(a)
+    cyan.push({ at: [ring * c, ring * s, -(L - (k % 2 ? 26 : 40))], n: [-c, -s, 0], f: [0, 0, 1] })
+  }
+  for (const side of [-1, 1]) cyan.push({ at: [side * 12, 0, -(L - 12)], n: [-side, 0, 0], f: [0, 0, 1] })
+  const turn = v => [v[0], -v[1], -v[2]]
+  const amber = cyan.map(st => ({ ...st, at: turn(st.at), n: turn(st.n), f: turn(st.f) }))
+  // Smaller than a keep stone (2026-11-23, Charles: at 17 x 19 m end-on it
+  // "blocks most of the view to the far keep"): 11 m wide, 8 deep, 3 thick,
+  // narrower gaps. `at` is half its thickness up, so it is centred on the axis.
+  const centre = { at: [0, 1.5, 0], n: [0, 1, 0], f: [0, 0, 1], wallW: 8, wing: 1.5, d: 8, t: 3, rise: 1.2, gap: 2, pier: 1.2, two: true }
+  const half = [[0.42, -0.42, -0.50, 4], [-0.47, 0.30, -0.46, 3.5], [0.45, 0.40, -0.24, 4], [-0.40, -0.35, -0.27, 4]]
+    .map(([x, y, z, h]) => [x * W, y * W, z * L, h])
+  return {
+    stones: [...cyan, ...amber, centre],
+    cubes: [...half, ...half.map(([x, y, z, h]) => [...turn([x, y, z]), h])],
+  }
+}
+
 export const MAPS = {
   // BLOCKS (2026-10-08): axis-aligned cubes of
   // 8-16 m. Tight (an 88 m room of small rocks) was "terrible": the body
@@ -70,6 +111,17 @@ export const MAPS = {
     room: 'corner', junctionHalf: 22, armHalf: 14, armLen: 80,
     roomHalf: 102,            // the bounding half-extent, junctionHalf + armLen
     starCount: 9, rockTilt: true, rockMin: 3.5, rockMax: 5.5, rockGap: 5,
+  },
+  // LANE (2026-11-22): the long-sightline map, agreed in tools/lane-sketch.html.
+  // A 60 m square tube, 250 m gate to gate. Nothing is seeded: a keep of
+  // sniper stones at each end, a two-faced nest in the middle, cubes to hop
+  // between, and a rib round the walls at four stations. See laneLayout.
+  lane: {
+    label: 'LANE',
+    room: 'lane', laneHalfW: 30, laneHalfL: 125, laneRibs: [-70, -35, 35, 70],
+    roomHalf: 125,            // the bounding half-extent
+    starCount: 0,
+    ...laneLayout(30, 125),
   },
 }
 export const DEFAULT_MAP = 'blocks'
