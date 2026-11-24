@@ -153,21 +153,37 @@ const plumeTex = (() => {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64)
   return new THREE.CanvasTexture(c)
 })()
-const plume = new THREE.Sprite(new THREE.SpriteMaterial({
-  map: plumeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-}))
-plume.visible = false
-plume.layers.set(1) // SELF, below
-scene.add(plume)
-let plumeLevel = 0
+// Two of them, one each side of the body on the screen. A or D burns the one
+// on the far side from the push, as it always has; W or S burns both
+// (Charles, 2026-11-24: "the same as a or d but both sides are lit up"),
+// since a flare above or below the body is hidden by it from behind. A
+// diagonal burns both, the far side brighter.
+const plumes = [-1, 1].map(side => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: plumeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  }))
+  s.visible = false
+  s.layers.set(1) // SELF, below
+  scene.add(s)
+  return { s, side, level: 0 }
+})
+const _plR = new THREE.Vector3(), _plU = new THREE.Vector3()
 function updatePlume(dt) {
   const on = player.mode === 'flying' && player.thrusting > 0
-  plumeLevel += ((on ? 1 : 0) - plumeLevel) * (1 - Math.exp(-(on ? 30 : 12) * dt))
-  plume.visible = plumeLevel > 0.02
-  if (!plume.visible) return
-  plume.position.copy(player.pos).addScaledVector(player.thrustDir, -0.9)
-  plume.material.opacity = plumeLevel * (0.75 + 0.25 * Math.random())
-  plume.scale.setScalar(0.9 + 0.5 * plumeLevel + 0.15 * Math.random())
+  const m = camera.matrixWorld.elements // columns are the basis: the screen's right, then its up
+  _plR.set(m[0], m[1], m[2]).normalize()
+  _plU.set(m[4], m[5], m[6]).normalize()
+  const across = on ? player.thrustDir.dot(_plR) : 0, upDown = on ? Math.abs(player.thrustDir.dot(_plU)) : 0
+  for (const p of plumes) {
+    // The left flare (side -1) burns for a push right, the right one for a push left.
+    const want = Math.min(1, Math.max(0, -p.side * across) + upDown)
+    p.level += (want - p.level) * (1 - Math.exp(-(want > p.level ? 30 : 12) * dt))
+    p.s.visible = p.level > 0.02
+    if (!p.s.visible) continue
+    p.s.position.copy(player.pos).addScaledVector(_plR, 0.9 * p.side)
+    p.s.material.opacity = p.level * (0.75 + 0.25 * Math.random())
+    p.s.scale.setScalar(0.9 + 0.5 * p.level + 0.15 * Math.random())
+  }
 }
 
 // --- no jump marker --------------------------------------------------------

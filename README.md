@@ -77,10 +77,7 @@ Seven arenas, picked by a room's host in the room (or seeded by `?map=`):
   field, and a nebula across half the sky, rose and teal with dark dust
   lanes, on the field's flank so both ends see it alike: painted once on the
   GPU into a cube map and hung as the background (`src/nebula.js`), and its
-  colour is the rim light on the rock. W and S thrust up and down the screen
-  in flight on Deep, on trial (2026-11-24, `thrustWS`), and only for a press
-  made in the air: W still held from the crawl at the launch, which is what
-  got W/S switched off on 2026-10-08, does nothing until you let it go. Nothing stops a jump that misses: drift 25 m past the field's edge
+  colour is the rim light on the rock. Nothing stops a jump that misses: drift 25 m past the field's edge
   (`deepMargin`, `World.inside`) and you are **lost**, a death like any other
   (LOST on the death screen). If somebody hit you in the last 5 s
   (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a
@@ -236,7 +233,7 @@ the rock table rather than the seed.
 
 | | |
 |---|---|
-| `WASD` | crawl across the surface you're gripping; in flight, a weak nudge |
+| `WASD` | crawl across the surface you're gripping; in flight, a weak thruster: A/D across the screen, W/S up and down it (since 2026-11-24; a key still held from the crawl when you jump counts only once you let it go). A flare burns on the far side for A/D, both sides for W/S |
 | `SHIFT` | hold to walk — running (`runSpeed` times the crawl) is the default; legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |

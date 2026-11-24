@@ -376,10 +376,11 @@ export const CFG = {
   // reach per crossing what it was, and the drift slows with the jump.
   thrust: 2.7,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
-  thrustWS: 0,            // 1 lets W/S thrust up/down in flight too. Off: W was held
-                          // out of habit at the jump and pushed people off target
-                          // 1.5 s against the 2.35 s an 80 m gap takes. On trial on
-                          // DEEP (maps.js), where a key held at the launch is ignored
+  thrustWS: 1,            // W/S thrust up/down the screen in flight, as A/D do across
+                          // it. Off 2026-10-08 to 2026-11-24: W was held out of habit
+                          // at the jump and pushed people off target. Tried again on
+                          // DEEP with a key held at the launch ignored (_thrust), and
+                          // Charles: "completely fixes the problem". On every map now
 
   // --- two weapons, and the reason they are two ----------------------------
   // They differ in KIND, not in a damage number: the sniper is hitscan and the
