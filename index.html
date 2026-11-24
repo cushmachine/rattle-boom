@@ -64,6 +64,9 @@
     background: var(--xh); opacity: 0;
   }
   #reticle.jump .dot { opacity: 1; }
+  /* DEEP: nothing under the crosshair but space, and nothing past it to stop
+     you. SPACE would launch you into it: the dot lights red. */
+  #reticle.void .dot { opacity: 1; background: #ff5478; }
   /* The round would stop short of what is under the crosshair — your own rock,
      mostly — so the arms go grey and see-through: the trigger will do nothing
      useful. Quiet on purpose; you pass through it every time you look down. */
@@ -408,6 +411,8 @@
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px;
     background: #24364c; border: 1px solid #24364c; border-radius: 3px; overflow: hidden;
   }
+  /* Six maps in a row cut BIG STAR to BIG STA: two rows of three. */
+  #gate #roommaps { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #gate .seg button {
     border: 0; border-radius: 0; height: 30px; padding: 0 4px;
     font-size: 11px; letter-spacing: .1em; color: var(--dim); background: #0b1422;

@@ -12,6 +12,7 @@ import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRo
 import { Match, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap } from './maps.js'
+import { nebula } from './nebula.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -64,7 +65,8 @@ attachModel(player)
 // --- light ------------------------------------------------------------------
 // Most of the room's light comes from the two gates (see world.js). These fill
 // in enough that a face you're about to land on is never pure black.
-scene.add(new THREE.HemisphereLight(0x5b82ab, 0x131d2b, 1.15))
+const hemi = new THREE.HemisphereLight(0x5b82ab, 0x131d2b, 1.15)
+scene.add(hemi)
 
 const key = new THREE.DirectionalLight(0xd2e4f7, 2.1)
 key.position.set(110, 150, 80)
@@ -73,6 +75,36 @@ scene.add(key)
 const rim = new THREE.DirectionalLight(0x4d86bd, 1.0)
 rim.position.set(-130, -90, -100)
 scene.add(rim)
+
+// --- sky ----------------------------------------------------------------------
+// The rooms are lit by their gates and the three lights above. DEEP is open
+// space (World._space): one hard sun that the key light becomes, the planet's
+// warm bounce from below in place of the room's, a faint rim, black behind
+// everything, and the fog pushed out to a slight dimming of the far end. The
+// same lights either way, retuned: a map change never changes the light
+// count, which would rebuild every lit shader (see the lamp below).
+const roomBackground = scene.background
+function applySky() {
+  const s = world.sky
+  // DEEP's nebula is baked once, on the first DEEP, and kept (src/nebula.js).
+  scene.background = s ? nebula(renderer, s.nebula) : roomBackground
+  scene.fog.color.set(s ? 0x000000 : 0x070c15)
+  scene.fog.near = s ? 140 : 90
+  scene.fog.far = s ? 700 : 420
+  hemi.color.set(s ? 0x3b5576 : 0x5b82ab)
+  hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
+  hemi.intensity = s ? 1.5 : 1.15
+  key.color.set(s ? 0xfff0dc : 0xd2e4f7)
+  key.intensity = s ? 2.5 : 2.1
+  if (s) key.position.copy(s.sun).multiplyScalar(200)
+  else key.position.set(110, 150, 80)
+  // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
+  rim.color.set(s ? 0x9a6ad0 : 0x4d86bd)
+  rim.intensity = s ? 0.9 : 1.0
+  if (s) rim.position.copy(s.nebula).multiplyScalar(200)
+  else rim.position.set(-130, -90, -100)
+}
+applySky()
 
 // Travels with the body so you never lose yourself against a dark face.
 // In the scene, not on the body (2026-11-17): the body is hidden while you are
@@ -90,9 +122,12 @@ function followLamp() {
 // You see your own corpse go, same as anyone else's: thrown away from whatever
 // killed you, while the body itself is hidden until the respawn.
 let wasDown = false
+let lost = false // this death was drifting out of DEEP's field (checkLost)
 const _away = new THREE.Vector3()
 function updateOwnDeath() {
   const down = combat.down
+  if (down && !wasDown) downTitle.textContent = lost ? 'LOST' : 'DOWN'
+  if (!down) lost = false
   if (down && !wasDown) {
     if (combat.lastFrom) _away.copy(player.pos).sub(combat.lastFrom).normalize()
     else _away.randomDirection()
@@ -177,6 +212,7 @@ const hpGhost = document.getElementById('hpghost')
 const hpNum = document.getElementById('hpnum')
 const hurt = document.getElementById('hurt')
 const downPanel = document.getElementById('down')
+const downTitle = downPanel.querySelector('b')
 const wedges = [...document.querySelectorAll('#threats svg')]
 
 let aim = null
@@ -562,6 +598,7 @@ function setArena(map, seed, mode) {
   disposeArena(old)
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
+  applySky()
   BR.modeKey = modeKey
   match?.setWorld(world) // none mid-switchRoom: the next room's Match is built after
   // Out of the old arena. In the game the round's respawn follows at once
@@ -964,6 +1001,9 @@ const _shot = new THREE.Vector3()
  */
 function updateReticle() {
   reticle.classList.toggle('jump', player.mode === 'attached' && !aim.blocked && !aim.open && !aim.ownWall)
+  // DEEP: nothing under the crosshair but space, and no wall past it to stop
+  // you. SPACE would still go; the dot says where.
+  reticle.classList.toggle('void', world.open && player.mode === 'attached' && aim.open)
   reticle.classList.toggle('blocked', aim.shotBlocked)
 }
 
@@ -1128,8 +1168,25 @@ function updateClock() {
 function updateHud() {
   if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
 
-  // Safety net. The room is closed, so this shouldn't fire.
-  if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())
+  // Safety net. The rooms are closed, so this shouldn't fire there; in open
+  // space it is how you die.
+  if (world.open) checkLost()
+  else if (!world.inside(player.pos, -6)) player.spawn(world.randomStar())
+}
+
+// --- lost ---------------------------------------------------------------------
+// DEEP has no walls: drift out past the field's margin (World.inside) and you
+// are lost, a death like any other. Whoever hit you in the last lostCredit
+// seconds takes the kill, so a jumper shot on the way out pays the shooter;
+// otherwise nobody is paid. The body sails on into the dark until the respawn.
+const _lostFrom = new THREE.Vector3()
+function checkLost() {
+  if (combat.down || world.inside(player.pos)) return
+  lost = true
+  const by = combat.sinceHit < CFG.lostCredit ? combat.lastBy : null
+  // "From" behind, so the corpse is thrown on the way you were going.
+  const v = player.vel.lengthSq() > 1 ? player.vel : player.pos
+  combat.hurt(CFG.hpMax * 10, _lostFrom.copy(player.pos).addScaledVector(v, -0.5), by)
 }
 
 function buildTuner() {

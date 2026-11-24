@@ -151,6 +151,11 @@ export class Match {
     const bodies = this.combat.bodies
     for (const b of this.bots.values()) {
       b.update(dt, bodies)
+      // DEEP: a bot that drifts out is lost like anyone (main.js checkLost).
+      // Bots only jump at rocks they can see, so this should not happen.
+      if (this.world.open && b.alive && !this.world.inside(b.player.pos)) {
+        b.hurt(CFG.hpMax * 10, b.sinceHit < CFG.lostCredit ? b.lastBy : null, null)
+      }
       b.body.alive = b.alive
       b.body.vel.copy(b.player.vel)
     }

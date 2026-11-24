@@ -9,6 +9,18 @@ const TINTS = [0x74879f, 0x7e8ea2, 0x66788e, 0x8a99ae, 0x6f7f93, 0x87899a]
 export const CYAN = 0x2fd8ff
 export const AMBER = 0xffa42e
 
+// DEEP's sky (World._space): where the sun is, which the key light comes from
+// (main.js applySky), and the planet under the field. Fixed, not seeded: the
+// same sky over every seed, so you learn it.
+const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
+const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
+// The nebula's middle (src/nebula.js, baked by main.js applySky): off the
+// field's side, so both ends see it alike, and the half turn that makes amber's
+// half of the field from cyan's leaves it nearly where it is.
+const NEBULA = new THREE.Vector3(1, 0.25, 0.15).normalize()
+// Half a turn about x, (x, y, z) -> (x, -y, -z): amber's half of DEEP is cyan's turned by it.
+const HALF_X = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
+
 export class World {
   constructor(scene, seed = randomSeed()) {
     this.scene = scene
@@ -30,7 +42,9 @@ export class World {
     this.surfaces = []     // everything the body and the camera collide with
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
-    this.cells = roomCells() // the room's free space, a union of boxes
+    this.cells = roomCells() // the room's free space, a union of boxes; none on DEEP
+    this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
+    this.open = false        // DEEP: no walls, and past the margin you are lost
     this._room()
     this._environment() // after _room: it paints the gates
     this._stars()
@@ -68,6 +82,10 @@ export class World {
   _environment() {
     const F = 96
     const faces = []
+    if (this.sky) {
+      this.envMap = spaceEnv(F, this.sky)
+      return
+    }
     // CubeTexture order is +X -X +Y -Y +Z -Z. A gate's normal points into the
     // room, so it paints the face its normal points away from.
     const paint = new Map(this.gates.map(({ normal, color }) => {
@@ -201,6 +219,7 @@ export class World {
    * gates at -Z and +Z, pixel for pixel what the six hard-coded planes were.
    */
   _room() {
+    if (CFG.room === 'deep') return this._space()
     const mat = new THREE.MeshStandardMaterial({
       map: panelTexture(),
       emissiveMap: seamTexture(),
@@ -321,6 +340,56 @@ export class World {
     }
   }
 
+  /**
+   * DEEP (2026-11-24): no room at all. No walls and no neon, so nothing to
+   * crawl but the rocks and nothing to drift into. The gates hang in space a
+   * little past each home rock, facing up the field: two poles in a sky with
+   * no other landmark. The sky is real geometry, unfogged and inside the
+   * camera's 5 km far plane: stars, the sun the key light comes from, and a
+   * banded planet under the field, lit by that sun.
+   */
+  _space() {
+    this.roomQuads = []
+    this.open = true
+    const Z = CFG.deepField[2] + 14
+    this.gates = [-1, 1].map(face => ({
+      pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
+      color: face < 0 ? CYAN : AMBER, w: 26, h: 17,
+    }))
+    this._gates(this.gates)
+    this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
+    // The sky's own stream, so drawing it never moves a rock.
+    const rng = mulberry32(0x5eed5)
+
+    const pos = [], col = []
+    for (let i = 0; i < 4000; i++) {
+      const z = 2 * rng() - 1, a = 2 * Math.PI * rng(), q = Math.sqrt(1 - z * z), R = 4400
+      pos.push(R * q * Math.cos(a), R * z, R * q * Math.sin(a))
+      const b = 0.3 + 0.7 * rng() ** 3, warm = rng()
+      col.push(b * (0.85 + 0.15 * warm), b * 0.92, b * (1 - 0.15 * warm))
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false })))
+
+    const glow = glowTexture()
+    for (const [size, color] of [[1500, 0xffe6c4], [260, 0xffffff]]) {
+      const sun = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+      }))
+      sun.position.copy(SUN).multiplyScalar(4300)
+      sun.scale.setScalar(size)
+      this.scene.add(sun)
+    }
+
+    const planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET.r, 96, 48),
+      new THREE.MeshLambertMaterial({ map: planetTexture(rng), fog: false }))
+    planet.position.copy(PLANET.dir).multiplyScalar(PLANET.dist)
+    planet.rotation.set(Math.PI / 2 - 0.3, 0, 0.35) // its bands across the view, not a pole at the field
+    this.scene.add(planet)
+  }
+
   // --------------------------------------------------------------- the stars
 
   _stars() {
@@ -370,13 +439,12 @@ export class World {
         Math.abs(p.y - o.p.y) < r + o.r + CFG.rockGap &&
         Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
 
-    const place = (p, r) => {
+    // The tint, then the turn, off the stream unless given (DEEP's pairs give
+    // both, so a rock and its twin match). The turn is drawn only when tilted,
+    // so Blocks takes the very same numbers off the stream as before and every
+    // Blocks seed is still the room it was.
+    const place = (p, r, tint = TINTS[(rng() * TINTS.length) | 0], turn = tilt ? randomTurn(rng, new THREE.Quaternion()) : null) => {
       placed.push({ p, r })
-
-      const tint = TINTS[(rng() * TINTS.length) | 0]
-      // Drawn only when tilted, so Blocks takes the very same numbers off the
-      // stream as before and every Blocks seed is still the room it was.
-      const turn = tilt ? randomTurn(rng, new THREE.Quaternion()) : null
       const geo = cubeGeometry(r, turn, tint, rng)
 
       const mesh = new THREE.Mesh(geo, rockMat)
@@ -395,6 +463,34 @@ export class World {
       this.scene.add(mesh)
       this.stars.push(mesh)
       this.surfaces.push(mesh)
+    }
+
+    // DEEP (2026-11-24), from tools/deep-sketch.html: a home rock before each
+    // gate, then the field, uniform in the cyan half of the egg and kept more
+    // often near its middle, so the fringe is thin and that is where a miss
+    // goes into the dark. Every rock is placed with its twin, turned half a
+    // turn about x into amber's half, so neither side is dealt the worse one.
+    if (CFG.room === 'deep') {
+      const [ax, ay, az] = CFG.deepField
+      const twin = p => new THREE.Vector3(p.x, -p.y, -p.z)
+      const pair = (p, r) => {
+        const tint = TINTS[(rng() * TINTS.length) | 0], turn = randomTurn(rng, new THREE.Quaternion())
+        place(p, r, tint, turn)
+        place(twin(p), r, tint, HALF_X.clone().multiply(turn))
+      }
+      pair(new THREE.Vector3(0, 0, -(az - 1.6 * CFG.deepHome)), CFG.deepHome)
+      const want = Math.round(CFG.starCount / 2)
+      for (let made = 0, guard = 0; made < want && guard < want * 400; guard++) {
+        const u = new THREE.Vector3(rng() * 2 - 1, rng() * 2 - 1, -rng())
+        if (u.lengthSq() > 1 || rng() > 1 - 0.6 * u.lengthSq()) continue
+        const r = CFG.rockMin + (CFG.rockMax - CFG.rockMin) * rng() ** 1.6
+        const p = new THREE.Vector3(u.x * ax, u.y * ay, u.z * az), q = twin(p)
+        if (p.distanceTo(q) < 2 * reach(r) + CFG.rockGap) continue
+        if (placed.some(o => overlaps(p, r, o) || overlaps(q, r, o))) continue
+        pair(p, r)
+        made++
+      }
+      return
     }
 
     // Big Star (2026-10-23): one big star dead centre, on the line between the
@@ -777,8 +873,16 @@ export class World {
   // Containment. The room is any shape of boxes now, so "inside" is asked of
   // the world rather than worked out from roomHalf.
 
-  /** Is p inside the room, with every box shrunk by `margin` (negative grows it)? */
+  /**
+   * Is p inside the room, with every box shrunk by `margin` (negative grows
+   * it)? On DEEP, inside the field's egg grown by deepMargin: past that you
+   * are lost.
+   */
   inside(p, margin = 0) {
+    if (CFG.room === 'deep') {
+      const [ax, ay, az] = CFG.deepField, M = CFG.deepMargin - margin
+      return (p.x / (ax + M)) ** 2 + (p.y / (ay + M)) ** 2 + (p.z / (az + M)) ** 2 <= 1
+    }
     return this.cells.some(c => inBox(c, p, margin))
   }
 
@@ -1045,6 +1149,7 @@ function roomCells() {
       box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
     ]
   }
+  if (CFG.room === 'deep') return [] // open space: no room
   if (CFG.room === 'lane') {
     // Full cross-section between the ribs, and through each rib only the
     // middle, ribDepth in from every long wall. Not one long core box with
@@ -1425,6 +1530,68 @@ function canvas2d(n) {
   const c = document.createElement('canvas')
   c.width = c.height = n
   return [c, c.getContext('2d')]
+}
+
+/** A soft round glow, white: DEEP's sun. */
+function glowTexture() {
+  const [c, g] = canvas2d(128)
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** DEEP's planet: bands of tan and rust, streaked so they are not ruled lines. */
+function planetTexture(rng) {
+  const c = document.createElement('canvas')
+  c.width = 512; c.height = 256
+  const g = c.getContext('2d')
+  const bands = ['#c9a27a', '#a8774f', '#e0c9a6', '#8c5a3c', '#d6b48c', '#b88a62', '#efdcc0']
+  for (let y = 0; y < 256;) {
+    const h = 6 + rng() * 26
+    g.fillStyle = bands[(rng() * bands.length) | 0]
+    g.fillRect(0, y, 512, h + 1)
+    y += h
+  }
+  for (let i = 0; i < 2400; i++) {
+    g.fillStyle = `rgba(${rng() < 0.5 ? '255,240,220' : '90,50,30'},${0.05 + rng() * 0.08})`
+    g.fillRect(rng() * 512, rng() * 256, 20 + rng() * 90, 1 + rng() * 2)
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/**
+ * DEEP's reflection for the rock and the suits: black, the planet's tan on
+ * the face it lies toward and the sun on its own. Rough, as the room's is:
+ * a few metallic glints, not a mirror.
+ */
+function spaceEnv(F, { sun, planet, nebula }) {
+  const faces = Array.from({ length: 6 }, () => {
+    const [c, g] = canvas2d(F)
+    g.fillStyle = '#020306'
+    g.fillRect(0, 0, F, F)
+    return c
+  })
+  // CubeTexture order is +X -X +Y -Y +Z -Z.
+  const blob = (d, color, size) => {
+    const a = AXES.reduce((m, k, i) => (Math.abs(d[k]) > Math.abs(d[AXES[m]]) ? i : m), 0)
+    const g = faces[2 * a + (d[AXES[a]] < 0 ? 1 : 0)].getContext('2d')
+    const r = g.createRadialGradient(F / 2, F / 2, 0, F / 2, F / 2, size)
+    r.addColorStop(0, color); r.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, F, F)
+  }
+  blob(nebula, '#5a2a70', F * 0.95)
+  blob(planet, '#9a6e48', F * 0.75)
+  blob(sun, '#fff2dc', F * 0.3)
+  const env = new THREE.CubeTexture(faces)
+  env.colorSpace = THREE.SRGBColorSpace
+  env.needsUpdate = true
+  return env
 }
 
 /** Tiling texture whose repeat is baked into the UVs instead of the sampler. */

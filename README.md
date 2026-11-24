@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Five arenas, picked by a room's host in the room (or seeded by `?map=`):
+Six arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -67,6 +67,24 @@ Five arenas, picked by a room's host in the room (or seeded by `?map=`):
   about the x axis, so each forward nest faces the same keep the other's does.
   Team spawns are your own keep's stones. The layout was agreed in
   `tools/lane-sketch.html` and is written out in `src/maps.js` (laneLayout).
+- **Deep** (2026-11-24): open space, the first map with no walls. An
+  asteroid field 180 m long, 122 wide and 86 deep: a home rock 18 m across at
+  each end, with its gate hanging in space past it, and 36 rocks 6-14 m
+  between, turned at random, denser in the core than at the fringe. Amber's
+  half is cyan's turned half a turn about the x axis, like Lane's. The rocks
+  are seeded (median hop to the nearest about 10 m; no rock is more than about
+  23 m from the rest). Round it, stars, a sun, a banded planet under the
+  field, and a nebula across half the sky, rose and teal with dark dust
+  lanes, on the field's flank so both ends see it alike: painted once on the
+  GPU into a cube map and hung as the background (`src/nebula.js`), and its
+  colour is the rim light on the rock. W and S thrust up and down the screen
+  in flight on Deep, on trial (2026-11-24, `thrustWS`), and only for a press
+  made in the air: W still held from the crawl at the launch, which is what
+  got W/S switched off on 2026-10-08, does nothing until you let it go. Nothing stops a jump that misses: drift 25 m past the field's edge
+  (`deepMargin`, `World.inside`) and you are **lost**, a death like any other
+  (LOST on the death screen). If somebody hit you in the last 5 s
+  (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a
+  missed jump is lost in about a second. Agreed in `tools/deep-sketch.html`.
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a
@@ -104,7 +122,9 @@ arm-to-arm star jumps launch, the longest after 11.6 s of crawl).
 wall lands, a crawl from every wall quad crosses its seam or rim cleanly (no
 hop, no stall, attached and inside, aim untouched, square on the next wall),
 the seat never jumps, Corner's arms stay out of each
-other's sight, the cubes still build six walls and twelve bars. It wants
+other's sight, the cubes still build six walls and twelve bars, and Deep has
+no walls, a twin for every rock, nothing out of reach and a lost jump off the
+fringe. It wants
 playwright installed outside the repo (see its header).
 
 ### Sniper stones (2026-11-22, for LANE)
@@ -277,6 +297,8 @@ first rock along it. There is no ring on the rock any more (removed 2026-10-06).
 - **no dot** — open space (you'll drift until you hit a wall) or "over the
   horizon": the line passes through the rock you're on, and `SPACE` crawls you
   to the edge first, crouches and launches.
+- **red dot** — on Deep, nothing under the crosshair but space and no wall
+  past it: `SPACE` launches you into the dark, and you are lost.
 - **grey, faded arms** — the round would stop short of what is under the
   crosshair, nearly always on the lip of your own rock. Firing does nothing useful.
 
