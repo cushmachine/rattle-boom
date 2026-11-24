@@ -20,8 +20,31 @@ const CONVERGE = 40
 const DAMAGE_REF = 14
 const POP_LIFE = 0.06 // s a chip's pinprick lasts
 
+// The shotgun's pattern on the unit disc: 1 centre, 3 inner, 6 outer, fixed so
+// the one-hit kill is a distance you learn. Scaled by tan(shotgunSpread) and
+// rolled by one random angle a blast (_blast). The inner ring is staggered
+// against the outer so the gaps between them are as small as ten can make them.
+const PELLETS = 10
+const PAT_X = new Float32Array(PELLETS), PAT_Y = new Float32Array(PELLETS)
+for (let i = 1; i < PELLETS; i++) {
+  const inner = i <= 3
+  const a = inner ? (i - 1) * 2.0944 + 0.5236 : (i - 4) * 1.0472
+  PAT_X[i] = Math.cos(a) * (inner ? 0.45 : 1)
+  PAT_Y[i] = Math.sin(a) * (inner ? 0.45 : 1)
+}
+// Scratch for a blast, so it allocates nothing: the shared basis, one pellet's
+// ray, and one slot per body it hit (a blast can hit at most ten).
+const _bu = new THREE.Vector3(), _bv = new THREE.Vector3(), _pd = new THREE.Vector3()
+const _pt = new THREE.Vector3(), _chest = new THREE.Vector3()
+const _sBody = new Array(PELLETS).fill(null)
+const _sTot = new Float64Array(PELLETS), _sHead = new Uint8Array(PELLETS), _sN = new Uint8Array(PELLETS)
+const _sAt = Array.from({ length: PELLETS }, () => new THREE.Vector3())
+// A pellet's streak: white-hot, a touch warm, and gone in 0.07 s. Not orange
+// (the pistol) and not amber (a team). Together they draw a cone of hot light.
+const PELLET_LOOK = { color: 0xfff2d8, life: 0.07, alpha: 0.5, width: 0.3 }
+
 /**
- * Three guns that differ in KIND, not in a damage number.
+ * Four guns that differ in KIND, not in a damage number.
  *
  *   SNIPER — a ray. Instant, exact, heavy, slow. It pays you for holding
  *            still, which is what being attached to a rock already is.
@@ -32,6 +55,8 @@ const POP_LIFE = 0.06 // s a chip's pinprick lasts
  *            speed, slower and heavier per shot, and it locks in about eight.
  *            It exists so a Marksman caught at 10 m has an answer and an
  *            Assault caught in a lockout has a way out.
+ *   SHOTGUN — ten rays in a fixed cone, summed into one hit per body. It
+ *            pays you for closing the distance and is nothing past 32 m.
  *
  * Every number is a GETTER onto CFG rather than a copy. A weapon table that
  * snapshots CFG at boot is a tuning panel that silently stops working for half
@@ -72,6 +97,16 @@ const DEFS = {
     get playerDamage() { return CFG.pistolPlayerDamage },
     get zoom() { return CFG.adsZoomPistol },
   },
+  SHOTGUN: {
+    hitscan: true,
+    pellets: true,
+    get interval() { return CFG.shotgunInterval },
+    get heatRate() { return CFG.shotgunHeat },
+    get coolRate() { return CFG.shotgunCool },
+    get coolDelay() { return CFG.shotgunCoolDelay },
+    get playerDamage() { return CFG.shotgunPelletDamage }, // per pellet
+    get zoom() { return CFG.adsZoomShotgun },
+  },
 }
 
 /**
@@ -80,15 +115,17 @@ const DEFS = {
  * sniper for the next, so a per-class index means a different gun on each end.
  * AR and SNIPER keep the 0 and 1 they always had.
  */
-export const WEAPON_NAMES = ['AR', 'SNIPER', 'PISTOL']
+export const WEAPON_NAMES = ['AR', 'SNIPER', 'PISTOL', 'SHOTGUN']
 
 /**
- * Two classes, pinned 2026-10-08 and decided by Charles: nobody carries both
- * mains. Assault is the AR, Marksman the sniper, and both have the pistol on 2.
+ * Classes, pinned 2026-10-08 and decided by Charles: nobody carries both
+ * mains. Assault is the AR, Marksman the sniper, Breacher the shotgun (added
+ * 2026-11-24), and all have the pistol on 2.
  */
 export const CLASSES = {
   assault: { label: 'ASSAULT', main: 'AR' },
   marksman: { label: 'MARKSMAN', main: 'SNIPER' },
+  breacher: { label: 'BREACHER', main: 'SHOTGUN' },
 }
 
 /** One live gun: the CFG getters plus its own heat, cooldown and lockout. */
@@ -360,27 +397,28 @@ export class Combat {
 
   /**
    * The same question for any ray and any shooter: nearest body that is not
-   * `owner` or on its side, or nearest bit of room.
+   * `owner` or on its side, or nearest bit of room. `max` is how far it looks,
+   * for a gun that does not reach as far as CFG.range (the shotgun).
    */
-  traceRay(origin, dir, owner, out = _stop) {
+  traceRay(origin, dir, owner, out = _stop, max = CFG.range) {
     const hittable = this._hittable(owner)
     // Nearest body on the line...
     let body = null, bestT = Infinity
     for (const b of this.bodies) {
       if (!hittable(b)) continue
       const d = raySphere(origin, dir, b.player.pos, CFG.playerHitRadius)
-      if (d !== null && d < bestT) { bestT = d; body = b }
+      if (d !== null && d < bestT && d <= max) { bestT = d; body = b }
     }
 
     // ...versus the nearest bit of room. Whichever is closer stops the shot.
-    const wall = this.world.sweep(origin, dir, CFG.range)
+    const wall = this.world.sweep(origin, dir, max)
     const wallT = wall ? origin.distanceTo(wall.point) : Infinity
 
     if (body && bestT < wallT) {
       return { body, head: headHit(origin, dir, body), surface: null, dist: bestT, point: out.copy(origin).addScaledVector(dir, bestT) }
     }
     if (wall) return { body: null, surface: wall, dist: wallT, point: out.copy(wall.point) }
-    return { body: null, surface: null, dist: CFG.range, point: out.copy(origin).addScaledVector(dir, CFG.range) }
+    return { body: null, surface: null, dist: max, point: out.copy(origin).addScaledVector(dir, max) }
   }
 
   /**
@@ -444,7 +482,11 @@ export class Combat {
    */
   shoot(origin, dir, muzzle, w, owner, cosmetic) {
     const mine = owner === this.localId
-    if (w.hitscan) {
+    if (w.pellets) {
+      if (mine) sfx.shotgun?.()
+      else sfx.shotAt?.('SHOTGUN', origin)
+      this._blast(origin, dir, muzzle, w, owner, cosmetic)
+    } else if (w.hitscan) {
       if (mine) sfx.rifle()
       else sfx.shotAt?.('SNIPER', origin)
       this._snipe(origin, dir, muzzle, w, owner, cosmetic)
@@ -475,6 +517,60 @@ export class Combat {
       // second is a rattle, and the shot going off is already the sound of it.
       this._pop(shot.point, 0.4)
       sfx.pop(shot.point, 0.4)
+    }
+  }
+
+  /**
+   * The shotgun: ten rays in the fixed pattern, rolled by one angle, each as
+   * far as shotgunFar and no further. A pellet's damage is a flat shotgunPelletDamage
+   * x zone x range falloff, and the pellets that meet one body are SUMMED into
+   * one onBodyHit, one spray and one impact, so the wire and the hit tick see a
+   * blast as one event. The zone is upper (chest or head, no head bonus) or limb.
+   */
+  _blast(origin, dir, muzzle, w, owner, cosmetic) {
+    // One basis for the blast: the pattern lives in the plane across `dir`.
+    _bu.set(0, 1, 0).cross(dir)
+    if (_bu.lengthSq() < 1e-6) _bu.set(1, 0, 0).cross(dir) // looking straight up or down
+    _bu.normalize()
+    _bv.copy(dir).cross(_bu)
+    const spread = Math.tan(CFG.shotgunSpread * Math.PI / 180)
+    const far = CFG.shotgunFar, near = CFG.shotgunNear
+    const roll = Math.random() * Math.PI * 2, cr = Math.cos(roll), sr = Math.sin(roll)
+    let n = 0, popped = false
+    for (let i = 0; i < PELLETS; i++) {
+      const x = (PAT_X[i] * cr - PAT_Y[i] * sr) * spread
+      const y = (PAT_X[i] * sr + PAT_Y[i] * cr) * spread
+      _pd.copy(dir).addScaledVector(_bu, x).addScaledVector(_bv, y).normalize()
+      const shot = this.traceRay(origin, _pd, owner, _pt, far)
+      this._streak(muzzle, shot.point, PELLET_LOOK)
+      if (!shot.body) {
+        if (shot.surface) {
+          this._pop(shot.point, 0.4)
+          if (!popped) { sfx.pop(shot.point, 0.4); popped = true } // one a blast, not ten
+        }
+        continue
+      }
+      const upper = shot.head || chestHit(origin, _pd, shot.body)
+      const fall = Math.max(0, Math.min(1, (far - shot.dist) / Math.max(1e-6, far - near)))
+      const dmg = w.playerDamage * (upper ? 1 : CFG.shotgunLimb) * fall
+      let k = 0
+      while (k < n && _sBody[k] !== shot.body) k++
+      if (k === n) {
+        n++
+        _sBody[k] = shot.body; _sTot[k] = 0; _sHead[k] = 0; _sN[k] = 0
+        _sAt[k].copy(shot.point)
+      }
+      _sTot[k] += dmg
+      _sN[k]++
+      if (shot.head) _sHead[k]++
+    }
+    for (let k = 0; k < n; k++) {
+      const body = _sBody[k]
+      _sBody[k] = null // do not keep a dead body alive through the scratch
+      this.fx?.spray(_sAt[k], dir, 1.6)
+      this.onBodyImpact?.(body, dir)
+      // The head comes off only if most of the pellets that landed went through it.
+      if (!cosmetic && _sTot[k] > 0) this.onBodyHit?.(owner, body, _sTot[k], w, _sAt[k], _sHead[k] * 2 > _sN[k])
     }
   }
 
@@ -676,20 +772,23 @@ export class Combat {
     // faint line, it is no line.
     const geo = new THREE.CylinderGeometry(0.14, 0.045, 1, 6, 1, true)
     geo.translate(0, 0.5, 0) // pivot at the base so scale.y is length
+    // 64: the sniper's streak is one, a blast is ten, and four shotguns firing
+    // together must not recycle a streak that is still lit.
     this.beams = []
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 64; i++) {
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
         color: BEAM, transparent: true, opacity: 0, fog: false,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }))
       m.visible = false
       this.scene.add(m)
-      this.beams.push({ mesh: m, life: 0 })
+      this.beams.push({ mesh: m, life: 0, look: null })
     }
     this.nextBeam = 0
   }
 
-  _streak(from, to) {
+  /** `look`, if given, is a short thin streak (PELLET_LOOK); the sniper's is the default. */
+  _streak(from, to, look = null) {
     const b = this.beams[this.nextBeam = (this.nextBeam + 1) % this.beams.length]
     // Leaves the hand, not the navel — the shot is computed from the body
     // centre, so the two are a few degrees apart at close range. That reads as
@@ -698,15 +797,18 @@ export class Combat {
     // see exactly where it starts.
     b.mesh.position.copy(from)
     b.mesh.quaternion.setFromUnitVectors(_up, _mid.copy(to).sub(from).normalize())
-    b.mesh.scale.set(0.6, from.distanceTo(to), 0.6)
+    const w = look ? look.width : 0.6
+    b.mesh.scale.set(w, from.distanceTo(to), w)
     b.mesh.visible = true
-    b.life = CFG.beamLife + CFG.sniperLinger
+    b.look = look
+    b.mesh.material.color.setHex(look ? look.color : BEAM)
+    b.life = look ? look.life : CFG.beamLife + CFG.sniperLinger
     // Opacity set HERE as well as in _fadeBeams, and this is not redundant: the
     // loop runs update() BEFORE fire(), so the fade never sees a streak on the
     // frame it was born and the brightest frame of the whole effect rendered at
     // whatever alpha the pool slot was left at — which for a fresh one is 0.
     // Measured: the first frame of every sniper shot was invisible.
-    b.mesh.material.opacity = 0.6
+    b.mesh.material.opacity = look ? look.alpha : 0.6
   }
 
   // ------------------------------------------------------------------- pops
@@ -714,9 +816,10 @@ export class Combat {
   _buildPops() {
     const geo = new THREE.SphereGeometry(1, 12, 8)
     this.pops = []
-    // 12, not 6: the AR chips a wall eight times a second and each impact wants
-    // its own flash, so a six-deep ring buffer eats its own tail mid-burst.
-    for (let i = 0; i < 12; i++) {
+    // 32, not 6: the AR chips a wall eight times a second and each impact wants
+    // its own flash, and a shotgun blast chips ten at once, so a short ring
+    // buffer eats its own tail mid-burst.
+    for (let i = 0; i < 32; i++) {
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
         color: 0xfff1dc, transparent: true, opacity: 0, fog: false,
         blending: THREE.AdditiveBlending, depthWrite: false,
@@ -769,6 +872,12 @@ export class Combat {
     for (const b of this.beams) {
       if (b.life <= 0) continue
       b.life -= dt
+      if (b.look) {
+        // A pellet's streak just dims out at its own width.
+        b.mesh.material.opacity = b.look.alpha * Math.max(0, b.life / b.look.life)
+        if (b.life <= 0) b.mesh.visible = false
+        continue
+      }
       const hot = Math.min(1, Math.max(0, (b.life - linger) / Math.max(0.001, CFG.beamLife)))
       const thread = Math.min(1, Math.max(0, b.life / linger))
       // Dimmer and thinner since 2026-10-08, same two stages.
@@ -791,6 +900,18 @@ function headHit(origin, dir, body) {
   if (bone) bone.getWorldPosition(_head).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.1)
   else _head.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.65)
   return raySphere(origin, dir, _head, CFG.headRadius) !== null
+}
+
+/**
+ * Does the ray pass through the chest? The spine2 bone, or 0.3 m up the body
+ * when there is no rig. With headHit this is the shotgun's "upper body".
+ */
+function chestHit(origin, dir, body) {
+  const p = body.player
+  const bone = p.model?.bones?.spine2
+  if (bone) bone.getWorldPosition(_chest)
+  else _chest.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.3)
+  return raySphere(origin, dir, _chest, CFG.shotgunUpperRadius) !== null
 }
 
 /** Distance along the ray to the near surface of a sphere, or null. */

@@ -10,7 +10,7 @@ const NAME_KEY = 'rattleboom.name'
 // before a deploy reads the room's map by the old table and builds another
 // arena in the same room, so the server (which imports this) turns away any
 // other number. Bump it whenever a room would build differently.
-export const PROTOCOL = 11 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS
+export const PROTOCOL = 12 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS, 12: breacher
 
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {

@@ -1,6 +1,7 @@
 // Protocol check for classes (2026-10-23): hello carries `cls`, the roster
-// carries it back, `{ t: 'cls' }` changes it, bots get one each, and anything
-// that is not a class comes back as Assault.
+// carries it back, `{ t: 'cls' }` changes it, bots get one each (all three
+// classes turn up among them), and anything that is not a class comes back as
+// Assault.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-classes.mjs [http://localhost:8787]
@@ -66,6 +67,17 @@ const c = client({ name: 'C' })
 const wc = await c.hello()
 check(entry(wc.roster, wc.you)?.cls === 'assault', 'no cls at all -> assault')
 
+const d = client({ name: 'D', cls: 'breacher' })
+const wd = await d.hello()
+check(entry(wd.roster, wd.you)?.cls === 'breacher', 'hello { cls: breacher } -> own roster entry is breacher')
+// Gone again before the bots: the room holds 8 bodies, humans and bots together.
+d.ws.close()
+await b.next(m => m.t === 'roster' && !entry(m.roster, wd.you))
+
+c.send({ t: 'cls', c: 'breacher' })
+const rc = await b.next(m => m.t === 'roster' && entry(m.roster, wc.you)?.cls === 'breacher')
+check(!!rc, "{ t: 'cls', c: 'breacher' } -> B's roster shows C as breacher")
+
 a.send({ t: 'cls', c: 'assault' })
 const rb = await b.next(m => m.t === 'roster' && entry(m.roster, wa.you)?.cls === 'assault')
 check(!!rb, "{ t: 'cls', c: 'assault' } -> B's roster shows A as assault")
@@ -82,7 +94,23 @@ check(!relayed, 'cls is not relayed to the other clients')
 a.send({ t: 'bots', n: 5 })
 const rbots = await b.next(m => m.t === 'roster' && m.roster.filter(r => r.bot).length === 5)
 const botCls = rbots.roster.filter(r => r.bot).map(r => r.cls)
-check(botCls.every(k => k === 'assault' || k === 'marksman'), `every bot has a class: ${botCls.join(', ')}`)
+const CLASSES = ['assault', 'marksman', 'breacher']
+check(botCls.every(k => CLASSES.includes(k)), `every bot has a class: ${botCls.join(', ')}`)
+
+// Each bot is an independent draw, so a few dozen of them leave a class out
+// about once in 10^10 runs. Drop to none and back to five until all three show.
+const seen = new Set(botCls)
+let drawn = botCls.length
+for (let i = 0; i < 15 && seen.size < CLASSES.length; i++) {
+  b.drain()
+  a.send({ t: 'bots', n: 0 })
+  await b.next(m => m.t === 'roster' && !m.roster.some(r => r.bot))
+  b.drain()
+  a.send({ t: 'bots', n: 5 })
+  const r = await b.next(m => m.t === 'roster' && m.roster.filter(r => r.bot).length === 5)
+  for (const x of r.roster.filter(r => r.bot)) { seen.add(x.cls); drawn++ }
+}
+check(CLASSES.every(k => seen.has(k)) && [...seen].every(k => CLASSES.includes(k)), `bots draw all three classes (${drawn} bots: ${[...seen].join(', ')})`)
 
 for (const x of [a, b, c]) x.ws.close()
 console.log(failed ? `${failed} failed` : 'all passed')

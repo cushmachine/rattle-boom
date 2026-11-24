@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 /**
- * The three guns, built from primitives. No assets, same as the sound.
+ * The four guns, built from primitives. No assets, same as the sound.
  *
  * Both share one frame, because model.js parents the whole thing onto a hand
  * bone and points -Z down the fingers: the GRIP is at the origin, the barrel
@@ -20,7 +20,7 @@ import * as THREE from 'three'
  * and a material shared with anything outside it would fade that too.
  */
 export function buildGun(kind) {
-  return kind === 'SNIPER' ? sniper() : kind === 'PISTOL' ? pistol() : rifle()
+  return kind === 'SNIPER' ? sniper() : kind === 'PISTOL' ? pistol() : kind === 'SHOTGUN' ? shotgun() : rifle()
 }
 
 const CYAN = 0xa8f6ff
@@ -198,6 +198,55 @@ function rifle() {
 
   const tip = muzzleTip(g, -0.54, BORE)
   return { root: g, tip, support: supportAt(g, 0, -0.06, -0.17) }
+}
+
+/**
+ * A pump shotgun: fat barrel, a tube magazine under it with the ribbed pump
+ * sliding on that, a blocky receiver, a plain stock. 0.95 m, butt to muzzle.
+ * A stand-in until there is a model file for it (GUN_MODELS has no entry).
+ */
+function shotgun() {
+  const g = new THREE.Group()
+  g.name = 'shotgun'
+  const M = palette()
+  const BORE = 0.07 // barrel centreline above the grip
+  const MAG = 0.03  // the tube magazine's, under it
+
+  // Stock: a straight, slightly dropped wedge off the back of the receiver,
+  // with a pad on the butt.
+  profile(g, M.black, [
+    [0.10, 0.09], [0.33, 0.085], [0.33, -0.06], [0.24, -0.04], [0.10, 0.0],
+  ], 0.04)
+  box(g, M.metal, 0.044, 0.15, 0.33, 0.35, 0.013)
+
+  // Receiver: a blocky body with an ejection port cut dark into the flank.
+  box(g, M.panel, 0.052, 0.085, -0.14, 0.12, 0.045)
+  box(g, M.black, 0.054, 0.03, -0.06, 0.06, 0.065)
+  box(g, M.panel, 0.04, 0.012, -0.12, 0.10, 0.095) // top rail
+  box(g, M.glow, 0.054, 0.006, 0.07, 0.11, 0.025)  // the one cyan accent, low on the flank
+
+  // Grip, trigger guard and the loading gate's lip under the receiver.
+  const grip = box(g, M.black, 0.042, 0.12, -0.03, 0.03, -0.06)
+  grip.rotation.x = -0.25
+  box(g, M.black, 0.02, 0.012, -0.10, 0.0, -0.01)
+  box(g, M.black, 0.02, 0.04, -0.105, -0.09, 0.005)
+  box(g, M.metal, 0.04, 0.025, -0.14, -0.04, -0.008)
+
+  // Barrel and the magazine tube under it, clamped together at the nose.
+  tube(g, M.metal, 0.026, 0.026, -0.14, -0.66, BORE, 12)
+  tube(g, M.black, 0.019, 0.019, -0.14, -0.52, MAG, 10)
+  tube(g, M.metal, 0.026, 0.026, -0.52, -0.55, MAG, 10) // end cap
+  box(g, M.metal, 0.034, 0.075, -0.50, -0.54, 0.05)      // the clamp joining them
+  tube(g, M.panel, 0.031, 0.031, -0.62, -0.66, BORE, 12) // muzzle collar
+  box(g, M.panel, 0.008, 0.016, -0.62, -0.64, BORE + 0.03) // bead sight
+
+  // The pump: a fat sleeve on the magazine tube with ribs cut round it, so it
+  // reads as the thing you rack. The support hand goes under this.
+  tube(g, M.panel, 0.034, 0.034, -0.22, -0.40, MAG, 10)
+  for (let z = -0.235; z > -0.39; z -= 0.025) tube(g, M.black, 0.039, 0.039, z, z - 0.011, MAG, 10)
+
+  const tip = muzzleTip(g, -0.67, BORE)
+  return { root: g, tip, support: supportAt(g, 0, -0.045, -0.31) }
 }
 
 /**

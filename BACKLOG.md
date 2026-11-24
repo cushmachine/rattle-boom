@@ -133,6 +133,13 @@ orientation feel good** — nothing else is worth building until that's answered
 
 ## Open — decide after flying it
 
+- **Shotgun / Breacher, on trial** (2026-11-24, branch `shotgun`). Charles:
+  "sort of the anti-sniper: pretty much useless at long range, devastating to
+  upper body at close range (1hk at some distance), slowish rate of fire". To
+  decide once played: the one-hit distance (about 11 m to the chest), whether
+  legs taking a third is fun or just a surprise, whether bots with it are fair,
+  the class name, and a real model (it is a primitive today).
+
 - **Stance.** Full prone was tried and cut — it puts your own boot soles in the
   middle of the screen. Now a `stance` slider, 0 upright to 1 prone, defaulting
   to 0.35 (a crouch). Where it should actually sit is a feel call, and it

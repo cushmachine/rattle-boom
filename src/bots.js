@@ -32,6 +32,7 @@ const VIEW_COS = Math.cos(55 * Math.PI / 180)
 const NEAR = 12            // m: close enough to notice in any direction
 const CLOSE = 8            // m: an enemy this close is the target, whoever else is shooting
 const SIDEARM = 12         // m: an enemy this close, seen or not, and a Marksman has the pistol out
+const BREACH = 20          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
@@ -212,7 +213,8 @@ export class Bot {
     {
       const near = this.nearD ?? Infinity
       const d = near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
-      const want = this.weapons[0].name === 'SNIPER' && d < 30 ? 1 : 0
+      const main = this.weapons[0].name
+      const want = main === 'SNIPER' ? (d < 30 ? 1 : 0) : main === 'SHOTGUN' ? (d < BREACH ? 0 : 1) : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
     }
@@ -250,7 +252,8 @@ export class Bot {
 
     if (tgt && p.mode !== 'approach' && p.mode !== 'crouch') {
       const off = p.aimDir.angleTo(_want)
-      aimOK = off < (this.weapon.hitscan ? 0.02 : 0.05)
+      // A shotgun's cone forgives what a rifle's line does not.
+      aimOK = off < (this.weapon.name === 'SHOTGUN' ? 0.07 : this.weapon.hitscan ? 0.02 : 0.05)
     }
 
     // ---- trigger discipline: bursts, a breath between them, never into a
@@ -259,7 +262,8 @@ export class Bot {
       if (this.burst > 0) {
         this.burst -= dt
         const w = this.weapon
-        if (w.heat + w.heatRate < 1 || w.hitscan) {
+        // A shotgun holds fire past its range: at 60 m the pellets are spent.
+        if ((w.heat + w.heatRate < 1 || w.hitscan) && (w.name !== 'SHOTGUN' || tgt.player.pos.distanceTo(p.pos) <= CFG.shotgunFar)) {
           inp.firing = true
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
@@ -305,14 +309,20 @@ export class Bot {
     this.moveT -= dt * (tgt ? 1 : 2.2)
     if (this.moveT <= 0 || (pressed && this.rng() < dt * 3)) {
       this.moveT = 4 + this.rng() * 6
-      this._relocate()
+      this._relocate(tgt)
     }
   }
 
-  /** Pick another rock and jump for it, crawling to the edge if it must. */
-  _relocate() {
+  /**
+   * Pick another rock and jump for it, crawling to the edge if it must. A
+   * Breacher with a target out of its range takes, of the rocks it can reach,
+   * the one that ends nearest that target: it has to close, not wander.
+   */
+  _relocate(tgt) {
     const p = this.player
     const stars = this.world.stars
+    const closing = this.weapons[0].name === 'SHOTGUN' && tgt && tgt.player.pos.distanceTo(p.pos) > BREACH
+    let pick = null, pickD = Infinity
     for (let tries = 0; tries < 8; tries++) {
       const s = stars[(this.rng() * stars.length) | 0]
       if (s === p.host) continue
@@ -322,11 +332,16 @@ export class Bot {
       _to.divideScalar(d)
       const hit = this.world.sweep(p.pos, _to, d + 40, p.host)
       if (!hit || hit.object !== s) continue
-      p.aimDir.copy(_to)
-      const blocked = _to.dot(p.normal) < -0.1
-      p.requestJump({ point: hit.point.clone(), normal: hit.normal.clone(), blocked, object: s })
-      return
+      const left = closing ? s.position.distanceTo(tgt.player.pos) : 0
+      if (left >= pickD) continue
+      pick = { s, hit, dir: _to.clone() }
+      pickD = left
+      if (!closing) break
     }
+    if (!pick) return
+    p.aimDir.copy(pick.dir)
+    const blocked = pick.dir.dot(p.normal) < -0.1
+    p.requestJump({ point: pick.hit.point.clone(), normal: pick.hit.normal.clone(), blocked, object: pick.s })
   }
 
   /**

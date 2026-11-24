@@ -1023,7 +1023,17 @@ function updateReticle() {
   // you. SPACE would still go; the dot says where.
   reticle.classList.toggle('void', world.open && player.mode === 'attached' && aim.open)
   reticle.classList.toggle('blocked', aim.shotBlocked)
+  // The shotgun's circle is drawn at its cone's radius on screen: what is inside
+  // it is where pellets go, at any zoom. (In third person the camera sits behind
+  // the body, so the pattern is tighter than the circle up close.)
+  const ring = combat.weapon.pellets === true
+  reticle.classList.toggle('ring', ring)
+  if (ring) {
+    const r = Math.max(14, Math.round(Math.tan(CFG.shotgunSpread * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2 * CFG.shotgunRing))
+    if (r !== reticleRing) { reticleRing = r; reticle.style.setProperty('--ring', r + 'px') }
+  }
 }
+let reticleRing = 0
 
 // --- right-click zoom ---------------------------------------------------------
 // Hold RMB: the camera eases into the eye and the lens narrows to the gun's
