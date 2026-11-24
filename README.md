@@ -85,18 +85,23 @@ Seven arenas, picked by a room's host in the room (or seeded by `?map=`):
   (LOST on the death screen). If somebody hit you in the last 5 s
   (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a
   missed jump is lost in about a second. Agreed in `tools/deep-sketch.html`.
-- **Torus** (2026-11-24): inside a wheel. A ring of square tube 28 m across
-  and 24 along the axis, its middle 75 m out, built of 24 flat panels round:
-  every crease is 15 degrees, a seam on the tread (the outer wall) and a rim
-  on the hub side, crawled like any other. The tread curves up ahead of you,
-  so the ring is its own cover: from the tread you see 91 degrees round it,
-  and the gates, half a turn apart on the tread, never see each other. Both
-  ways round are 236 m. Two spokes, 16 m wide and 14 high, run along x and z
-  and cross at the middle, between the gates: a third way round, about as
-  long, through a junction no bigger than the spokes. A window band runs
-  round both side walls onto the stars and Deep's nebula. 16 cubes down the
-  tube, cyan's half turned half a turn about the axis into amber's. Agreed in
-  `tools/torus-sketch.html`.
+- **Torus** (2026-11-24): inside a wheel. A ring of square tube 22 m across
+  and 18 along the axis, its middle 58 m out (the sketch's 75 m wheel played
+  about 30% too big), built of 24 flat panels round: every crease is 15
+  degrees, a seam on the tread (the outer wall) and a rim on the hub side,
+  crawled like any other. The tread curves up ahead of you, so the ring is its
+  own cover: from the tread you see 91 degrees round it, and the gates, half a
+  turn apart on the tread, never see each other. Both ways round are 182 m.
+  Two spokes, 12 m wide and 11 high, run along x and z and cross at the
+  middle, between the gates: a third way round, a little longer, through a
+  junction no bigger than the spokes. Where each spoke's axis meets the tread
+  a band of light 3 m wide runs across it and up both side walls, in the
+  colour of the gate whose half it is in, so you can find the spokes from
+  anywhere on the ring. A window band runs round both side walls onto the
+  stars and Deep's nebula. 16 cubes down the tube, cyan's half turned half a
+  turn about the axis into amber's. Agreed in `tools/torus-sketch.html`.
+  It is the most disorienting map, and that is the point (Charles: "i
+  actually really love the disorientation").
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a

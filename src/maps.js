@@ -139,8 +139,9 @@ export const MAPS = {
     thrustWS: 1,
   },
   // TORUS (2026-11-24): inside a wheel, agreed in tools/torus-sketch.html. A
-  // ring of square tube 28 m across and 24 along the axis, its middle 75 m
-  // out, built of 24 flat panels (every crease 15 deg, crawled like any seam),
+  // ring of square tube 22 m across and 18 along the axis, its middle 58 m
+  // out (the sketch's 75 / 28 / 24 played about 30% too big: Charles, the
+  // same day), built of 24 flat panels (every crease 15 deg, crawled like any seam),
   // with a window band round both side walls onto the stars and DEEP's nebula.
   // The floor curves up ahead of you, so the ring is its own cover: the tread
   // sees about a quarter of the way round, and the gates, half a turn apart,
@@ -149,10 +150,10 @@ export const MAPS = {
   // Amber's half is cyan's turned half a turn about the axis (World._stars).
   torus: {
     label: 'TORUS',
-    room: 'torus', wheelRadius: 75, wheelWidth: 28, wheelHeight: 24, wheelPanels: 24, wheelSpokeH: 14,
+    room: 'torus', wheelRadius: 58, wheelWidth: 22, wheelHeight: 18, wheelPanels: 24, wheelSpokeH: 11,
     wheelGate: -0.75 * Math.PI,  // cyan at -135 deg, on the -z side; amber at +45
-    roomHalf: 89,             // the bounding half-extent, wheelRadius + wheelWidth / 2
-    starCount: 16, rockTilt: true, rockMin: 2.5, rockMax: 4.3, rockGap: 6,
+    roomHalf: 69,             // the bounding half-extent, wheelRadius + wheelWidth / 2
+    starCount: 16, rockTilt: true, rockMin: 2.2, rockMax: 3.5, rockGap: 5,
   },
 }
 export const DEFAULT_MAP = 'blocks'

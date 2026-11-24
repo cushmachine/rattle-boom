@@ -124,7 +124,8 @@ function build(p, k) {
   const angles = kind === 'none' ? [] : kind === 'hub 3' ? spokeAngles(3)
     : kind === '× cross' ? [1, 3, 5, 7].map(i => (i * Math.PI) / 4) : [0, 1, 2, 3].map(i => (i * Math.PI) / 2)
   const S = angles.length
-  const sw = Math.min(14, Ht - 6), sh = sw
+  // A crossing spoke is one inner panel wide and 11 high, as in the game (World._wheel).
+  const sw = cross ? 2 * Ri * Math.tan(Math.PI / N) : Math.min(14, Ht - 6), sh = cross ? Math.min(11, Ht - 6) : sw
   const Rh = cross ? sw / 2 : 16, Nh = cross ? 4 : 12, hubRot = cross ? angles[0] : 0, hubY = cross ? sh / 2 : Y
   const spokes = angles.map(at => ({ at, w: sw, h: sh }))
   ringWall(k, g, Ro, N, -Y, Y, -1, tread)
@@ -223,7 +224,7 @@ function build(p, k) {
     ['a body there, 4x', `${fmt(px(treadLine, G.zoom))} px`],
     ['hub-side horizon', `${fmt(horizon(G.eye))} m eye · ${fmt(horizon(G.centre + G.camUp))} m cam`],
     ['seams', `${N} · ${fmt(crease, 1)}° each · ${fmt(panel)} m panels`, crease > 30 ? 'warn' : ''],
-    ['spokes', S ? `${cross ? '2 crossing' : S} · ${fmt(Ri - Rh)} m arms · ${sw} m square` : 'none'],
+    ['spokes', S ? `${cross ? '2 crossing' : S} · ${fmt(Ri - Rh)} m arms · ${fmt(sw)} × ${fmt(sh)} m` : 'none'],
     [cross ? 'gate→cross→gate' : 'gate→hub→gate', S ? `${fmt(viaHub)} m vs ${fmt(loop / 2)} round` : '–'],
     ['cubes', `${cubes.length} · ${fmt(loop / cubes.length)} m apart`],
   ]
@@ -233,9 +234,9 @@ function build(p, k) {
 sketch({
   title: 'TORUS · SKETCH',
   sliders: [
-    { id: 'radius', label: 'radius', min: 40, max: 140, step: 5, value: 75, fmt: v => `${v} m` },
-    { id: 'width', label: 'width', min: 16, max: 44, step: 2, value: 28, fmt: v => `${v} m` },
-    { id: 'height', label: 'height', min: 16, max: 44, step: 2, value: 24, fmt: v => `${v} m` },
+    { id: 'radius', label: 'radius', min: 40, max: 140, step: 1, value: 58, fmt: v => `${v} m` },
+    { id: 'width', label: 'width', min: 16, max: 44, step: 2, value: 22, fmt: v => `${v} m` },
+    { id: 'height', label: 'height', min: 14, max: 44, step: 2, value: 18, fmt: v => `${v} m` },
     { id: 'segments', label: 'panels', list: [8, 12, 16, 24, 32, 48, 96], value: 24 },
     { id: 'seed', label: 'seed', min: 1, max: 32, step: 1, value: 1 },
   ],

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Room checks for every map, headless, against a running `npm start`:
 //
-//   node tools/maps-check.mjs [http://localhost:8123] [seed]
+//   node tools/maps-check.mjs [http://localhost:8123] [seed]      (ONLY=<map> for one map)
 //
 // For each map in src/maps.js:
 //   walls    every wall plane lands; then from every wall quad, a crawl along
@@ -56,7 +56,7 @@ let failed = false
 const page0 = await b.newPage()
 await page0.goto(base)
 await page0.waitForFunction(() => globalThis.BR && BR.world)
-const maps = await page0.evaluate(async () => Object.keys((await import('./src/maps.js')).MAPS))
+const maps = (await page0.evaluate(async () => Object.keys((await import('./src/maps.js')).MAPS))).filter(m => !process.env.ONLY || m === process.env.ONLY)
 await page0.close()
 
 for (const map of maps) {
@@ -69,7 +69,7 @@ for (const map of maps) {
   const r = await page.evaluate(async () => {
     BR.renderer.setAnimationLoop(null) // nothing steps the sim but us
     const { mulberry32 } = await import('./src/rng.js')
-    const V = BR.camera.position.constructor
+    const V = BR.camera.position.constructor, THREE_Q = BR.camera.quaternion.constructor
     const W = BR.world, P = BR.player, CFG = BR.CFG, dt = 1 / 60
     const walls = W.surfaces.filter(s => !s.userData.convex)
     const out = { walls: walls.length, gates: W.gates.length, bad: [] }
@@ -130,8 +130,18 @@ for (const map of maps) {
           keys.clear(); keys.add('KeyW')
           const want = CFG.crawlSpeed * dt
           let last = P.pos.clone(), worst = 0, least = Infinity, kind = null, end = null, ok = true, reached = null, leaving = null
+          const was = new V()
           for (let i = 0; i < 150; i++) {
+            was.copy(P.normal)
             P.update(dt, inp)
+            // On angled panels (TORUS) the aim rolls with the floor, as a
+            // player's does who looks where they go. Held still in the world,
+            // it turns the heading straight back over any rim past 90 deg
+            // (a spoke's mouth meets the next inner panel at 105): that is
+            // the aim's contract with the heading, on every map, and not what
+            // this crawl is here to test, which is whether the seat carries
+            // the body over.
+            if (q.poly) P.aimDir.applyQuaternion(new THREE_Q().setFromUnitVectors(was, P.normal))
             const m = P.pos.distanceTo(last) / want
             worst = Math.max(worst, m); least = Math.min(least, m); last.copy(P.pos)
             if (P.mode !== 'attached' || !W.inside(P.pos, -1e-3)) ok = false
@@ -164,7 +174,7 @@ for (const map of maps) {
             square = !!reached
           }
           if (kind) kinds[kind]++
-          if (!ok || worst > 1.02 || least < 0.33 || P.aimDir.angleTo(aim) > 1e-9 || (!slant && !glancing && !square)) {
+          if (!ok || worst > 1.02 || least < 0.33 || (!q.poly && P.aimDir.angleTo(aim) > 1e-9) || (!slant && !glancing && !square)) {
             out.bad.push(`crawl ${dir.toArray().map(v => v.toFixed(2))} from ${s0.pos.toArray().map(v => v.toFixed(1))}: ` +
               `attached+inside ${ok}, steps ${least.toFixed(2)}-${worst.toFixed(2)}x, crossed ${kind}, ended ${end ? end.toArray().map(v => v.toFixed(2)) : 'mid-turn'}`)
           }

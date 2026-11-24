@@ -491,6 +491,7 @@ export class World {
       }
     }
     this._bars(edges, 0.7)
+    this._axisMarks(Ri, Ro, Y, W, co)
 
     const gate = th => V(Math.cos(th), 0, Math.sin(th))
     this.gates = [CFG.wheelGate, CFG.wheelGate + Math.PI].map((th, i) => ({
@@ -500,6 +501,35 @@ export class World {
     this._gates(this.gates)
     this._starfield()
     this.backdrop = NEBULA.clone()
+  }
+
+  /**
+   * Where the spokes' axes meet the tread (Charles, 2026-11-24: "some visual
+   * indicator of the axes on the outer wall so you can more easily see where
+   * they are when flying around the ring"). A band of light 3 m wide right
+   * across the tread opposite each spoke's mouth, and on up both side walls
+   * to the windows, in the colour of the gate whose half of the ring it is
+   * in: each gate has a spoke 45 deg either side of it. Unlit and unfogged,
+   * like the gates, so they read from across the ring. Not walls: nothing
+   * lands on them, they lie a few centimetres off the plating.
+   */
+  _axisMarks(Ri, Ro, Y, W, co) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), w = 1.5, lift = 0.04
+    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    for (let k = 0; k < 4; k++) {
+      const th = (k * Math.PI) / 2
+      const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
+      const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
+      const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
+      const mat = new THREE.MeshBasicMaterial({ color, fog: false })
+      const flat = () => [0, 0]
+      const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
+      this.scene.add(tread)
+      for (const sy of [-1, 1]) {
+        const y = sy * (Y - lift)
+        this.scene.add(new THREE.Mesh(polyGeometry([[P(Ri + 0.6 * W, -w, y), P(Ro, -w, y), P(Ro, w, y), P(Ri + 0.6 * W, w, y)]], V(0, -sy, 0), flat), mat))
+      }
+    }
   }
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
