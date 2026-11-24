@@ -318,6 +318,10 @@ first rock along it. There is no ring on the rock any more (removed 2026-10-06).
   to the edge first, crouches and launches.
 - **red dot** — on Deep, nothing under the crosshair but space and no wall
   past it: `SPACE` launches you into the dark, and you are lost.
+- **a circle instead of arms** — the shotgun is out. It is the pellet cone's size
+  on screen at the lens you are looking through (`shotgunRing` scales it), so it
+  grows with the zoom; in third person the camera is behind you, so up close the
+  pellets land tighter than the circle.
 - **grey, faded arms** — the round would stop short of what is under the
   crosshair, nearly always on the lip of your own rock. Firing does nothing useful.
 
@@ -549,8 +553,8 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, a Breacher has the shotgun out inside 20 m and the pistol past it and
-makes for rocks nearer its target, and any of them swaps when the gun in its
+inside it, a Breacher has the shotgun out inside about 20 m of its target and the pistol
+past it, and makes for rocks nearer that target, and any of them swaps when the gun in its
 hands locks. Close in, the
 fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its
 target whoever else is shooting at it, and any enemy inside 12 m, seen or
