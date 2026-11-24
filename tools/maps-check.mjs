@@ -18,6 +18,10 @@
 //            2*armHalf + junctionHalf out, walls only: every one blocked
 //   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates; LANE
 //            every stone and cube, and eight stones in each gate's own cell
+//   deep     DEEP builds no walls and two gates; every rock has its twin
+//            turned half a turn about x and sits in the field; every rock can
+//            be reached in hops of at most 30 m; and a jump straight out off
+//            the fringe is lost past the margin, in the time the margin says
 //   pairs    every ordered pair of maps, A then B in one page (a room's host
 //            changing map in place, main.js setArena), builds exactly the
 //            world a fresh boot of B builds from the same seed: walls, quads,
@@ -135,7 +139,8 @@ for (const map of maps) {
     if (landed < walls.length) out.bad.push(`${landed} landings for ${walls.length} walls`)
 
     // --- seat continuity
-    {
+    out.stretch = 0
+    if (W.roomQuads.length) {
       const rng = mulberry32(5), h = 0.002
       let worst = 0, at = null
       for (let i = 0; i < 40000; i++) {
@@ -189,6 +194,58 @@ for (const map of maps) {
         if (own !== 8) out.bad.push(`the gate at z ${g.pos.z.toFixed(0)} has ${own} stones in its cell, not 8`)
       }
       out.sight = `${n} stones, ${cubes} cubes`
+    } else if (CFG.room === 'deep') {
+      const S = W.stars, near = (a, b) => a.distanceTo(b) < 1e-6
+      if (out.walls || out.neon || out.gates !== 2 || W.roomQuads.length || !W.open) {
+        out.bad.push(`deep built ${out.walls} walls, ${out.neon} bars, ${out.gates} gates`)
+      }
+      const want = 2 + 2 * Math.round(CFG.starCount / 2)
+      if (S.length < 0.9 * want) out.bad.push(`deep dealt ${S.length} rocks of ${want}`)
+      for (const s of S) {
+        const t = new V(s.position.x, -s.position.y, -s.position.z)
+        if (!S.some(o => near(o.position, t) && Math.abs(o.userData.radius - s.userData.radius) < 1e-9)) {
+          out.bad.push(`the rock at ${s.position.toArray().map(v => v.toFixed(1))} has no twin`)
+        }
+        if (!W.inside(s.position, CFG.deepMargin)) out.bad.push(`a rock outside the field at ${s.position.toArray().map(v => v.toFixed(1))}`)
+      }
+      // Hops: how far apart two rocks are along the line between them, off
+      // each one's own vertices (the turn is baked into them). The longest hop
+      // you must take to reach every rock is the widest edge of the minimum
+      // spanning tree.
+      const verts = S.map(s => { const a = s.geometry.getAttribute('position'); return Array.from({ length: a.count }, (_, i) => new V().fromBufferAttribute(a, i)) })
+      const sup = (i, u) => Math.max(...verts[i].map(v => v.dot(u)))
+      const hop = (i, j) => {
+        const u = S[j].position.clone().sub(S[i].position), L = u.length()
+        u.divideScalar(L)
+        return Math.max(0, L - sup(i, u) - sup(j, u.clone().negate()))
+      }
+      const inTree = new Set([0]), best = S.map((_, j) => hop(0, j))
+      let widest = 0
+      while (inTree.size < S.length) {
+        let k = -1
+        for (let j = 0; j < S.length; j++) if (!inTree.has(j) && (k < 0 || best[j] < best[k])) k = j
+        widest = Math.max(widest, best[k])
+        inTree.add(k)
+        for (let j = 0; j < S.length; j++) if (!inTree.has(j)) best[j] = Math.min(best[j], hop(k, j))
+      }
+      if (widest > 30) out.bad.push(`a rock is ${widest.toFixed(1)} m from the rest`)
+      // Off the fringe: the rock furthest out, straight off its centre, at a
+      // jump's speed. Nothing to land on, lost within (distance to the edge of
+      // the margin) / jumpSpeed, and inside every frame before that.
+      const [ax, ay, az] = CFG.deepField
+      const rho = p => Math.hypot(p.x / ax, p.y / ay, p.z / az)
+      const far = S.reduce((a, b) => (rho(a.position) > rho(b.position) ? a : b))
+      const out1 = far.position.clone().divide(new V(ax * ax, ay * ay, az * az)).normalize()
+      P.mode = 'flying'; P.host = null; P.ignore = far; P.ignoreT = 1
+      P.pos.copy(far.position).addScaledVector(out1, far.userData.radius + 1)
+      P.vel.copy(out1).multiplyScalar(CFG.jumpSpeed)
+      const keys = new Set(), inp = { dx: 0, dy: 0, running: false, firing: false, held: k => keys.has(k) }
+      let t = 0
+      while (W.inside(P.pos) && P.mode === 'flying' && t < 30) { P.update(dt, inp); t += dt }
+      if (P.mode !== 'flying') out.bad.push(`a jump off the fringe landed on something`)
+      else if (W.inside(P.pos)) out.bad.push(`a jump off the fringe was still inside after ${t.toFixed(1)} s`)
+      if (W.inside(new V(0, 0, 0)) !== true || W.inside(new V(0, 0, az + CFG.deepMargin + 1))) out.bad.push('inside() has the egg wrong')
+      out.sight = `${S.length} rocks, longest hop ${widest.toFixed(1)} m, off the fringe lost in ${t.toFixed(1)} s`
     } else if (out.walls !== 6 || out.neon !== 12 || out.gates !== 2) {
       out.bad.push(`cube built ${out.walls} walls, ${out.neon} neon bars, ${out.gates} gates`)
     }

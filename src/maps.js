@@ -123,6 +123,18 @@ export const MAPS = {
     starCount: 0,
     ...laneLayout(30, 125),
   },
+  // DEEP (2026-11-24): the first map with no walls, agreed in
+  // tools/deep-sketch.html. An asteroid field in open space, 180 m between
+  // two home rocks with the gates hanging past them, a planet under it and
+  // nothing round it: miss a jump and you drift out past deepMargin and are
+  // lost. Seeded like the other maps, but in pairs: amber's half is cyan's
+  // turned half a turn about the x axis, as on LANE (World._stars).
+  deep: {
+    label: 'DEEP',
+    room: 'deep', deepField: [61, 43, 90], deepMargin: 25, deepHome: 9,
+    roomHalf: 115,            // the bounding half-extent, deepField z + deepMargin
+    starCount: 36, rockTilt: true, rockMin: 3, rockMax: 7, rockGap: 6,
+  },
 }
 export const DEFAULT_MAP = 'blocks'
 

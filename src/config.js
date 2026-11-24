@@ -174,6 +174,15 @@ export const CFG = {
   laneHalfL: 0,
   laneRibs: [],
   laneRibDepth: 3,
+  // DEEP's open space (room: 'deep'): no walls at all. The rocks fill an egg
+  // of semi-axes deepField [x, y, z], denser in the core, with a home rock of
+  // half-side deepHome at each end before its gate; past the egg grown by
+  // deepMargin you are lost (World.inside, main.js lose). A loss inside
+  // lostCredit s of being hit is a kill for whoever hit you.
+  deepField: [0, 0, 0],
+  deepMargin: 0,
+  deepHome: 0,
+  lostCredit: 5,
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
