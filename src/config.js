@@ -361,7 +361,8 @@ export const CFG = {
                           // the thruster off and gives the pure commit back
   thrustWS: 0,            // 1 lets W/S thrust up/down in flight too. Off: W was held
                           // out of habit at the jump and pushed people off target
-                          // 1.5 s against the 2.35 s an 80 m gap takes
+                          // 1.5 s against the 2.35 s an 80 m gap takes. On trial on
+                          // DEEP (maps.js), where a key held at the launch is ignored
 
   // --- two weapons, and the reason they are two ----------------------------
   // They differ in KIND, not in a damage number: the sniper is hitscan and the

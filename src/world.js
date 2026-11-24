@@ -14,6 +14,10 @@ export const AMBER = 0xffa42e
 // same sky over every seed, so you learn it.
 const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
 const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
+// The nebula's middle (src/nebula.js, baked by main.js applySky): off the
+// field's side, so both ends see it alike, and the half turn that makes amber's
+// half of the field from cyan's leaves it nearly where it is.
+const NEBULA = new THREE.Vector3(1, 0.25, 0.15).normalize()
 // Half a turn about x, (x, y, z) -> (x, -y, -z): amber's half of DEEP is cyan's turned by it.
 const HALF_X = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
 
@@ -39,7 +43,7 @@ export class World {
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
     this.cells = roomCells() // the room's free space, a union of boxes; none on DEEP
-    this.sky = null          // DEEP: { sun, planet } directions (World._space)
+    this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this._room()
     this._environment() // after _room: it paints the gates
@@ -353,7 +357,7 @@ export class World {
       color: face < 0 ? CYAN : AMBER, w: 26, h: 17,
     }))
     this._gates(this.gates)
-    this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone() }
+    this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
     // The sky's own stream, so drawing it never moves a rock.
     const rng = mulberry32(0x5eed5)
 
@@ -1565,7 +1569,7 @@ function planetTexture(rng) {
  * the face it lies toward and the sun on its own. Rough, as the room's is:
  * a few metallic glints, not a mirror.
  */
-function spaceEnv(F, { sun, planet }) {
+function spaceEnv(F, { sun, planet, nebula }) {
   const faces = Array.from({ length: 6 }, () => {
     const [c, g] = canvas2d(F)
     g.fillStyle = '#020306'
@@ -1581,6 +1585,7 @@ function spaceEnv(F, { sun, planet }) {
     g.fillStyle = r
     g.fillRect(0, 0, F, F)
   }
+  blob(nebula, '#5a2a70', F * 0.95)
   blob(planet, '#9a6e48', F * 0.75)
   blob(sun, '#fff2dc', F * 0.3)
   const env = new THREE.CubeTexture(faces)

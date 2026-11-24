@@ -73,8 +73,14 @@ Six arenas, picked by a room's host in the room (or seeded by `?map=`):
   between, turned at random, denser in the core than at the fringe. Amber's
   half is cyan's turned half a turn about the x axis, like Lane's. The rocks
   are seeded (median hop to the nearest about 10 m; no rock is more than about
-  23 m from the rest). Round it, stars, a sun and a banded planet under the
-  field. Nothing stops a jump that misses: drift 25 m past the field's edge
+  23 m from the rest). Round it, stars, a sun, a banded planet under the
+  field, and a nebula across half the sky, rose and teal with dark dust
+  lanes, on the field's flank so both ends see it alike: painted once on the
+  GPU into a cube map and hung as the background (`src/nebula.js`), and its
+  colour is the rim light on the rock. W and S thrust up and down the screen
+  in flight on Deep, on trial (2026-11-24, `thrustWS`), and only for a press
+  made in the air: W still held from the crawl at the launch, which is what
+  got W/S switched off on 2026-10-08, does nothing until you let it go. Nothing stops a jump that misses: drift 25 m past the field's edge
   (`deepMargin`, `World.inside`) and you are **lost**, a death like any other
   (LOST on the death screen). If somebody hit you in the last 5 s
   (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a

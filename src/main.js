@@ -12,6 +12,7 @@ import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRo
 import { Match, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { applyMap, mapFromLocation, savedMap } from './maps.js'
+import { nebula } from './nebula.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -82,9 +83,11 @@ scene.add(rim)
 // everything, and the fog pushed out to a slight dimming of the far end. The
 // same lights either way, retuned: a map change never changes the light
 // count, which would rebuild every lit shader (see the lamp below).
+const roomBackground = scene.background
 function applySky() {
   const s = world.sky
-  scene.background.set(s ? 0x000000 : 0x05070c)
+  // DEEP's nebula is baked once, on the first DEEP, and kept (src/nebula.js).
+  scene.background = s ? nebula(renderer, s.nebula) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : 90
   scene.fog.far = s ? 700 : 420
@@ -95,7 +98,11 @@ function applySky() {
   key.intensity = s ? 2.5 : 2.1
   if (s) key.position.copy(s.sun).multiplyScalar(200)
   else key.position.set(110, 150, 80)
-  rim.intensity = s ? 0.8 : 1.0
+  // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
+  rim.color.set(s ? 0x9a6ad0 : 0x4d86bd)
+  rim.intensity = s ? 0.9 : 1.0
+  if (s) rim.position.copy(s.nebula).multiplyScalar(200)
+  else rim.position.set(-130, -90, -100)
 }
 applySky()
 

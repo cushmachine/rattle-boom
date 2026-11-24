@@ -580,9 +580,16 @@ export class Player {
     _thPush.set(0, 0, 0)
     // Up/down only when asked for (thrustWS): off since 2026-10-08, because
     // W is held out of habit at the jump and pushed the flight off target.
-    // A/D steer, Q/E roll.
-    if (CFG.thrustWS && input.held('KeyW')) _thPush.add(_thUp)
-    if (CFG.thrustWS && input.held('KeyS')) _thPush.sub(_thUp)
+    // Back on trial on DEEP (2026-11-24), and only for a press made in the
+    // air: a key still held from the crawl at the launch does nothing until
+    // it has been let go. A/D steer, Q/E roll.
+    if (CFG.thrustWS) {
+      const arm = this._wsArm ??= { w: !input.held('KeyW'), s: !input.held('KeyS') }
+      if (!input.held('KeyW')) arm.w = true
+      if (!input.held('KeyS')) arm.s = true
+      if (arm.w && input.held('KeyW')) _thPush.add(_thUp)
+      if (arm.s && input.held('KeyS')) _thPush.sub(_thUp)
+    }
     if (input.held('KeyD')) _thPush.add(_thRight)
     if (input.held('KeyA')) _thPush.sub(_thRight)
     if (_thPush.lengthSq() < 1e-8) return // nothing held, or W and S cancelling
@@ -594,6 +601,7 @@ export class Player {
   }
 
   _attach(hit) {
+    this._wsArm = null // the next flight's W and S start unarmed (_thrust)
     // A sniper stone's wall is never landed on: you grab the stone it stands
     // on, at the nearest place on it clear of the wall, and failing that one
     // of its spawn points.

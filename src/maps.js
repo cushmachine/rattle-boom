@@ -134,6 +134,9 @@ export const MAPS = {
     room: 'deep', deepField: [61, 43, 90], deepMargin: 25, deepHome: 9,
     roomHalf: 115,            // the bounding half-extent, deepField z + deepMargin
     starCount: 36, rockTilt: true, rockMin: 3, rockMax: 7, rockGap: 6,
+    // On trial (Charles, 2026-11-24): W and S thrust up and down the screen in
+    // flight, as A and D do across it, but only pressed in the air (_thrust).
+    thrustWS: 1,
   },
 }
 export const DEFAULT_MAP = 'blocks'
