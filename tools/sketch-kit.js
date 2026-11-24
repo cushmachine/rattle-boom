@@ -16,9 +16,9 @@ export { THREE }
 export const CYAN = 0x2fd8ff, AMBER = 0xffa42e
 // The game's numbers (src/config.js, camera.js), for distances and times.
 export const G = {
-  jump: 18,          // m/s
-  crawl: 4, run: 6,  // m/s
-  thrust: 4.5,       // m/s^2, A/D in flight, no limit
+  jump: 14,          // m/s (18 until the slower pace, 2026-11-24)
+  crawl: 3, run: 4.5, // m/s
+  thrust: 2.7,       // m/s^2, A/D (and on DEEP W/S) in flight, no limit
   fov: 72, zoom: 4, zoomAR: 1.75,
   centre: 0.9,       // body centre off the face: where an unzoomed round leaves from
   eye: 1.6, head: 1.8,
