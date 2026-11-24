@@ -320,7 +320,7 @@ const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
 const LOADS = {}
 
 /**
- * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL }) onto its model,
+ * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL, SHOTGUN }) onto its model,
  * once the file has loaded. A missing file leaves the primitive in place.
  * Materials are cloned per body: main.js fades your own body's materials when
  * the camera closes in, and a shared material would fade everyone's gun.

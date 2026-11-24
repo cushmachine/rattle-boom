@@ -71,6 +71,8 @@ const d = client({ name: 'D', cls: 'breacher' })
 const wd = await d.hello()
 check(entry(wd.roster, wd.you)?.cls === 'breacher', 'hello { cls: breacher } -> own roster entry is breacher')
 // Gone again before the bots: the room holds 8 bodies, humans and bots together.
+await b.next(m => m.t === 'roster' && entry(m.roster, wd.you))
+b.drain() // a roster with D still queued would satisfy the wait below
 d.ws.close()
 await b.next(m => m.t === 'roster' && !entry(m.roster, wd.you))
 

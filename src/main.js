@@ -1072,6 +1072,9 @@ let hitFlash = 0
  * results.
  */
 function flashHit(killed) {
+  // A blast can kill one body and wound another, reported one after the other:
+  // the wound must not downgrade the kill still showing, nor tick over its sound.
+  if (!killed && hitFlash >= 0.18 - 1e-6 && reticle.classList.contains('killed')) return
   hitFlash = killed ? 0.18 : 0.1
   reticle.classList.add('hit')
   reticle.classList.toggle('killed', !!killed)

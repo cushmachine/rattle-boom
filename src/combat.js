@@ -577,7 +577,9 @@ export class Combat {
       this.fx?.spray(_sAt[k], dir, 1.6)
       this.onBodyImpact?.(body, dir)
       // The head comes off only if most of the pellets that landed went through it.
-      if (!cosmetic && _sTot[k] > 0) this.onBodyHit?.(owner, body, _sTot[k], w, _sAt[k], _sHead[k] * 2 > _sN[k])
+      // Whole damage: health goes over the wire rounded, and predictHit subtracts exactly.
+      const dmg = Math.round(_sTot[k])
+      if (!cosmetic && dmg > 0) this.onBodyHit?.(owner, body, dmg, w, _sAt[k], _sHead[k] * 2 > _sN[k])
     }
   }
 

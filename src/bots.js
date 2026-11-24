@@ -212,9 +212,14 @@ export class Bot {
     // (2026-11-16, the trailer: two pilots three metres apart, both on long guns).
     {
       const near = this.nearD ?? Infinity
-      const d = near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
       const main = this.weapons[0]
-      const want = (main.name === 'SNIPER' && d < 30) || (main.pellets && d >= BREACH) ? 1 : 0
+      // A Breacher's range is its target's: an unseen enemy nearby must not
+      // keep the shotgun out while the trigger check refuses a shot past shotgunFar.
+      const d = main.pellets && tgt ? tgt.player.pos.distanceTo(p.pos)
+        : near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
+      // A band around BREACH so a target hovering at the line does not flip the gun every frame.
+      const breachAt = this.wi === 0 ? BREACH + 2 : BREACH - 2
+      const want = (main.name === 'SNIPER' && d < 30) || (main.pellets && d >= breachAt) ? 1 : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
     }
@@ -312,7 +317,7 @@ export class Bot {
     this.moveT -= dt * (tgt ? 1 : 2.2)
     if (this.moveT <= 0 || (pressed && this.rng() < dt * 3)) {
       this.moveT = 4 + this.rng() * 6
-      this._relocate(tgt)
+      this._relocate(tgt, pressed)
     }
   }
 
@@ -321,11 +326,14 @@ export class Bot {
    * Breacher with a target out of its range takes, of the rocks it can reach,
    * the one that ends nearest that target: it has to close, not wander.
    */
-  _relocate(tgt) {
+  _relocate(tgt, pressed) {
     const p = this.player
     const stars = this.world.stars
-    const closing = this.weapons[0].pellets && tgt && tgt.player.pos.distanceTo(p.pos) > BREACH
-    let pick = null, pickD = Infinity
+    // Hurt and under fire it runs anywhere, like the others.
+    const curD = tgt ? tgt.player.pos.distanceTo(p.pos) : 0
+    const closing = this.weapons[0].pellets && tgt && !pressed && curD > BREACH
+    // Never to a rock further from the target than this one.
+    let pick = null, pickD = closing ? curD : Infinity
     for (let tries = 0; tries < 8; tries++) {
       const s = stars[(this.rng() * stars.length) | 0]
       if (s === p.host) continue
@@ -341,7 +349,10 @@ export class Bot {
       pickD = toTarget
       if (!closing) break
     }
-    if (!pick) return
+    if (!pick) {
+      if (closing) this.moveT = 1 // nothing nearer: stay put, look again soon
+      return
+    }
     p.aimDir.copy(pick.dir)
     const blocked = pick.dir.dot(p.normal) < -0.1
     p.requestJump({ point: pick.hit.point.clone(), normal: pick.hit.normal.clone(), blocked, object: pick.s })

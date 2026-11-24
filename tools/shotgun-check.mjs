@@ -17,6 +17,8 @@
 //   falloff  mean damage never rises with distance
 //   cover    two bodies in one cone share the pellets; a wall stops them; a
 //            teammate is passed through; a cosmetic blast hurts nothing
+//   whole    every onBodyHit damage is a whole number, at every distance of the table
+//   inverted a blast still works with shotgunNear set past shotgunFar (no NaN, no negative)
 //   rate     one blast per shotgunInterval, locked after 5 held, 1 to 3 s out
 //   others   AR, SNIPER and PISTOL still hit for what CFG says
 //
@@ -134,12 +136,13 @@ async function run() {
     const key = d + aim
     if (memo.has(key)) return memo.get(key)
     const w = gun()
-    const tot = [], s = { tot, maxCalls: 0, notShotgun: 0 }
+    const tot = [], s = { tot, maxCalls: 0, notShotgun: 0, frac: 0 }
     for (let i = 0; i < N; i++) {
       const r = blast(w, [at('t', d, aim)])
       tot.push(r.hits.reduce((a, h) => a + h.damage, 0))
       s.maxCalls = Math.max(s.maxCalls, r.hits.length)
       s.notShotgun += r.hits.filter(h => h.w !== 'SHOTGUN').length
+      s.frac += r.hits.filter(h => !Number.isInteger(h.damage)).length
     }
     s.min = Math.min(...tot); s.max = Math.max(...tot); s.mean = tot.reduce((a, b) => a + b, 0) / N
     memo.set(key, s)
@@ -239,6 +242,28 @@ async function run() {
       landed += r.impacts.length ? 1 : 0
     }
     return { ok: hurt === 0 && landed === N, detail: `onBodyHit ${hurt}, onBodyImpact in ${landed} of ${N}` }
+  })
+
+  // --- whole numbers ---------------------------------------------------------
+  // Health goes over the wire rounded and predictHit subtracts what onBodyHit
+  // says, so a fractional total could predict a kill that did not happen.
+  await check('every onBodyHit damage is a whole number, every distance of the table', () => {
+    const bad = []
+    for (const aim of Object.keys(AIMS)) for (const d of [2, 3, 4, 6, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 40]) {
+      const s = sample(d, aim)
+      if (s.frac || s.tot.some(t => !Number.isInteger(t))) bad.push(`${aim} ${d} m`)
+    }
+    return { ok: bad.length === 0, detail: bad.join('; ') }
+  })
+  await check('shotgunNear past shotgunFar: the blast still works (no NaN, no negative)', () => {
+    const w = gun(), near = CFG.shotgunNear
+    CFG.shotgunNear = CFG.shotgunFar + 5
+    try {
+      const all = []
+      for (const d of [2, 10, 20, 30, 40]) for (let i = 0; i < 10; i++) all.push(...blast(w, [at('t', d, 'chest')]).hits.map(h => h.damage))
+      const bad = all.filter(x => !Number.isFinite(x) || x <= 0)
+      return { ok: bad.length === 0, detail: `${all.length} hits, bad ${bad.join(',')}` }
+    } finally { CFG.shotgunNear = near }
   })
 
   // --- rate ----------------------------------------------------------------
