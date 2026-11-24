@@ -156,7 +156,10 @@ your view at about 47 deg/s (3-4x any running player elsewhere), the AR took
 rewarded seeing first or staying hidden. A "Tactical" ruleset tried the
 alternative beside the old "Arena" one, won outright, and became the game:
 
-- jumps 18 m/s (was 28), crawl 4 m/s (run 6, was 6 / 9);
+- jumps 18 m/s (was 28), crawl 4 m/s (run 6, was 6 / 9). Slowed again
+  2026-11-24 to jumps 14, crawl 3 (run 4.5), and the flight thruster 4.5 ->
+  2.7 m/s² so it steers no further across a crossing: a far target in a scope
+  moved too many pixels a frame at browser frame rates;
 - the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
 - enemy name tags and glows show only for 2 s after that player fires
   (`tagReveal`), so you can hide, and firing gives you away. And any tag or

@@ -13,7 +13,7 @@
 import * as THREE from 'three'
 
 const CYAN = 0x2fd8ff, AMBER = 0xffa42e
-const JUMP = 18                        // m/s, CFG.jumpSpeed
+const JUMP = 14                        // m/s, CFG.jumpSpeed
 const FOV = 72, ZOOM = 4               // CFG.fov; the sniper's optic
 // The body (player.js, camera.js): its centre 0.9 m off the face, where the
 // unzoomed round leaves from; the eye about 1.6 m, where the zoomed view and
