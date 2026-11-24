@@ -134,9 +134,23 @@ export const MAPS = {
     room: 'deep', deepField: [61, 43, 90], deepMargin: 25, deepHome: 9,
     roomHalf: 115,            // the bounding half-extent, deepField z + deepMargin
     starCount: 36, rockTilt: true, rockMin: 3, rockMax: 7, rockGap: 6,
-    // On trial (Charles, 2026-11-24): W and S thrust up and down the screen in
-    // flight, as A and D do across it, but only pressed in the air (_thrust).
-    thrustWS: 1,
+  },
+  // TORUS (2026-11-24): inside a wheel, agreed in tools/torus-sketch.html. A
+  // ring of square tube 22 m across and 18 along the axis, its middle 58 m
+  // out (the sketch's 75 / 28 / 24 played about 30% too big: Charles, the
+  // same day), built of 24 flat panels (every crease 15 deg, crawled like any seam),
+  // with a window band round both side walls onto the stars and DEEP's nebula.
+  // The floor curves up ahead of you, so the ring is its own cover: the tread
+  // sees about a quarter of the way round, and the gates, half a turn apart,
+  // never see each other. Two spokes cross at the middle, x between the
+  // gates, so the middle is a third way round and not a shortcut down a lane.
+  // Amber's half is cyan's turned half a turn about the axis (World._stars).
+  torus: {
+    label: 'TORUS',
+    room: 'torus', wheelRadius: 58, wheelWidth: 22, wheelHeight: 18, wheelPanels: 24, wheelSpokeH: 11,
+    wheelGate: -0.75 * Math.PI,  // cyan at -135 deg, on the -z side; amber at +45
+    roomHalf: 69,             // the bounding half-extent, wheelRadius + wheelWidth / 2
+    starCount: 16, rockTilt: true, rockMin: 2.2, rockMax: 3.5, rockGap: 5,
   },
 }
 export const DEFAULT_MAP = 'blocks'

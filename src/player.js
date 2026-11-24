@@ -578,11 +578,11 @@ export class Player {
 
     this._screen(_thRight, _thUp)
     _thPush.set(0, 0, 0)
-    // Up/down only when asked for (thrustWS): off since 2026-10-08, because
-    // W is held out of habit at the jump and pushed the flight off target.
-    // Back on trial on DEEP (2026-11-24), and only for a press made in the
-    // air: a key still held from the crawl at the launch does nothing until
-    // it has been let go. A/D steer, Q/E roll.
+    // W/S push up and down the screen as A/D push across it (thrustWS). Off
+    // from 2026-10-08, because W was held out of habit at the jump and pushed
+    // the flight off target; on every map again from 2026-11-24, counting
+    // only a press made in the air: a key still held from the crawl at the
+    // launch does nothing until it has been let go. Q/E roll.
     if (CFG.thrustWS) {
       const arm = this._wsArm ??= { w: !input.held('KeyW'), s: !input.held('KeyS') }
       if (!input.held('KeyW')) arm.w = true

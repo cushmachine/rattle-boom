@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Six arenas, picked by a room's host in the room (or seeded by `?map=`):
+Seven arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -77,14 +77,28 @@ Six arenas, picked by a room's host in the room (or seeded by `?map=`):
   field, and a nebula across half the sky, rose and teal with dark dust
   lanes, on the field's flank so both ends see it alike: painted once on the
   GPU into a cube map and hung as the background (`src/nebula.js`), and its
-  colour is the rim light on the rock. W and S thrust up and down the screen
-  in flight on Deep, on trial (2026-11-24, `thrustWS`), and only for a press
-  made in the air: W still held from the crawl at the launch, which is what
-  got W/S switched off on 2026-10-08, does nothing until you let it go. Nothing stops a jump that misses: drift 25 m past the field's edge
+  colour is the rim light on the rock. Nothing stops a jump that misses: drift 25 m past the field's edge
   (`deepMargin`, `World.inside`) and you are **lost**, a death like any other
   (LOST on the death screen). If somebody hit you in the last 5 s
   (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a
   missed jump is lost in about a second. Agreed in `tools/deep-sketch.html`.
+- **Torus** (2026-11-24): inside a wheel. A ring of square tube 22 m across
+  and 18 along the axis, its middle 58 m out (the sketch's 75 m wheel played
+  about 30% too big), built of 24 flat panels round: every crease is 15
+  degrees, a seam on the tread (the outer wall) and a rim on the hub side,
+  crawled like any other. The tread curves up ahead of you, so the ring is its
+  own cover: from the tread you see 91 degrees round it, and the gates, half a
+  turn apart on the tread, never see each other. Both ways round are 182 m.
+  Two spokes, 12 m wide and 11 high, run along x and z and cross at the
+  middle, between the gates: a third way round, a little longer, through a
+  junction no bigger than the spokes. Where each spoke's axis meets the tread
+  a band of light 3 m wide runs across it and up both side walls, in the
+  colour of the gate whose half it is in, so you can find the spokes from
+  anywhere on the ring. A window band runs round both side walls onto the
+  stars and Deep's nebula. 16 cubes down the tube, cyan's half turned half a
+  turn about the axis into amber's. Agreed in `tools/torus-sketch.html`.
+  It is the most disorienting map, and that is the point (Charles: "i
+  actually really love the disorientation").
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a
@@ -105,8 +119,11 @@ Classic, the original 264 m cube with 26 rocks, was retired 2026-10-23. Its
 name is an alias for Big Star, so an old `?map=classic` link, a saved choice
 and a room the server opened as `classic` all land in Big Star.
 
-Every room is a union of boxes (`world.cells`), and the walls, the neon and the
-gates come off its boundary: one flat mesh per wall plane. In Corner the walls
+Every room but Torus is a union of boxes (`world.cells`), and the walls, the
+neon and the gates come off its boundary: one flat mesh per wall plane. Torus
+builds its walls itself (`World._wheel`), flat convex polygons at any angle,
+and the crawl seats on those the same way (`nearestOn` is the only part of the
+seat that knew walls were lined up with the axes). In Corner the walls
 are most of what you stand on, and since 2026-10-23 a crawl goes over every
 edge of them, on every map: into a seam (the floor running into a wall) you
 swing round a 0.9 m fillet and carry on up the wall; over a rim (an arm's mouth)
@@ -124,7 +141,9 @@ hop, no stall, attached and inside, aim untouched, square on the next wall),
 the seat never jumps, Corner's arms stay out of each
 other's sight, the cubes still build six walls and twelve bars, and Deep has
 no walls, a twin for every rock, nothing out of reach and a lost jump off the
-fringe. It wants
+fringe. On Torus the crawls run along each panel's own axes and must end flat
+on the next panel, every cube has its twin, and the tread's view round the
+ring is measured. It wants
 playwright installed outside the repo (see its header).
 
 ### Sniper stones (2026-11-22, for LANE)
@@ -214,7 +233,7 @@ the rock table rather than the seed.
 
 | | |
 |---|---|
-| `WASD` | crawl across the surface you're gripping; in flight, a weak nudge |
+| `WASD` | crawl across the surface you're gripping; in flight, a weak thruster: A/D across the screen, W/S up and down it (since 2026-11-24; a key still held from the crawl when you jump counts only once you let it go). A flare burns on the far side for A/D, both sides for W/S |
 | `SHIFT` | hold to walk — running (`runSpeed` times the crawl) is the default; legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
 | `LMB` | fire (hold for auto) |

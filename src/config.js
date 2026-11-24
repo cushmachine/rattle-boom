@@ -185,6 +185,17 @@ export const CFG = {
   deepMargin: 0,
   deepHome: 0,
   lostCredit: 5,
+  // TORUS's wheel (room: 'torus'): a ring of square tube round the y axis,
+  // wheelPanels flat panels round, its middle wheelRadius out, wheelWidth
+  // across (radially) and wheelHeight along the axis; and two spokes along x
+  // and z, crossing at the middle, wheelSpokeH tall and one inner panel wide.
+  // Gates on the tread at wheelGate (cyan, radians) and half a turn on.
+  wheelRadius: 0,
+  wheelWidth: 0,
+  wheelHeight: 0,
+  wheelPanels: 0,
+  wheelSpokeH: 0,
+  wheelGate: 0,
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
@@ -365,10 +376,11 @@ export const CFG = {
   // reach per crossing what it was, and the drift slows with the jump.
   thrust: 2.7,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
-  thrustWS: 0,            // 1 lets W/S thrust up/down in flight too. Off: W was held
-                          // out of habit at the jump and pushed people off target
-                          // 1.5 s against the 2.35 s an 80 m gap takes. On trial on
-                          // DEEP (maps.js), where a key held at the launch is ignored
+  thrustWS: 1,            // W/S thrust up/down the screen in flight, as A/D do across
+                          // it. Off 2026-10-08 to 2026-11-24: W was held out of habit
+                          // at the jump and pushed people off target. Tried again on
+                          // DEEP with a key held at the launch ignored (_thrust), and
+                          // Charles: "completely fixes the problem". On every map now
 
   // --- two weapons, and the reason they are two ----------------------------
   // They differ in KIND, not in a damage number: the sniper is hitscan and the

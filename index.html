@@ -411,8 +411,15 @@
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px;
     background: #24364c; border: 1px solid #24364c; border-radius: 3px; overflow: hidden;
   }
-  /* Six maps in a row cut BIG STAR to BIG STA: two rows of three. */
-  #gate #roommaps { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Seven maps in a row cut BIG STAR to BIG STA: rows of four, every box the
+     same size. Each box draws its own frame (an outline, in the 1 px gap and
+     the 1 px padding), so a short last row leaves empty space, not a grey
+     cell of the frame's colour. */
+  #gate #roommaps {
+    grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: none; border: 0; padding: 1px; overflow: visible;
+  }
+  #gate #roommaps button { outline: 1px solid #24364c; }
   #gate .seg button {
     border: 0; border-radius: 0; height: 30px; padding: 0 4px;
     font-size: 11px; letter-spacing: .1em; color: var(--dim); background: #0b1422;

@@ -20,6 +20,8 @@ const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 36
 const NEBULA = new THREE.Vector3(1, 0.25, 0.15).normalize()
 // Half a turn about x, (x, y, z) -> (x, -y, -z): amber's half of DEEP is cyan's turned by it.
 const HALF_X = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
+// Half a turn about y, the wheel's axis: amber's half of TORUS is cyan's turned by it.
+const HALF_Y = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
 
 export class World {
   constructor(scene, seed = randomSeed()) {
@@ -45,6 +47,7 @@ export class World {
     this.cells = roomCells() // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.open = false        // DEEP: no walls, and past the margin you are lost
+    this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
     this._room()
     this._environment() // after _room: it paints the gates
     this._stars()
@@ -220,16 +223,8 @@ export class World {
    */
   _room() {
     if (CFG.room === 'deep') return this._space()
-    const mat = new THREE.MeshStandardMaterial({
-      map: panelTexture(),
-      emissiveMap: seamTexture(),
-      emissive: new THREE.Color(CYAN),
-      emissiveIntensity: 0.7,
-      roughness: 0.75,
-      metalness: 0.25,
-      // No envMap: the walls ARE the light source. Reflecting the room back
-      // into them turned the deep navy to flat steel blue, and cost 60 ms.
-    })
+    if (CFG.room === 'torus') return this._wheel()
+    const mat = roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
     // inverted box: a mesh is what you are standing on (player.host), what a
@@ -332,7 +327,7 @@ export class World {
 
       // A point light casts no shadow, so the cube's 300 m reach lit Corner's
       // other arms through their walls. There it stops at about an arm.
-      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : 300, 2)
+      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : CFG.room === 'torus' ? 90 : 300, 2)
       lamp.position.set(0, 0, 30)
       g.add(lamp)
 
@@ -359,19 +354,7 @@ export class World {
     this._gates(this.gates)
     this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
     // The sky's own stream, so drawing it never moves a rock.
-    const rng = mulberry32(0x5eed5)
-
-    const pos = [], col = []
-    for (let i = 0; i < 4000; i++) {
-      const z = 2 * rng() - 1, a = 2 * Math.PI * rng(), q = Math.sqrt(1 - z * z), R = 4400
-      pos.push(R * q * Math.cos(a), R * z, R * q * Math.sin(a))
-      const b = 0.3 + 0.7 * rng() ** 3, warm = rng()
-      col.push(b * (0.85 + 0.15 * warm), b * 0.92, b * (1 - 0.15 * warm))
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false })))
+    const rng = this._starfield()
 
     const glow = glowTexture()
     for (const [size, color] of [[1500, 0xffe6c4], [260, 0xffffff]]) {
@@ -389,6 +372,179 @@ export class World {
     planet.rotation.set(Math.PI / 2 - 0.3, 0, 0.35) // its bands across the view, not a pole at the field
     this.scene.add(planet)
   }
+
+  /**
+   * Stars on a far sphere, unfogged, off the sky's own stream (returned, so
+   * DEEP draws its planet off the same one): DEEP's sky, and what TORUS's
+   * windows look out on.
+   */
+  _starfield() {
+    const rng = mulberry32(0x5eed5)
+    const pos = [], col = []
+    for (let i = 0; i < 4000; i++) {
+      const z = 2 * rng() - 1, a = 2 * Math.PI * rng(), q = Math.sqrt(1 - z * z), R = 4400
+      pos.push(R * q * Math.cos(a), R * z, R * q * Math.sin(a))
+      const b = 0.3 + 0.7 * rng() ** 3, warm = rng()
+      col.push(b * (0.85 + 0.15 * warm), b * 0.92, b * (1 - 0.15 * warm))
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false })))
+    return rng
+  }
+
+  /**
+   * TORUS (2026-11-24, from tools/torus-sketch.html): the inside of a wheel.
+   * A ring of square tube round the y axis, built of wheelPanels flat panels
+   * round, so every wall is a plane and every join a crease of 360/N degrees:
+   * the tread (the outer wall, which curves up ahead of you) meets the next
+   * panel in a shallow seam, the hub side (the inner wall) in a shallow rim,
+   * and the crawl takes both the way it takes any seam or rim (_seatInRoom,
+   * over polygon quads, nearestOn). The side walls are flat rings with a
+   * window band round the middle onto the stars, and DEEP's nebula behind
+   * them (main.js applySky, this.backdrop). Two spokes run along x and z and
+   * cross at the middle, each one inner panel wide, so a spoke's mouth is
+   * square to the panel it is cut from.
+   *
+   * One mesh per connected flat piece, as in the boxed rooms: a jump's sweep
+   * skips only the piece you stand on, so the next panel round is still
+   * somewhere to go.
+   */
+  _wheel() {
+    const N = CFG.wheelPanels, Rc = CFG.wheelRadius, W = CFG.wheelWidth, Y = CFG.wheelHeight / 2
+    const Ri = Rc - W / 2, Ro = Rc + W / 2, half = Math.PI / N
+    const ci = Ri * Math.tan(half), co = Ro * Math.tan(half)   // half an inner, an outer panel
+    const S = CFG.wheelSpokeH / 2                               // half a spoke's height
+    const V = (x, y, z) => new THREE.Vector3(x, y, z)
+    const mat = roomMaterial()
+    const glass = new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
+    this.roomQuads = []
+    const wall = (polys, n, uvOf, m = mat) => {
+      const mesh = new THREE.Mesh(polyGeometry(polys, n, uvOf), m)
+      mesh.userData.convex = false // seated by _seatInRoom, never projectOnHull
+      this.scene.add(mesh)
+      this.surfaces.push(mesh)
+      for (const pts of polys) this.roomQuads.push(polyQuad(pts, n, mesh))
+    }
+    const edges = []
+    const spoked = th => Math.abs(Math.sin(2 * th)) < 1e-6 // panels square to x or z: a spoke's mouth
+
+    for (let k = 0; k < N; k++) {
+      const th = (2 * Math.PI * k) / N
+      const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
+      const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
+      // The tread, facing in: one panel a tile.
+      wall([[P(Ro, -co, -Y), P(Ro, co, -Y), P(Ro, co, Y), P(Ro, -co, Y)]], r.clone().negate(),
+        p => [(p.dot(t) + co) / (2 * co), (p.y + Y) / (2 * Y)])
+      // The hub side, facing out, a spoke's mouth cut from it where one goes through.
+      const hub = p => [(p.dot(t) + ci) / (2 * ci), (p.y + Y) / (2 * Y)]
+      if (spoked(th) && S > 0) {
+        wall([[P(Ri, -ci, S), P(Ri, ci, S), P(Ri, ci, Y), P(Ri, -ci, Y)],
+              [P(Ri, -ci, -Y), P(Ri, ci, -Y), P(Ri, ci, -S), P(Ri, -ci, -S)]], r.clone(), hub)
+        edges.push([P(Ri, -ci, S), P(Ri, ci, S)], [P(Ri, -ci, -S), P(Ri, ci, -S)])
+      } else {
+        wall([[P(Ri, -ci, -Y), P(Ri, ci, -Y), P(Ri, ci, Y), P(Ri, -ci, Y)]], r.clone(), hub)
+      }
+      // The four long corners of the tube, lit.
+      for (const y of [-Y, Y]) edges.push([P(Ro, -co, y), P(Ro, co, y)], [P(Ri, -ci, y), P(Ri, ci, y)])
+    }
+
+    // The side walls: flat rings, each a band of solid, a band of window, a
+    // band of solid, one tile a panel across.
+    for (const sy of [-1, 1]) {
+      const n = V(0, -sy, 0)
+      for (const [f0, f1, m] of [[0, 0.4, mat], [0.4, 0.6, glass], [0.6, 1, mat]]) {
+        const polys = []
+        for (let k = 0; k < N; k++) {
+          const th = (2 * Math.PI * k) / N
+          const ray = (a, f) => V(Math.cos(a), 0, Math.sin(a)).multiplyScalar((Ri + f * W) / Math.cos(half)).setY(sy * Y)
+          polys.push([ray(th - half, f0), ray(th + half, f0), ray(th + half, f1), ray(th - half, f1)])
+        }
+        // Corners name the tile: 0 and 3 on the panel's leading ray, 1 and 2
+        // its trailing one, f0 the inner edge of the band and f1 the outer.
+        // (Worked out from the point, a corner on the ray between two panels
+        // could land in either, and the tile collapsed onto its glowing seam.)
+        wall(polys, n, (p, j) => [j === 1 || j === 2 ? 1 : 0, j < 2 ? f0 : f1], m)
+      }
+    }
+
+    // The spokes: along x and z through the middle, crossing in a junction no
+    // bigger than themselves. Ceiling and floor are one flat cross each; each
+    // arm's two side walls are pieces of their own.
+    if (S > 0) {
+      const tile = 14
+      for (const sy of [-1, 1]) {
+        const y = sy * S
+        wall([[V(-Ri, y, -ci), V(Ri, y, -ci), V(Ri, y, ci), V(-Ri, y, ci)],
+              [V(-ci, y, ci), V(ci, y, ci), V(ci, y, Ri), V(-ci, y, Ri)],
+              [V(-ci, y, -Ri), V(ci, y, -Ri), V(ci, y, -ci), V(-ci, y, -ci)]], V(0, -sy, 0), p => [p.x / tile, p.z / tile])
+      }
+      for (const a of [1, -1]) for (const sz of [-1, 1]) {
+        // The x arm's side wall at z = sz * ci, out along a * x; the z arm's at x = sz * ci.
+        const x0 = a * ci, x1 = a * Ri, z = sz * ci
+        wall([[V(x0, -S, z), V(x1, -S, z), V(x1, S, z), V(x0, S, z)]], V(0, 0, -sz), p => [p.x / tile, p.y / tile])
+        wall([[V(z, -S, x0), V(z, -S, x1), V(z, S, x1), V(z, S, x0)]], V(-sz, 0, 0), p => [p.z / tile, p.y / tile])
+        for (const y of [-S, S]) edges.push([V(x0, y, z), V(x1, y, z)], [V(z, y, x0), V(z, y, x1)])
+        edges.push([V(x1, -S, z), V(x1, S, z)], [V(z, -S, x1), V(z, S, x1)]) // a mouth's sides
+        edges.push([V(x0, -S, z), V(x0, S, z)])                              // the junction's corners
+      }
+    }
+    this._bars(edges, 0.7)
+    this._axisMarks(Ri, Ro, Y, W, co)
+
+    const gate = th => V(Math.cos(th), 0, Math.sin(th))
+    this.gates = [CFG.wheelGate, CFG.wheelGate + Math.PI].map((th, i) => ({
+      pos: gate(th).multiplyScalar(Ro - 0.8), normal: gate(th).negate(),
+      color: i ? AMBER : CYAN, w: 0.55 * W, h: 0.5 * CFG.wheelHeight,
+    }))
+    this._gates(this.gates)
+    this._starfield()
+    this.backdrop = NEBULA.clone()
+  }
+
+  /**
+   * Where the spokes' axes meet the tread (Charles, 2026-11-24: "some visual
+   * indicator of the axes on the outer wall so you can more easily see where
+   * they are when flying around the ring"). A band of light 3 m wide right
+   * across the tread opposite each spoke's mouth, and on up both side walls
+   * to the windows, in the colour of the gate whose half of the ring it is
+   * in: each gate has a spoke 45 deg either side of it. Unlit and unfogged,
+   * like the gates, so they read from across the ring. Not walls: nothing
+   * lands on them, they lie a few centimetres off the plating.
+   */
+  _axisMarks(Ri, Ro, Y, W, co) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), w = 1.5, lift = 0.04
+    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    for (let k = 0; k < 4; k++) {
+      const th = (k * Math.PI) / 2
+      const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
+      const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
+      const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
+      const mat = new THREE.MeshBasicMaterial({ color, fog: false })
+      const flat = () => [0, 0]
+      const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
+      this.scene.add(tread)
+      for (const sy of [-1, 1]) {
+        const y = sy * (Y - lift)
+        this.scene.add(new THREE.Mesh(polyGeometry([[P(Ri + 0.6 * W, -w, y), P(Ro, -w, y), P(Ro, w, y), P(Ri + 0.6 * W, w, y)]], V(0, -sy, 0), flat), mat))
+      }
+    }
+  }
+
+  /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
+  _bars(edges, T) {
+    const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
+    const Z = new THREE.Vector3(0, 0, 1), d = new THREE.Vector3()
+    for (const [a, b] of edges) {
+      d.copy(b).sub(a)
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(T, T, d.length() + T), mat)
+      bar.position.copy(a).add(b).multiplyScalar(0.5)
+      bar.quaternion.setFromUnitVectors(Z, d.normalize())
+      this.scene.add(bar)
+    }
+  }
+
 
   // --------------------------------------------------------------- the stars
 
@@ -463,6 +619,32 @@ export class World {
       this.scene.add(mesh)
       this.stars.push(mesh)
       this.surfaces.push(mesh)
+    }
+
+    // TORUS (2026-11-24): cubes down the tube, about one every 30 m of its
+    // middle, off-centre across it and clear of its walls however turned, and
+    // never right in front of a spoke's mouth. Dealt in cyan's half of the
+    // ring (half a turn of it, centred on cyan's gate), each with its twin
+    // turned half a turn about the axis into amber's.
+    if (CFG.room === 'torus') {
+      const Rc = CFG.wheelRadius, W = CFG.wheelWidth, Y = CFG.wheelHeight / 2
+      const twin = p => new THREE.Vector3(-p.x, p.y, -p.z)
+      const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+      const n = Math.round(CFG.starCount / 2), step = Math.PI / n
+      for (let i = 0, guard = 0; i < n && guard < n * 80; guard++) {
+        const th = CFG.wheelGate - Math.PI / 2 + step * (i + 0.5) + (rng() - 0.5) * 0.6 * step
+        const r = CFG.rockMin + (CFG.rockMax - CFG.rockMin) * rng()
+        const m = reach(r) + 3
+        const a = (rng() * 2 - 1) * Math.max(0, W / 2 - m), b = (rng() * 2 - 1) * Math.max(0, Y - m)
+        if ([0, 1, 2, 3].some(k => off(th, (k * Math.PI) / 2) < 0.1)) continue
+        const p = new THREE.Vector3(Math.cos(th) * (Rc + a), b, Math.sin(th) * (Rc + a)), q = twin(p)
+        if (placed.some(o => overlaps(p, r, o) || overlaps(q, r, o))) continue
+        const tint = TINTS[(rng() * TINTS.length) | 0], turn = randomTurn(rng, new THREE.Quaternion())
+        place(p, r, tint, turn)
+        place(q, r, tint, HALF_Y.clone().multiply(turn))
+        i++
+      }
+      return
     }
 
     // DEEP (2026-11-24), from tools/deep-sketch.html: a home rock before each
@@ -852,7 +1034,7 @@ export class World {
   _nearestQuad(p) {
     let best = Infinity, bq = null
     for (const q of this.roomQuads) {
-      const d = _seatK.copy(p).clamp(q.lo, q.hi).distanceToSquared(p)
+      const d = nearestOn(q, p, _seatK).distanceToSquared(p)
       if (d < best) { best = d; bq = q }
     }
     return bq
@@ -879,6 +1061,7 @@ export class World {
    * are lost.
    */
   inside(p, margin = 0) {
+    if (CFG.room === 'torus') return inWheel(p, margin)
     if (CFG.room === 'deep') {
       const [ax, ay, az] = CFG.deepField, M = CFG.deepMargin - margin
       return (p.x / (ax + M)) ** 2 + (p.y / (ay + M)) ** 2 + (p.z / (az + M)) ** 2 <= 1
@@ -911,7 +1094,7 @@ const CENTER = new THREE.Vector2(0, 0)
  * is within half its thickness of the face it is nearer, which still says so.
  */
 function quadDist(q, p, c, dir) {
-  c.copy(p).clamp(q.lo, q.hi)
+  nearestOn(q, p, c)
   dir.copy(p).sub(c)
   const d = dir.length()
   if (d < 1e-9) { dir.copy(q.n); return 0 }
@@ -1149,7 +1332,7 @@ function roomCells() {
       box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
     ]
   }
-  if (CFG.room === 'deep') return [] // open space: no room
+  if (CFG.room === 'deep' || CFG.room === 'torus') return [] // open space, or a wheel (World.inside)
   if (CFG.room === 'lane') {
     // Full cross-section between the ribs, and through each rib only the
     // middle, ribDepth in from every long wall. Not one long core box with
@@ -1531,6 +1714,107 @@ function canvas2d(n) {
   c.width = c.height = n
   return [c, c.getContext('2d')]
 }
+
+/**
+ * The nearest point on a wall quad to p, into c. The boxed rooms' quads are
+ * lined up with the axes and a clamp is exact; TORUS's are any flat convex
+ * polygon (polyQuad), and this is the point of it nearest p.
+ */
+const _po = new THREE.Vector3()
+function nearestOn(q, p, c) {
+  if (!q.poly) return c.copy(p).clamp(q.lo, q.hi)
+  _po.copy(p).sub(q.o)
+  let x = _po.dot(q.u), y = _po.dot(q.v)
+  const P = q.poly, n = P.length
+  let inside = true
+  for (let i = 0; i < n; i += 2) {
+    const ax = P[i], ay = P[i + 1], bx = P[(i + 2) % n], by = P[(i + 3) % n]
+    if ((bx - ax) * (y - ay) - (by - ay) * (x - ax) < 0) { inside = false; break }
+  }
+  if (!inside) {
+    let best = Infinity, cx = 0, cy = 0
+    for (let i = 0; i < n; i += 2) {
+      const ax = P[i], ay = P[i + 1], ex = P[(i + 2) % n] - ax, ey = P[(i + 3) % n] - ay
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)))
+      const qx = ax + t * ex, qy = ay + t * ey, d = (qx - x) ** 2 + (qy - y) ** 2
+      if (d < best) { best = d; cx = qx; cy = qy }
+    }
+    x = cx; y = cy
+  }
+  return c.copy(q.o).addScaledVector(q.u, x).addScaledVector(q.v, y)
+}
+
+/** A wall quad off a flat convex polygon facing n: its plane's frame, and its corners in it, anticlockwise. */
+function polyQuad(pts, n, wall) {
+  const o = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length)
+  const u = pts[1].clone().sub(pts[0]).normalize()
+  const v = new THREE.Vector3().crossVectors(n, u)
+  let poly = pts.flatMap(p => { const d = p.clone().sub(o); return [d.dot(u), d.dot(v)] })
+  let area = 0
+  for (let i = 0; i < poly.length; i += 2) area += poly[i] * poly[(i + 3) % poly.length] - poly[(i + 2) % poly.length] * poly[i + 1]
+  if (area < 0) {
+    const flipped = []
+    for (let i = poly.length - 2; i >= 0; i -= 2) flipped.push(poly[i], poly[i + 1])
+    poly = flipped
+  }
+  const lo = pts.reduce((m, p) => m.min(p), pts[0].clone()), hi = pts.reduce((m, p) => m.max(p), pts[0].clone())
+  return { poly, o, u, v, n: n.clone().normalize(), lo, hi, wall }
+}
+
+/**
+ * Flat convex polygons facing n as one geometry, fanned. uvOf(point, corner)
+ * places the plating; `corner` is the point's index in its polygon as given,
+ * for walls whose tiles are easier named by corner than worked out.
+ */
+function polyGeometry(polys, n, uvOf) {
+  const pos = [], nrm = [], uv = []
+  for (const pts of polys) {
+    const a = pts[1].clone().sub(pts[0]), b = pts[2].clone().sub(pts[0])
+    const idx = pts.map((_, i) => i)
+    if (a.cross(b).dot(n) < 0) idx.reverse()
+    for (let i = 1; i + 1 < idx.length; i++) {
+      for (const j of [idx[0], idx[i], idx[i + 1]]) {
+        const p = pts[j]
+        pos.push(p.x, p.y, p.z)
+        nrm.push(n.x, n.y, n.z)
+        uv.push(...uvOf(p, j))
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  return geo
+}
+
+/** TORUS's free space: in the tube, between its polygons and its side walls, or in a spoke. */
+function inWheel(p, m) {
+  const N = CFG.wheelPanels, Rc = CFG.wheelRadius, W = CFG.wheelWidth
+  const Ri = Rc - W / 2, Ro = Rc + W / 2, Y = CFG.wheelHeight / 2, S = CFG.wheelSpokeH / 2
+  const step = (2 * Math.PI) / N
+  const th = Math.round(Math.atan2(p.z, p.x) / step) * step
+  const along = p.x * Math.cos(th) + p.z * Math.sin(th) // out along the nearest panel's normal
+  if (Math.abs(p.y) <= Y - m && along <= Ro - m && along >= Ri + m) return true
+  if (S <= 0 || Math.abs(p.y) > S - m) return false
+  const c = Ri * Math.tan(Math.PI / N)
+  return (Math.abs(p.z) <= c - m && Math.abs(p.x) <= Rc) || (Math.abs(p.x) <= c - m && Math.abs(p.z) <= Rc)
+}
+
+/** The rooms' plating: navy panels whose seams glow. */
+function roomMaterial() {
+  return new THREE.MeshStandardMaterial({
+    map: panelTexture(),
+    emissiveMap: seamTexture(),
+    emissive: new THREE.Color(CYAN),
+    emissiveIntensity: 0.7,
+    roughness: 0.75,
+    metalness: 0.25,
+    // No envMap: the walls ARE the light source. Reflecting the room back
+    // into them turned the deep navy to flat steel blue, and cost 60 ms.
+  })
+}
+
 
 /** A soft round glow, white: DEEP's sun. */
 function glowTexture() {
