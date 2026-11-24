@@ -18,6 +18,11 @@
 //            2*armHalf + junctionHalf out, walls only: every one blocked
 //   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates; LANE
 //            every stone and cube, and eight stones in each gate's own cell
+//   torus    TORUS's walls are flat panels at any angle (polygon quads), and
+//            the walls check above crawls them along each panel's own axes:
+//            over a 15 deg crease it must end seated flat on the next panel.
+//            Then its counts, a twin for every cube half a turn about the
+//            axis, and how far round the ring the tread sees, walls only
 //   deep     DEEP builds no walls and two gates; every rock has its twin
 //            turned half a turn about x and sits in the field; every rock can
 //            be reached in hops of at most 30 m; and a jump straight out off
@@ -82,10 +87,16 @@ for (const map of maps) {
       const quads = W.roomQuads.filter(q => q.wall === wall)
       let hitOnce = false
       for (const q of quads) {
-        const c = q.lo.clone().add(q.hi).multiplyScalar(0.5)
-        const from = c.clone().addScaledVector(nrm, 20)
+        const c = q.poly ? q.o.clone() : q.lo.clone().add(q.hi).multiplyScalar(0.5)
+        // 20 m off, or nearer where 20 is out of the room (TORUS's spokes) or
+        // a star is between (a cube in the middle of TORUS's 28 m tube).
+        const off = [20, 10, 5].find(d => {
+          const f = c.clone().addScaledVector(nrm, d)
+          return W.inside(f) && W.sweep(f, nrm.clone().negate(), d + 1)?.object === wall
+        }) ?? 20
+        const from = c.clone().addScaledVector(nrm, off)
         if (!hitOnce && W.inside(from)) {
-          const pre = W.sweep(from, nrm.clone().negate(), 21)
+          const pre = W.sweep(from, nrm.clone().negate(), off + 1)
           // Nothing at all means the wall faces the wrong way: FrontSide, and
           // the raycaster culls back faces.
           if (!pre) out.bad.push(`a ray straight at wall ${walls.indexOf(wall)} misses it`)
@@ -98,10 +109,14 @@ for (const map of maps) {
             else { landed++; hitOnce = true }
           }
         }
-        const ax = ['x', 'y', 'z'].filter(k => nrm[k] === 0)
         const dirs = []
-        for (const k of ax) for (const sgn of [1, -1]) { const d = new V(); d[k] = sgn; dirs.push(d) }
-        { const d = new V(); d[ax[0]] = 1; d[ax[1]] = 0.6; dirs.push(d.normalize()) }
+        if (q.poly) {
+          dirs.push(q.u.clone(), q.u.clone().negate(), q.v.clone(), q.v.clone().negate(), q.u.clone().addScaledVector(q.v, 0.6).normalize())
+        } else {
+          const ax = ['x', 'y', 'z'].filter(k => nrm[k] === 0)
+          for (const k of ax) for (const sgn of [1, -1]) { const d = new V(); d[k] = sgn; dirs.push(d) }
+          { const d = new V(); d[ax[0]] = 1; d[ax[1]] = 0.6; dirs.push(d.normalize()) }
+        }
         const surf = c.clone().addScaledVector(nrm, CFG.playerRadius)
         if (W._seatInRoom(surf).normal.angleTo(nrm) > 1e-3) continue // quad is all fillet
         for (const dir of dirs) {
@@ -114,7 +129,7 @@ for (const map of maps) {
           P.aimDir.copy(aim); P.heading.copy(dir); P.headingN.copy(nrm)
           keys.clear(); keys.add('KeyW')
           const want = CFG.crawlSpeed * dt
-          let last = P.pos.clone(), worst = 0, least = Infinity, kind = null, end = null, ok = true
+          let last = P.pos.clone(), worst = 0, least = Infinity, kind = null, end = null, ok = true, reached = null, leaving = null
           for (let i = 0; i < 150; i++) {
             P.update(dt, inp)
             const m = P.pos.distanceTo(last) / want
@@ -123,12 +138,33 @@ for (const map of maps) {
             const turn = P.normal.angleTo(nrm)
             if (!kind && turn > Math.PI / 4) kind = P.normal.dot(dir) > 0 ? 'rim' : 'seam'
             if (kind && !end && turn > Math.PI / 2 - 1e-3) end = P.normal.clone()
+            // On a panel at any angle (TORUS), crossing is reaching the next
+            // panel flat, as reaching 90 deg is above: the first frame the
+            // normal has moved and sits square on some other quad. (Held still,
+            // the aim then turns the heading back over a rim, on every map.)
+            if (q.poly && !reached && P.normal.angleTo(nrm) > 0.05 && W.roomQuads.some(o => o.n.dot(P.normal) > 1 - 1e-6)) reached = P.normal.clone()
+            if (q.poly && !leaving && P.normal.angleTo(nrm) > 0.05) leaving = P.normal.clone()
           }
           crawls++
           const slant = dir === dirs[dirs.length - 1]
-          const square = end && Math.abs(end.dot(nrm)) < 2e-3 && (kind === 'rim' ? end.dot(dir) > 0.3 : end.dot(dir) < -0.3)
+          let square = end && Math.abs(end.dot(nrm)) < 2e-3 && (kind === 'rim' ? end.dot(dir) > 0.3 : end.dot(dir) < -0.3)
+          let glancing = false
+          if (q.poly) {
+            // A shallow crease never turns 45 deg: it is crossed when the
+            // normal has moved and come to rest flat on another panel. A
+            // crawl that meets its crease more than 30 deg off square (straight
+            // across a side wall's ring into the curved tread) runs along it
+            // instead, as the diagonal crawl does on every map: it must only
+            // stay on and inside, without a hop or a stall.
+            const tilt = leaving && leaving.clone().projectOnPlane(nrm)
+            glancing = !tilt || tilt.lengthSq() < 1e-8 || Math.abs(tilt.normalize().dot(dir)) < Math.cos(Math.PI / 6)
+            if (reached) kind = reached.dot(dir) > 0 ? 'rim' : 'seam'
+            else if (leaving) kind = leaving.dot(dir) > 0 ? 'rim' : 'seam'
+            end = reached
+            square = !!reached
+          }
           if (kind) kinds[kind]++
-          if (!ok || worst > 1.02 || least < 0.33 || P.aimDir.angleTo(aim) > 1e-9 || (!slant && !square)) {
+          if (!ok || worst > 1.02 || least < 0.33 || P.aimDir.angleTo(aim) > 1e-9 || (!slant && !glancing && !square)) {
             out.bad.push(`crawl ${dir.toArray().map(v => v.toFixed(2))} from ${s0.pos.toArray().map(v => v.toFixed(1))}: ` +
               `attached+inside ${ok}, steps ${least.toFixed(2)}-${worst.toFixed(2)}x, crossed ${kind}, ended ${end ? end.toArray().map(v => v.toFixed(2)) : 'mid-turn'}`)
           }
@@ -145,9 +181,17 @@ for (const map of maps) {
       let worst = 0, at = null
       for (let i = 0; i < 40000; i++) {
         const q = W.roomQuads[(rng() * W.roomQuads.length) | 0]
-        const p = new V(q.lo.x + rng() * (q.hi.x - q.lo.x), q.lo.y + rng() * (q.hi.y - q.lo.y), q.lo.z + rng() * (q.hi.z - q.lo.z))
-        p.addScaledVector(q.n, CFG.playerRadius + (rng() - 0.5) * 0.3)
-        for (const k of ['x', 'y', 'z']) if (q.n[k] === 0) p[k] += (rng() - 0.5) * 4
+        let p
+        if (q.poly) {
+          const xs = q.poly.filter((_, i) => i % 2 === 0), ys = q.poly.filter((_, i) => i % 2 === 1)
+          const x = Math.min(...xs) - 2 + rng() * (Math.max(...xs) - Math.min(...xs) + 4)
+          const y = Math.min(...ys) - 2 + rng() * (Math.max(...ys) - Math.min(...ys) + 4)
+          p = q.o.clone().addScaledVector(q.u, x).addScaledVector(q.v, y).addScaledVector(q.n, CFG.playerRadius + (rng() - 0.5) * 0.3)
+        } else {
+          p = new V(q.lo.x + rng() * (q.hi.x - q.lo.x), q.lo.y + rng() * (q.hi.y - q.lo.y), q.lo.z + rng() * (q.hi.z - q.lo.z))
+          p.addScaledVector(q.n, CFG.playerRadius + (rng() - 0.5) * 0.3)
+          for (const k of ['x', 'y', 'z']) if (q.n[k] === 0) p[k] += (rng() - 0.5) * 4
+        }
         if (!W.inside(p)) continue
         const a = W._seatInRoom(p)
         if (a.pos.distanceTo(p) > 0.15) continue
@@ -194,6 +238,32 @@ for (const map of maps) {
         if (own !== 8) out.bad.push(`the gate at z ${g.pos.z.toFixed(0)} has ${own} stones in its cell, not 8`)
       }
       out.sight = `${n} stones, ${cubes} cubes`
+    } else if (CFG.room === 'torus') {
+      const S = W.stars, Rc = CFG.wheelRadius, Ro = Rc + CFG.wheelWidth / 2, Ri = Rc - CFG.wheelWidth / 2
+      if (out.walls !== 64 || out.gates !== 2) out.bad.push(`torus built ${out.walls} walls, ${out.gates} gates`)
+      if (S.length !== CFG.starCount) out.bad.push(`torus dealt ${S.length} cubes of ${CFG.starCount}`)
+      for (const s of S) {
+        const t = new V(-s.position.x, s.position.y, -s.position.z)
+        if (!S.some(o => o.position.distanceTo(t) < 1e-6)) out.bad.push(`the cube at ${s.position.toArray().map(v => v.toFixed(1))} has no twin`)
+        if (!W.inside(s.position, s.userData.radius + 2)) out.bad.push(`a cube within 2 m of a wall at ${s.position.toArray().map(v => v.toFixed(1))}`)
+      }
+      // How far round the tread sees, walls only: from an eye 1.6 m over the
+      // tread at the cyan gate, the farthest point 1.6 m over the tread ahead
+      // that a straight line reaches. The sketch says about 92 deg at 75 m.
+      const all = W.surfaces
+      W.surfaces = walls
+      const g = CFG.wheelGate, pt = (a, h) => new V(Math.cos(a) * (Ro - h), 0, Math.sin(a) * (Ro - h))
+      const eye = pt(g, 1.6)
+      let seen = 0
+      for (let a = 1; a < 180; a += 0.5) {
+        const q = pt(g + (a * Math.PI) / 180, 1.6), d = q.clone().sub(eye), L = d.length()
+        if (W.sweep(eye, d.divideScalar(L), L - 0.05)) break
+        seen = a
+      }
+      W.surfaces = all
+      const gatesSee = !W.sweep(W.gates[0].pos, W.gates[1].pos.clone().sub(W.gates[0].pos).normalize(), W.gates[0].pos.distanceTo(W.gates[1].pos) - 1)
+      if (gatesSee) out.bad.push('the gates see each other')
+      out.sight = `${S.length} cubes, the tread sees ${seen} deg round, gates ${gatesSee ? 'SEE' : 'do not see'} each other`
     } else if (CFG.room === 'deep') {
       const S = W.stars, near = (a, b) => a.distanceTo(b) < 1e-6
       if (out.walls || out.neon || out.gates !== 2 || W.roomQuads.length || !W.open) {
@@ -256,7 +326,7 @@ for (const map of maps) {
   failed ||= !ok
   console.log(`${ok ? 'PASS' : 'FAIL'} ${map}: ${r.walls} walls, ${r.neon} bars, ${r.gates} gates; ` +
     `${r.landed} landings, ${r.crawls} crawls over ${r.kinds.seam} seams and ${r.kinds.rim} rims, seat stretch ${r.stretch.toFixed(2)}x` + (r.sight ? `; sight ${r.sight}` : ''))
-  for (const m of r.bad.slice(0, 8)) console.log('   ' + m)
+  for (const m of r.bad.slice(0, +(process.env.BAD ?? 8))) console.log('   ' + m)
   await page.close()
 }
 

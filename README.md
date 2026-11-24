@@ -38,7 +38,7 @@ those local files now. See **Deploying**.
 
 ## Maps
 
-Six arenas, picked by a room's host in the room (or seeded by `?map=`):
+Seven arenas, picked by a room's host in the room (or seeded by `?map=`):
 
 - **Blocks**, the default: a 116 m room of 14 axis-aligned cubes 8-16 m
   across (the book's stars are cubes, and big flat faces crawl cleanly).
@@ -85,6 +85,18 @@ Six arenas, picked by a room's host in the room (or seeded by `?map=`):
   (LOST on the death screen). If somebody hit you in the last 5 s
   (`lostCredit`), it is their kill; otherwise nobody's. Off the fringe a
   missed jump is lost in about a second. Agreed in `tools/deep-sketch.html`.
+- **Torus** (2026-11-24): inside a wheel. A ring of square tube 28 m across
+  and 24 along the axis, its middle 75 m out, built of 24 flat panels round:
+  every crease is 15 degrees, a seam on the tread (the outer wall) and a rim
+  on the hub side, crawled like any other. The tread curves up ahead of you,
+  so the ring is its own cover: from the tread you see 91 degrees round it,
+  and the gates, half a turn apart on the tread, never see each other. Both
+  ways round are 236 m. Two spokes, 16 m wide and 14 high, run along x and z
+  and cross at the middle, between the gates: a third way round, about as
+  long, through a junction no bigger than the spokes. A window band runs
+  round both side walls onto the stars and Deep's nebula. 16 cubes down the
+  tube, cyan's half turned half a turn about the axis into amber's. Agreed in
+  `tools/torus-sketch.html`.
 
 Every star is a cube (2026-10-23; the clipped rocks are gone). Blocks keeps
 them lined up with the walls; on every other map each one is turned to a
@@ -105,8 +117,11 @@ Classic, the original 264 m cube with 26 rocks, was retired 2026-10-23. Its
 name is an alias for Big Star, so an old `?map=classic` link, a saved choice
 and a room the server opened as `classic` all land in Big Star.
 
-Every room is a union of boxes (`world.cells`), and the walls, the neon and the
-gates come off its boundary: one flat mesh per wall plane. In Corner the walls
+Every room but Torus is a union of boxes (`world.cells`), and the walls, the
+neon and the gates come off its boundary: one flat mesh per wall plane. Torus
+builds its walls itself (`World._wheel`), flat convex polygons at any angle,
+and the crawl seats on those the same way (`nearestOn` is the only part of the
+seat that knew walls were lined up with the axes). In Corner the walls
 are most of what you stand on, and since 2026-10-23 a crawl goes over every
 edge of them, on every map: into a seam (the floor running into a wall) you
 swing round a 0.9 m fillet and carry on up the wall; over a rim (an arm's mouth)
@@ -124,7 +139,9 @@ hop, no stall, attached and inside, aim untouched, square on the next wall),
 the seat never jumps, Corner's arms stay out of each
 other's sight, the cubes still build six walls and twelve bars, and Deep has
 no walls, a twin for every rock, nothing out of reach and a lost jump off the
-fringe. It wants
+fringe. On Torus the crawls run along each panel's own axes and must end flat
+on the next panel, every cube has its twin, and the tread's view round the
+ring is measured. It wants
 playwright installed outside the repo (see its header).
 
 ### Sniper stones (2026-11-22, for LANE)

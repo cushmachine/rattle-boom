@@ -86,8 +86,10 @@ scene.add(rim)
 const roomBackground = scene.background
 function applySky() {
   const s = world.sky
-  // DEEP's nebula is baked once, on the first DEEP, and kept (src/nebula.js).
-  scene.background = s ? nebula(renderer, s.nebula) : roomBackground
+  // DEEP's nebula is baked once, on the first map that shows it, and kept
+  // (src/nebula.js). TORUS shows it through its windows, under room lights.
+  const outside = s?.nebula ?? world.backdrop
+  scene.background = outside ? nebula(renderer, outside) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : 90
   scene.fog.far = s ? 700 : 420
