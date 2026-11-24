@@ -1009,6 +1009,9 @@ function resolveAim() {
 // Held across frames rather than cloned per frame: aim.shot points AT this.
 const _shot = new THREE.Vector3()
 
+// The shotgun ring's last written radius: the style is only touched on change.
+let reticleRing = 0
+
 /**
  * The crosshair never moves, so all that is left is what it says.
  *   `blocked` — the round would stop short of what is under it (your own rock,
@@ -1026,14 +1029,13 @@ function updateReticle() {
   // The shotgun's circle is drawn at its cone's radius on screen: what is inside
   // it is where pellets go, at any zoom. (In third person the camera sits behind
   // the body, so the pattern is tighter than the circle up close.)
-  const ring = combat.weapon.pellets === true
+  const ring = !!combat.weapon.pellets
   reticle.classList.toggle('ring', ring)
   if (ring) {
     const r = Math.max(14, Math.round(Math.tan(CFG.shotgunSpread * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2 * CFG.shotgunRing))
     if (r !== reticleRing) { reticleRing = r; reticle.style.setProperty('--ring', r + 'px') }
   }
 }
-let reticleRing = 0
 
 // --- right-click zoom ---------------------------------------------------------
 // Hold RMB: the camera eases into the eye and the lens narrows to the gun's

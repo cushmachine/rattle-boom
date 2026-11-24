@@ -213,8 +213,8 @@ export class Bot {
     {
       const near = this.nearD ?? Infinity
       const d = near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
-      const main = this.weapons[0].name
-      const want = main === 'SNIPER' ? (d < 30 ? 1 : 0) : main === 'SHOTGUN' ? (d < BREACH ? 0 : 1) : 0
+      const main = this.weapons[0]
+      const want = (main.name === 'SNIPER' && d < 30) || (main.pellets && d >= BREACH) ? 1 : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
     }
@@ -253,7 +253,10 @@ export class Bot {
     if (tgt && p.mode !== 'approach' && p.mode !== 'crouch') {
       const off = p.aimDir.angleTo(_want)
       // A shotgun's cone forgives what a rifle's line does not.
-      aimOK = off < (this.weapon.name === 'SHOTGUN' ? 0.07 : this.weapon.hitscan ? 0.02 : 0.05)
+      let tol = 0.05
+      if (this.weapon.pellets) tol = 0.07
+      else if (this.weapon.hitscan) tol = 0.02
+      aimOK = off < tol
     }
 
     // ---- trigger discipline: bursts, a breath between them, never into a
@@ -263,7 +266,7 @@ export class Bot {
         this.burst -= dt
         const w = this.weapon
         // A shotgun holds fire past its range: at 60 m the pellets are spent.
-        if ((w.heat + w.heatRate < 1 || w.hitscan) && (w.name !== 'SHOTGUN' || tgt.player.pos.distanceTo(p.pos) <= CFG.shotgunFar)) {
+        if ((w.heat + w.heatRate < 1 || w.hitscan) && (!w.pellets || tgt.player.pos.distanceTo(p.pos) <= CFG.shotgunFar)) {
           inp.firing = true
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
@@ -321,7 +324,7 @@ export class Bot {
   _relocate(tgt) {
     const p = this.player
     const stars = this.world.stars
-    const closing = this.weapons[0].name === 'SHOTGUN' && tgt && tgt.player.pos.distanceTo(p.pos) > BREACH
+    const closing = this.weapons[0].pellets && tgt && tgt.player.pos.distanceTo(p.pos) > BREACH
     let pick = null, pickD = Infinity
     for (let tries = 0; tries < 8; tries++) {
       const s = stars[(this.rng() * stars.length) | 0]
@@ -330,12 +333,12 @@ export class Bot {
       const d = _to.length()
       if (d < 15 || d > 190) continue
       _to.divideScalar(d)
+      const toTarget = closing ? s.position.distanceTo(tgt.player.pos) : 0
+      if (toTarget >= pickD) continue
       const hit = this.world.sweep(p.pos, _to, d + 40, p.host)
       if (!hit || hit.object !== s) continue
-      const left = closing ? s.position.distanceTo(tgt.player.pos) : 0
-      if (left >= pickD) continue
       pick = { s, hit, dir: _to.clone() }
-      pickD = left
+      pickD = toTarget
       if (!closing) break
     }
     if (!pick) return

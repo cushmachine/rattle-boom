@@ -32,10 +32,9 @@ for (let i = 1; i < PELLETS; i++) {
   PAT_X[i] = Math.cos(a) * (inner ? 0.45 : 1)
   PAT_Y[i] = Math.sin(a) * (inner ? 0.45 : 1)
 }
-// Scratch for a blast, so it allocates nothing: the shared basis, one pellet's
-// ray, and one slot per body it hit (a blast can hit at most ten).
+// One slot per body a blast hit (at most ten).
 const _bu = new THREE.Vector3(), _bv = new THREE.Vector3(), _pd = new THREE.Vector3()
-const _pt = new THREE.Vector3(), _chest = new THREE.Vector3()
+const _pt = new THREE.Vector3(), _chest = new THREE.Vector3(), _ps = new THREE.Vector3()
 const _sBody = new Array(PELLETS).fill(null)
 const _sTot = new Float64Array(PELLETS), _sHead = new Uint8Array(PELLETS), _sN = new Uint8Array(PELLETS)
 const _sAt = Array.from({ length: PELLETS }, () => new THREE.Vector3())
@@ -483,7 +482,7 @@ export class Combat {
   shoot(origin, dir, muzzle, w, owner, cosmetic) {
     const mine = owner === this.localId
     if (w.pellets) {
-      if (mine) sfx.shotgun?.()
+      if (mine) sfx.shotgun()
       else sfx.shotAt?.('SHOTGUN', origin)
       this._blast(origin, dir, muzzle, w, owner, cosmetic)
     } else if (w.hitscan) {
@@ -536,13 +535,21 @@ export class Combat {
     const spread = Math.tan(CFG.shotgunSpread * Math.PI / 180)
     const far = CFG.shotgunFar, near = CFG.shotgunNear
     const roll = Math.random() * Math.PI * 2, cr = Math.cos(roll), sr = Math.sin(roll)
+    // Zoomed, the muzzle is one point beside the lens, so ten streaks leaving it
+    // add up to a white bar across the view. Start each a few metres down its
+    // own line instead and they read as ten thin lines closing on the crosshair.
+    const zoomed = owner === this.localId && this.drawFrom
     let n = 0, popped = false
     for (let i = 0; i < PELLETS; i++) {
       const x = (PAT_X[i] * cr - PAT_Y[i] * sr) * spread
       const y = (PAT_X[i] * sr + PAT_Y[i] * cr) * spread
       _pd.copy(dir).addScaledVector(_bu, x).addScaledVector(_bv, y).normalize()
       const shot = this.traceRay(origin, _pd, owner, _pt, far)
-      this._streak(muzzle, shot.point, PELLET_LOOK)
+      if (zoomed) {
+        _ps.copy(shot.point).sub(muzzle)
+        _ps.multiplyScalar(Math.min(0.5, 4 / Math.max(1e-6, _ps.length()))).add(muzzle)
+        this._streak(_ps, shot.point, PELLET_LOOK)
+      } else this._streak(muzzle, shot.point, PELLET_LOOK)
       if (!shot.body) {
         if (shot.surface) {
           this._pop(shot.point, 0.4)

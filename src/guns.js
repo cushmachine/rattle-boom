@@ -20,7 +20,12 @@ import * as THREE from 'three'
  * and a material shared with anything outside it would fade that too.
  */
 export function buildGun(kind) {
-  return kind === 'SNIPER' ? sniper() : kind === 'PISTOL' ? pistol() : kind === 'SHOTGUN' ? shotgun() : rifle()
+  switch (kind) {
+    case 'SNIPER': return sniper()
+    case 'PISTOL': return pistol()
+    case 'SHOTGUN': return shotgun()
+    default: return rifle()
+  }
 }
 
 const CYAN = 0xa8f6ff

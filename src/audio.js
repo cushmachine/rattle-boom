@@ -656,7 +656,7 @@ export class Sfx {
     const t0 = this.ctx.currentTime
     const v = this._voice('shotgun')
     const out = this._out(v, 0.42)
-    return this._ends(v, this._shotgunSample(v, out, t0, 1, 1) ?? this._shotgunShot(v, out, t0, 1, 1))
+    return this._ends(v, this._shotgunSample(v, out, t0, 1) ?? this._shotgunShot(v, out, t0, 1))
   }
 
   /**
@@ -664,10 +664,10 @@ export class Sfx {
    * none of it on shotgunPitch) and the pump 0.35 s on, `pk` of the way up.
    * longer() counts the pump's delay, so the later of the two is handed back.
    */
-  _shotgunSample(v, dest, t0, k, pk) {
-    const blast = this._layered(v, dest, t0, k, ['shotgun', 'shotgunBoom'], CFG.shotgunBass ?? 1,
+  _shotgunSample(v, dest, t0, pk) {
+    const blast = this._layered(v, dest, t0, 1, ['shotgun', 'shotgunBoom'], CFG.shotgunBass,
       { f0: 55, f1: 30, glide: 0.25, gain: 0.3, attack: 0.004, dur: 0.4 })
-    return blast && longer(blast, this._sample(v, 'shotgunPump', dest, t0, k * pk, 0.35))
+    return blast && longer(blast, this._sample(v, 'shotgunPump', dest, t0, pk, 0.35))
   }
 
   /**
@@ -675,13 +675,13 @@ export class Sfx {
    * body sweeping down over 0.3 s, a 120 -> 38 Hz thump, and two clacks of the
    * pump at 0.35 and 0.48 s. The second clack ends last and owns the funeral.
    */
-  _shotgunShot(v, dest, t0, k, pk) {
+  _shotgunShot(v, dest, t0, pk) {
     const j = 0.97 + Math.random() * 0.06
-    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.5 * k, attack: 0.0004, dur: 0.025, rate: 1.4 })
-    this._hiss(v, dest, t0, { type: 'lowpass', f0: 4200, f1: 300, glide: 0.25, Q: 0.7, gain: 0.7 * k, attack: 0.001, dur: 0.32, rate: 0.9 })
-    this._tone(v, dest, t0, { f0: 120 * j, f1: 38, glide: 0.15, gain: 0.6 * k * (CFG.shotgunBass ?? 1), attack: 0.002, dur: 0.3 })
-    this._hiss(v, dest, t0 + 0.35, { f0: 2400 * j, Q: 1.5, gain: 0.5 * k * pk, attack: 0.0005, dur: 0.04 })
-    return this._hiss(v, dest, t0 + 0.48, { f0: 1800 * j, Q: 1.5, gain: 0.6 * k * pk, attack: 0.0005, dur: 0.06 })
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.5, attack: 0.0004, dur: 0.025, rate: 1.4 })
+    this._hiss(v, dest, t0, { type: 'lowpass', f0: 4200, f1: 300, glide: 0.25, Q: 0.7, gain: 0.7, attack: 0.001, dur: 0.32, rate: 0.9 })
+    this._tone(v, dest, t0, { f0: 120 * j, f1: 38, glide: 0.15, gain: 0.6 * CFG.shotgunBass, attack: 0.002, dur: 0.3 })
+    this._hiss(v, dest, t0 + 0.35, { f0: 2400 * j, Q: 1.5, gain: 0.5 * pk, attack: 0.0005, dur: 0.04 })
+    return this._hiss(v, dest, t0 + 0.48, { f0: 1800 * j, Q: 1.5, gain: 0.6 * pk, attack: 0.0005, dur: 0.06 })
   }
 
   /**
@@ -697,7 +697,6 @@ export class Sfx {
   shotAt(kind, at) {
     if (!this._live() || !at || this._busy()) return
     const t0 = this.ctx.currentTime
-    // Sniper and shotgun: rare, and each is information. Never refused here.
     const heavy = kind === 'SNIPER' || kind === 'SHOTGUN'
     if (!heavy) {
       if (t0 - (this._lastRemote ?? -1) < 0.033) return
@@ -705,11 +704,16 @@ export class Sfx {
     }
     const v = this._voice('shotAt:' + kind.toLowerCase())
     const pan = this._pan(v, at)
-    return this._ends(v, kind === 'SNIPER'
-      ? this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1)
-      : kind === 'SHOTGUN' ? this._shotgunSample(v, pan, t0, 1, 0.75) ?? this._shotgunShot(v, pan, t0, 1, 0.75)
-      : kind === 'PISTOL' ? this._pistolShot(v, pan, t0, 0.65)
-      : this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
+    switch (kind) {
+      case 'SNIPER':
+        return this._ends(v, this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1))
+      case 'SHOTGUN':
+        return this._ends(v, this._shotgunSample(v, pan, t0, 0.75) ?? this._shotgunShot(v, pan, t0, 0.75))
+      case 'PISTOL':
+        return this._ends(v, this._pistolShot(v, pan, t0, 0.65))
+      default:
+        return this._ends(v, this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
+    }
   }
 
   /**
