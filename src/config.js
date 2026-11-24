@@ -1,10 +1,12 @@
 // Every number here is meant to be argued with. Press T in game to slide them live.
 export const CFG = {
   // --- movement ---
-  jumpSpeed: 18,          // m/s along the aim line. Flight time = gap / this.
+  jumpSpeed: 14,          // m/s along the aim line. Flight time = gap / this.
                           // Was 34; 25, then 28, then 18 with the Tactical rules
-                          // that became the game on 2026-10-08 (see README, Rules)
-  crawlSpeed: 4,          // m/s across a surface
+                          // that became the game on 2026-10-08 (see README, Rules).
+                          // 14 on 2026-11-24 (slow-pace): a far mover crosses
+                          // fewer pixels a frame in a scope at browser frame rates
+  crawlSpeed: 3,          // m/s across a surface. Was 4; 3 with jumpSpeed's 14
   playerRadius: 0.9,      // how far the body's centre floats off a surface
 
   // --- looking ---
@@ -357,7 +359,11 @@ export const CFG = {
   // 7 m across an 80 m crossing (2.4 s) and 30 m across 165 m (4.9 s) — enough
   // to change your mind about which rock, still slower than the jump itself.
   // Then raised to 4.5 the same day: "feeling good at like 4 or 5" in the hand.
-  thrust: 4.5,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
+  // 2026-11-24 (slow-pace): 2.7, scaled with jumpSpeed 18 -> 14. A slower jump
+  // is a longer flight, and the steer is ½·thrust·t², so 4.5 would have reached
+  // 1.65x as far sideways and drifted 1.3x as fast. thrust x (14/18)² keeps the
+  // reach per crossing what it was, and the drift slows with the jump.
+  thrust: 2.7,            // m/s^2, along the SCREEN's axes (see _thrust). 0 turns
                           // the thruster off and gives the pure commit back
   thrustWS: 0,            // 1 lets W/S thrust up/down in flight too. Off: W was held
                           // out of habit at the jump and pushed people off target
