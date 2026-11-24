@@ -36,11 +36,11 @@ function spokeAngles(S) {
  * `holes` are spokes [{ at, w, h }] that pass through it: each panel is cut
  * into the pieces round a spoke's mouth.
  */
-function ringWall(k, parent, R, N, y0, y1, sign, mat, holes = []) {
+function ringWall(k, parent, R, N, y0, y1, sign, mat, holes = [], rot = 0) {
   const half = Math.PI / N, c = R * Math.tan(half)
   const outline = mats.seam
   for (let i = 0; i < N; i++) {
-    const th = (2 * Math.PI * i) / N, r = radial(th), t = tangent(th)
+    const th = (2 * Math.PI * i) / N + rot, r = radial(th), t = tangent(th)
     const P = (u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
     const n = r.clone().multiplyScalar(sign)
     // Where each spoke's mouth crosses this panel, in u.
@@ -80,15 +80,15 @@ function sideWalls(k, parent, Ri, Ro, N, Y, mat, glass, windows) {
 }
 
 /** A spoke: a square tube along `at`, between the hub's wall and the ring's inner wall. */
-function spoke(k, parent, at, w, h, Rh, Nh, Ri, N, mat) {
+function spoke(k, parent, at, w, h, Rh, Nh, Ri, N, mat, hubRot = 0) {
   const r = radial(at), t = tangent(at)
-  // Where the line r * x + t * s meets the polygon of N panels at R.
-  const meet = (R, n, s) => {
-    const k0 = Math.round((at * n) / (2 * Math.PI)), th = (2 * Math.PI * k0) / n
+  // Where the line r * x + t * s meets the polygon of N panels at R, turned by rot.
+  const meet = (R, n, s, rot = 0) => {
+    const k0 = Math.round(((at - rot) * n) / (2 * Math.PI)), th = (2 * Math.PI * k0) / n + rot
     return (R - s * Math.sin(th - at)) / Math.cos(th - at)
   }
   const P = (x, s, y) => r.clone().multiplyScalar(x).addScaledVector(t, s).setY(y)
-  const ends = s => [meet(Rh, Nh, s), meet(Ri, N, s)]
+  const ends = s => [meet(Rh, Nh, s, hubRot), meet(Ri, N, s)]
   const [a0, a1] = ends(-w / 2), [b0, b1] = ends(w / 2)
   for (const sy of [-1, 1]) {
     k.poly(parent, [P(a0, -w / 2, sy * h / 2), P(a1, -w / 2, sy * h / 2), P(b1, w / 2, sy * h / 2), P(b0, w / 2, sy * h / 2)], V(0, -sy, 0), mat)
@@ -100,7 +100,7 @@ function spoke(k, parent, at, w, h, Rh, Nh, Ri, N, mat) {
 
 function build(p, k) {
   const g = k.group
-  const Rc = p.radius, W = p.width, Ht = p.height, N = p.segments, S = p.spokes
+  const Rc = p.radius, W = p.width, Ht = p.height, N = p.segments
   const Ri = Rc - W / 2, Ro = Rc + W / 2, Y = Ht / 2
   const rng = mulberry32(p.seed * 3266489917 + 5)
 
@@ -117,19 +117,25 @@ function build(p, k) {
   const side = mats.grid('#111b2b', '#2f86ad')
   const glass = new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.07, depthWrite: false })
 
-  // Spokes and the hub. The spoke is a square tube; the hub a short drum.
+  // Spokes. Three to a hub, a short drum in the middle; or two straight across
+  // the wheel, crossing in a junction no bigger than the spokes themselves:
+  // x between the gates, + through them, so the gates look down a spoke.
+  const kind = p.spokes, cross = kind.endsWith('cross')
+  const angles = kind === 'none' ? [] : kind === 'hub 3' ? spokeAngles(3)
+    : kind === '× cross' ? [1, 3, 5, 7].map(i => (i * Math.PI) / 4) : [0, 1, 2, 3].map(i => (i * Math.PI) / 2)
+  const S = angles.length
   const sw = Math.min(14, Ht - 6), sh = sw
-  const Rh = 16, Nh = 12
-  const spokes = spokeAngles(S).map(at => ({ at, w: sw, h: sh }))
+  const Rh = cross ? sw / 2 : 16, Nh = cross ? 4 : 12, hubRot = cross ? angles[0] : 0, hubY = cross ? sh / 2 : Y
+  const spokes = angles.map(at => ({ at, w: sw, h: sh }))
   ringWall(k, g, Ro, N, -Y, Y, -1, tread)
   ringWall(k, g, Ri, N, -Y, Y, 1, hubSide, spokes)
   sideWalls(k, g, Ri, Ro, N, Y, side, glass, p.windows === 'on')
   if (S) {
-    for (const sp of spokes) spoke(k, g, sp.at, sw, sh, Rh, Nh, Ri, N, side)
-    ringWall(k, g, Rh, Nh, -Y, Y, -1, hubSide, spokes)
+    for (const sp of spokes) spoke(k, g, sp.at, sw, sh, Rh, Nh, Ri, N, side, hubRot)
+    ringWall(k, g, Rh, Nh, -hubY, hubY, -1, hubSide, spokes, hubRot)
     for (const s of [-1, 1]) {
       const rr = Rh / Math.cos(Math.PI / Nh)
-      const pts = Array.from({ length: Nh }, (_, i) => radial((2 * Math.PI * i) / Nh - Math.PI / Nh).multiplyScalar(rr).setY(s * Y))
+      const pts = Array.from({ length: Nh }, (_, i) => radial((2 * Math.PI * i) / Nh - Math.PI / Nh + hubRot).multiplyScalar(rr).setY(s * hubY))
       k.poly(g, pts, V(0, -s, 0), side)
     }
   }
@@ -210,13 +216,15 @@ function build(p, k) {
     ['the loop, centre line', `${fmt(loop)} m`],
     ['gate to gate, either way', `${fmt(loop / 2)} m · ${fmt(loop / 2 / G.jump)} s in the air`],
     ['tread sees ahead', `${fmt(treadLine)} m · ${fmt(deg(seeArc))}° of ring`],
-    ['gates see each other', deg(seeArc) < 180 ? 'no' : 'yes', deg(seeArc) < 180 ? 'good' : 'warn'],
+    kind === '+ cross'
+      ? ['gates see each other', `yes, down the spokes · ${fmt(2 * Ro)} m`, 'warn']
+      : ['gates see each other', deg(seeArc) < 180 ? 'no' : 'yes', deg(seeArc) < 180 ? 'good' : 'warn'],
     ['longest line in the tube', `${fmt(longest)} m`],
     ['a body there, 4x', `${fmt(px(treadLine, G.zoom))} px`],
     ['hub-side horizon', `${fmt(horizon(G.eye))} m eye · ${fmt(horizon(G.centre + G.camUp))} m cam`],
     ['seams', `${N} · ${fmt(crease, 1)}° each · ${fmt(panel)} m panels`, crease > 30 ? 'warn' : ''],
-    ['spokes', S ? `${S} · ${fmt(Ri - Rh)} m long · ${sw} m square` : 'none'],
-    ['gate→hub→gate', S ? `${fmt(viaHub)} m vs ${fmt(loop / 2)} round` : '–'],
+    ['spokes', S ? `${cross ? '2 crossing' : S} · ${fmt(Ri - Rh)} m arms · ${sw} m square` : 'none'],
+    [cross ? 'gate→cross→gate' : 'gate→hub→gate', S ? `${fmt(viaHub)} m vs ${fmt(loop / 2)} round` : '–'],
     ['cubes', `${cubes.length} · ${fmt(loop / cubes.length)} m apart`],
   ]
   return { Rc, Ri, Ro, Y, W, N, S, Rh, spokes, you, far, hidden, hub, sider, youAt, cubes, stats, background: 0x03050a }
@@ -229,14 +237,16 @@ sketch({
     { id: 'width', label: 'width', min: 16, max: 44, step: 2, value: 28, fmt: v => `${v} m` },
     { id: 'height', label: 'height', min: 16, max: 44, step: 2, value: 24, fmt: v => `${v} m` },
     { id: 'segments', label: 'panels', list: [8, 12, 16, 24, 32, 48, 96], value: 24 },
-    { id: 'spokes', label: 'spokes', list: [0, 2, 3, 4, 6], value: 3 },
     { id: 'seed', label: 'seed', min: 1, max: 32, step: 1, value: 1 },
   ],
-  toggles: [{ id: 'windows', label: 'windows', options: ['on', 'off'], value: 'on' }],
+  toggles: [
+    { id: 'spokes', label: 'spokes', options: ['none', 'hub 3', '× cross', '+ cross'], value: '× cross' },
+    { id: 'windows', label: 'windows', options: ['on', 'off'], value: 'on' },
+  ],
   views: [
     { name: 'OVERVIEW', caption: 'the wheel, its near side wall cut away',
       go: (P, c) => c.orbit(45, { target: V(0, -P.Y, 0), r: P.Ro * 2.6, theta: 0.35, phi: 0.62 }) },
-    { name: 'TOP', caption: 'down the axis', go: (P, c) => c.orbit(40, { target: V(), r: P.Ro * 3.3, theta: 0, phi: 0.0001 }) },
+    { name: 'TOP', caption: 'down the axis', halos: true, go: (P, c) => c.orbit(40, { target: V(), r: P.Ro * 3.3, theta: 0, phi: 0.0001 }) },
     { name: 'TREAD', caption: 'on the tread, heading round: the floor curves up ahead',
       go: (P, c) => c.third(P.you.feet, P.you.up, tangent(P.youAt)) },
     { name: 'TREAD 4X', caption: 'zoomed on the farthest amber the tread can see',
