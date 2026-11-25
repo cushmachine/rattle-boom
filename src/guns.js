@@ -86,12 +86,14 @@ function muzzleTip(parent, z, y) {
 }
 
 /**
- * Where the SUPPORT hand's wrist goes, in the gun's own frame: under the
- * foregrip on a long gun, cupped under the grip on the pistol. An empty node,
- * so it rides the gun wherever the firing hand takes it; player.js reaches the
- * left arm to it every frame (see _support).
+ * A point on a gun, in the gun's own frame: an empty node, so it rides the gun
+ * wherever the firing hand takes it, and player.js reads it every frame.
+ * `support` is where the SUPPORT hand's wrist goes — under the foregrip on a
+ * long gun, cupped under the grip on the pistol (see _support). `butt` is the
+ * face of the butt pad, and having one is what puts a gun in the shoulder (see
+ * _brace); that gun's support node is turned the way the palm lies, too.
  */
-function supportAt(parent, x, y, z) {
+function nodeAt(parent, x, y, z) {
   const o = new THREE.Object3D()
   o.position.set(x, y, z)
   parent.add(o)
@@ -159,7 +161,7 @@ function sniper() {
   tube(g, M.glow, 0.045, 0.045, -0.40, -0.405, SY, 12)
 
   const tip = muzzleTip(g, -1.09, BORE)
-  return { root: g, tip, support: supportAt(g, 0, -0.06, -0.30) }
+  return { root: g, tip, support: nodeAt(g, 0, -0.06, -0.30) }
 }
 
 /**
@@ -202,13 +204,14 @@ function rifle() {
   tube(g, M.black, 0.017, 0.017, -0.47, -0.53, BORE, 8)
 
   const tip = muzzleTip(g, -0.54, BORE)
-  return { root: g, tip, support: supportAt(g, 0, -0.06, -0.17) }
+  return { root: g, tip, support: nodeAt(g, 0, -0.06, -0.17) }
 }
 
 /**
  * A pump shotgun: fat barrel, a tube magazine under it with the ribbed pump
- * sliding on that, a blocky receiver, a plain stock. 0.95 m, butt to muzzle.
- * A stand-in until there is a model file for it (GUN_MODELS has no entry).
+ * sliding on that, a blocky receiver, a plain stock. 0.97 m, butt to muzzle.
+ * A stand-in until there is a model file for it (GUN_MODELS has no entry);
+ * a model would have to place `butt` as well as the rest.
  */
 function shotgun() {
   const g = new THREE.Group()
@@ -220,9 +223,9 @@ function shotgun() {
   // Stock: a straight, slightly dropped wedge off the back of the receiver,
   // with a pad on the butt.
   profile(g, M.black, [
-    [0.10, 0.09], [0.33, 0.085], [0.33, -0.06], [0.24, -0.04], [0.10, 0.0],
+    [0.10, 0.09], [0.29, 0.085], [0.29, -0.06], [0.20, -0.04], [0.10, 0.0],
   ], 0.04)
-  box(g, M.metal, 0.044, 0.15, 0.33, 0.35, 0.013)
+  box(g, M.metal, 0.044, 0.15, 0.29, 0.31, 0.013)
 
   // Receiver: a blocky body with an ejection port cut dark into the flank.
   box(g, M.panel, 0.052, 0.085, -0.14, 0.12, 0.045)
@@ -247,11 +250,18 @@ function shotgun() {
 
   // The pump: a fat sleeve on the magazine tube with ribs cut round it, so it
   // reads as the thing you rack. The support hand goes under this.
-  tube(g, M.panel, 0.034, 0.034, -0.22, -0.40, MAG, 10)
-  for (let z = -0.235; z > -0.39; z -= 0.025) tube(g, M.black, 0.039, 0.039, z, z - 0.011, MAG, 10)
+  const PUMP = -0.15 // its back end
+  tube(g, M.panel, 0.034, 0.034, PUMP, PUMP - 0.18, MAG, 10)
+  for (let z = PUMP - 0.015; z > PUMP - 0.17; z -= 0.025) tube(g, M.black, 0.039, 0.039, z, z - 0.011, MAG, 10)
 
   const tip = muzzleTip(g, -0.67, BORE)
-  return { root: g, tip, support: supportAt(g, 0, -0.045, -0.31) }
+  // In the fist, not at the wrist: the hand bone is the wrist, and held in the
+  // shoulder (player.js _brace) the grip has to be in the fingers.
+  g.position.set(0, 0.03, -0.07)
+  // The left palm is up under the pump, its fingers 40 degrees across it.
+  const support = nodeAt(g, -0.05, -0.025, PUMP - 0.015)
+  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  return { root: g, tip, support, butt: nodeAt(g, 0, 0.013, 0.31) }
 }
 
 /**
@@ -293,7 +303,7 @@ function pistol() {
   tube(g, M.glow, 0.019, 0.019, -0.14, -0.143, SY, 10)
 
   const tip = muzzleTip(g, -0.235, BORE)
-  return { root: g, tip, support: supportAt(g, -0.04, -0.08, 0.05) }
+  return { root: g, tip, support: nodeAt(g, -0.04, -0.08, 0.05) }
 }
 
 // --------------------------------------------------------------- the models

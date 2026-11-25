@@ -136,6 +136,7 @@ export class Player {
     for (const [k, g] of Object.entries(guns)) g.root.visible = k === name
     this.mesh.userData.gun = guns[name].tip
     this.mesh.userData.support = guns[name].support
+    this.mesh.userData.butt = guns[name].butt // only a gun held in the shoulder has one
     this.weaponName = name
   }
 
@@ -857,9 +858,13 @@ Player.prototype._poseModel = function (dt) {
   // measured barrel correction past its own cap. So walking shoulders the rifle
   // and firing takes it the rest of the way, with no seam where they meet.
   this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim))
-  if (this.weaponName === 'PISTOL') this._pistol()
-  this._support()
-  this._gaze(CFG.headLook)
+  // Last, the hands and the head: built round the barrel for a gun held in the
+  // shoulder, or the pistol's and the support hand's own steps for the rest.
+  if (!this._brace()) {
+    if (this.weaponName === 'PISTOL') this._pistol()
+    this._support()
+    this._gaze(CFG.headLook)
+  }
 }
 
 /**
@@ -958,6 +963,97 @@ Player.prototype._pistol = function () {
   _barrelW.set(0, 0, -1).transformDirection(gun.matrixWorld)
   _delta.setFromUnitVectors(_barrelW, _aimW)
   turnWorld(hand, _delta)
+}
+
+// How a gun is held in the shoulder. The directions are the GUN's own (right,
+// up, down the barrel), so one set of numbers serves every aim; they are read
+// off this rig by eye, with a ray behind the pad for the gap.
+const POCKET_IN = 0.02    // m from the firing shoulder's joint to the butt pad: in
+const POCKET_UP = 0.052   // toward the neck, up, and out in front of the joint by
+const POCKET_OUT = 0.075  // the thickness of the armour on it
+const CHEST_LEAN = 32 * Math.PI / 180  // the chest's own line, spine2 to neck, tipped down the barrel
+const CHEST_SIDE = 6 * Math.PI / 180   // and over toward the gun
+const PUMP_ROLL = 30 * Math.PI / 180   // the most the support shoulder rolls toward the hand's place
+const GRIP_CURL = 25 * Math.PI / 180   // each finger joint closed round the grip and the pump
+
+/**
+ * A long gun in the shoulder (2026-11-25: the shotgun was held "in kind of a
+ * funny 'shoot from the hip' way"). For any gun with a `butt` node (guns.js),
+ * in place of _pistol, _support and _gaze; false, and nothing done, for a gun
+ * without one or a rig short of a joint.
+ *
+ * _shoulder leaves the firing hand 0.2 m out to the right of the shoulder and
+ * level with it. A short butt hides that; the shotgun's stuck out behind the
+ * elbow. So this takes one thing from _shoulder, the line the barrel lies on —
+ * the aim, or as far round to it as aimTurn let the gun come — and builds the
+ * rest of the upper body on that line: chest, gun, arms, head. Built on the
+ * line and not added to the stance, it is the SAME hold at every aim, standing,
+ * running and in the tuck; only the waist bends to meet it.
+ */
+Player.prototype._brace = function () {
+  const b = this.model.bones, { butt, support, gunRoot: gun } = this.mesh.userData
+  const hand = gun.parent
+  if (!butt || !hand?.isBone || !b.spine1 || !b.spine2 || !b.neck || !b.head ||
+    !b.armR || !b.foreR || !b.shldL || !b.armL || !b.foreL || !b.handL) return false
+
+  // The frame. Up is the body's up, carried by the least turn that takes its
+  // forward onto the barrel. The body's up with the barrel taken out of it is
+  // the same thing at any ordinary aim, but it flips over where the aim passes
+  // straight overhead, and the chest would go round with it.
+  gun.updateWorldMatrix(true, false)
+  const fwd = _bF.set(0, 0, -1).transformDirection(gun.matrixWorld)
+  _ikQ.setFromUnitVectors(_ikU.copy(FWD).applyQuaternion(this.orient), fwd)
+  const up = _bU.copy(UP).applyQuaternion(this.orient).applyQuaternion(_ikQ)
+  const right = _bR.crossVectors(fwd, up)
+
+  // The chest: its own line leaned into the gun, then turned about that line
+  // to blade the shoulders, so both are measured and neither undoes the other.
+  bonesLine(b.spine2, b.neck, _bA)
+  _ikV.copy(up).multiplyScalar(Math.cos(CHEST_LEAN)).addScaledVector(fwd, Math.sin(CHEST_LEAN))
+    .addScaledVector(right, Math.sin(CHEST_SIDE)).normalize()
+  turnTwo(b.spine1, b.spine2, _ikQ.setFromUnitVectors(_bA, _ikV))
+  bonesLine(b.spine2, b.neck, _bA)
+  bonesLine(b.armL, b.armR, _ikU)
+  _ikU.addScaledVector(_bA, -_ikU.dot(_bA))
+  _ikV.copy(right).addScaledVector(_bA, -right.dot(_bA))
+  const bladed = Math.atan2(_ikN.crossVectors(_ikU, _ikV).dot(_bA), _ikU.dot(_ikV))
+  turnTwo(b.spine1, b.spine2, _ikQ.setFromAxisAngle(_bA, bladed - CFG.braceBlade * Math.PI / 180))
+
+  // The firing hand, to where the butt lands in the pocket, elbow down and a
+  // little out; then the wrist, so the gun lies square on its frame.
+  bonesLine(b.armR, b.armL, _ikU)
+  b.armR.getWorldPosition(_ikT).addScaledVector(_ikU, POCKET_IN)
+    .addScaledVector(up, POCKET_UP).addScaledVector(fwd, POCKET_OUT)
+  _ikV.copy(butt.position).add(butt.parent.position) // the pad from the hand, in the gun's frame
+  _ikT.addScaledVector(right, -_ikV.x).addScaledVector(up, -_ikV.y).addScaledVector(fwd, _ikV.z)
+  reach(b.armR, b.foreR, hand, _ikT, _pole.copy(right).multiplyScalar(0.45).sub(up))
+  _ikQ.setFromRotationMatrix(_bM.makeBasis(right, up, _ikN.copy(fwd).negate()))
+  turnHand(b.foreR, hand, _ikQ.multiply(gun.getWorldQuaternion(_ikQ2).invert()))
+
+  // The support hand: the shoulder rolls toward its place first, then the arm
+  // reaches with the elbow under the gun, and the palm and fingers close on it.
+  support.getWorldPosition(_ikT)
+  bonesLine(b.shldL, b.armL, _ikU)
+  _ikV.subVectors(_ikT, b.shldL.getWorldPosition(_ikA)).normalize()
+  const roll = Math.min(PUMP_ROLL, _ikU.angleTo(_ikV))
+  turnWorld(b.shldL, _ikQ.setFromAxisAngle(_ikN.crossVectors(_ikU, _ikV).normalize(), roll))
+  reach(b.armL, b.foreL, b.handL, _ikT, _pole.copy(right).multiplyScalar(-0.3).sub(up))
+  support.getWorldQuaternion(_ikQ).multiply(b.handL.getWorldQuaternion(_ikQ2).invert())
+  turnHand(b.foreL, b.handL, _ikQ)
+  // Fingers close toward the palm, a Mixamo hand's -X, from its own +Y.
+  _ikQ.setFromAxisAngle(_ikN.set(0, 0, 1), GRIP_CURL)
+  curl(hand, _ikQ, /thumb|index/i) // the trigger finger stays out
+  curl(b.handL, _ikQ, /thumb/i)
+
+  // The head, all three axes of it: the face (a Mixamo head's own +Z) down the
+  // barrel with the chin on the stock, and the crown canted over the gun.
+  const weld = CFG.headWeld * Math.PI / 180, cant = CFG.braceCant * Math.PI / 180
+  const face = _ikU.copy(fwd).multiplyScalar(Math.cos(weld)).addScaledVector(up, -Math.sin(weld))
+  const crown = _ikV.copy(up).multiplyScalar(Math.cos(cant)).addScaledVector(right, Math.sin(cant))
+  crown.addScaledVector(face, -crown.dot(face)).normalize()
+  _ikQ.setFromRotationMatrix(_bM.makeBasis(_ikN.crossVectors(crown, face), crown, face))
+  turnTwo(b.neck, b.head, _ikQ.multiply(b.head.getWorldQuaternion(_ikQ2).invert()), CFG.headLook)
+  return true
 }
 
 /**
@@ -1193,6 +1289,13 @@ const _barrelW = new THREE.Vector3()
 const _ikQ = new THREE.Quaternion()
 const _ikQ2 = new THREE.Quaternion()
 const _parentQ = new THREE.Quaternion()
+const _half = new THREE.Quaternion()
+// _brace: the gun's frame, the chest's own line, and the frame as a matrix.
+const _bF = new THREE.Vector3()
+const _bU = new THREE.Vector3()
+const _bR = new THREE.Vector3()
+const _bA = new THREE.Vector3()
+const _bM = new THREE.Matrix4()
 
 /**
  * Rotate `bone` by the world-space rotation `q`, on top of what it has:
@@ -1201,6 +1304,40 @@ const _parentQ = new THREE.Quaternion()
 function turnWorld(bone, q) {
   bone.parent.getWorldQuaternion(_parentQ)
   bone.quaternion.premultiply(_ikQ2.copy(_parentQ).premultiply(q).premultiply(_parentQ.invert()))
+}
+
+/** The world direction from one bone to another, as a unit vector. */
+function bonesLine(from, to, out) {
+  return to.getWorldPosition(out).sub(from.getWorldPosition(_ikC)).normalize()
+}
+
+/**
+ * Turn `lower` by the world rotation `q`, half of it done by the bone above
+ * so that it bends rather than hinges. `w` is how much of `q` to do.
+ */
+function turnTwo(upper, lower, q, w = 1) {
+  _half.identity().slerp(q, w / 2)
+  turnWorld(upper, _half); turnWorld(lower, _half)
+}
+
+/**
+ * Turn `hand` by the world rotation `q`, with half of q's roll about the
+ * forearm done BY the forearm, as a man's is. All of it at the wrist wrings
+ * the cuff like a wet towel.
+ */
+function turnHand(fore, hand, q) {
+  const line = bonesLine(fore, hand, _ikU), s = q.w < 0 ? -1 : 1
+  _half.setFromAxisAngle(line, Math.atan2(s * (q.x * line.x + q.y * line.y + q.z * line.z), s * q.w))
+  turnWorld(fore, _half) // carries the hand round with it, so take it back out
+  turnWorld(hand, _half.invert().premultiply(q))
+}
+
+/** Close a hand's fingers by `q` at every joint, but for the ones `open` names. */
+function curl(hand, q, open) {
+  for (const finger of hand.children) {
+    if (!finger.isBone || open.test(finger.name)) continue
+    for (let o = finger; o; o = o.children[0]) o.quaternion.premultiply(q)
+  }
 }
 
 /**

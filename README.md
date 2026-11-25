@@ -359,26 +359,33 @@ The four guns differ in kind (see the weapons block in `config.js`):
   red-dot sight, held out two-handed. Its round is its own: a short fat
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
   and its report is a dry single crack, not the AR's rattle.
-- **Shotgun** — the sniper's opposite: ten hitscan pellets in a cone of 2.5
+- **Shotgun** — the sniper's opposite: ten hitscan pellets in a cone of 1.75
   degrees either side, one blast every 0.9 s, five held before it locks. The
   pattern is fixed and only rolls, so the one-hit kill is a distance you learn
-  and not a dice roll. A pellet does full damage to the **upper body** (a 0.46 m
-  sphere on the chest bone, and the head sphere) and 0.35 of it to anything
-  else; full out to 11 m, then falling to nothing at 32 m, where a pellet
-  stops. There is no headshot bonus. The pellets that meet one body are summed
-  into one hit, so the wire, the hit tick and the spray see one event.
-  Measured on the real rig (40 blasts a cell, standing and tucked in flight,
-  from the front, back and side, no difference between them):
+  and not a dice roll. A pellet does 28 to the **upper body** (a 0.46 m sphere
+  on the chest bone, and the head sphere) and 0.30 of it to anything else; full
+  out to 22 m, then falling to nothing at 64 m, where a pellet stops. There is
+  no headshot bonus. The pellets that meet one body are summed into one hit, so
+  the wire, the hit tick and the spray see one event. Ten limb pellets are 84,
+  on purpose: the hit sphere is 1.1 m and mostly air, so a graze does not kill.
+  Damage a blast, mean of 30 on the real rig (100 kills):
 
-  | aimed at | 3 m | 6 m | 10 m | 14 m | 18 m | 25 m |
-  |---|---|---|---|---|---|---|
-  | chest | 140 | 140 | 140 | 77 | 59 | 17 |
-  | body centre | 140 | 117 | 99 (95-104) | 80 | 54 | 25 |
-  | legs | 49 | 49 | 49 | 44 | 32 | 15 |
+  | aimed at | 2 m | 6 m | 10 m | 14 m | 18 m | 22 m | 26 m | 30 m | 36 m | 44 m | 54 m |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | chest | 280 | 280 | 280 | 280 | 165 | 162 | 144 | 117 | 55 | 32 | 14 |
+  | body centre | 280 | 244 | 211 | 186 | 169 | 152 | 124 | 104 | 84 | 31 | 16 |
+  | legs | 84 | 84 | 84 | 84 | 76 | 87 | 75 | 65 | 44 | 25 | 9 |
+  | 0.5 m to the side | 109 | 134 | 145 | 144 | 127 | 114 | 95 | 69 | 49 | 24 | 8 |
 
-  So: the chest kills in one out to about 11 m, the body's centre to about 6
-  and by a coin flip at 10, the legs never. `tools/shotgun-check.mjs` holds
-  those lines. Dials: `shotgun*` in `config.js`.
+  Spread down 30%, range and damage doubled on 2026-11-25, after the first
+  playtest. `tools/shotgun-check.mjs` holds these lines, through the game's own
+  crosshair. Dials: `shotgun*` in `config.js`.
+
+**The shotgun is shouldered by its own pose** (`_brace` in `player.js`): butt in
+the pocket of the firing shoulder, left hand on the pump, cheek on the stock,
+built on the barrel's line so it is the same hold at every aim and in the tuck.
+Any gun with a `butt` node (`guns.js`) gets it; `braceBlade` and `braceCant` are
+its dials. It costs about 43 us a body a frame against the AR's 17.
 
 **The shotgun has no model yet**: it is the primitive in `guns.js` (`GUN_MODELS`
 has no entry for it), a stand-in until a GLB goes in `assets/guns`.
@@ -443,7 +450,9 @@ round trip for the victim to say so. The victim's client still decides; a
 wrong guess brings the body back after 1.5 s.
 
 The shot leaves your body and converges on whatever is under the crosshair, so
-what you see is what you hit; the gun is posed along that same line. The round
+what you see is what you hit (over a body, on the line through the crosshair
+level with its centre, not the front of the 1.1 m hit sphere: until 2026-11-25
+every gun shot crossed the crosshair early and, inside 2 m, went 1.5 m low); the gun is posed along that same line. The round
 is *drawn* from the gun in your hand. That's deliberate: it reads as a weapon
 being held rather than as a beam from your navel.
 
@@ -553,7 +562,7 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, a Breacher has the shotgun out inside about 20 m of its target and the pistol
+inside it, a Breacher has the shotgun out inside about 32 m of its target and the pistol
 past it, and makes for rocks nearer that target, and any of them swaps when the gun in its
 hands locks. Close in, the
 fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its

@@ -11,9 +11,11 @@
 //
 //   wire     WEAPON_NAMES is the wire order, BREACHER carries SHOTGUN then PISTOL
 //   one hit  a blast is ONE onBodyHit per body, the pellets summed, weapon SHOTGUN
-//   reach    40 blasts each: the chest dies to one blast out to 10 m, the body
-//            centre to 6 m, a leg never; two or three blasts at 18 m, a scratch
-//            at 28 m, nothing at 40 m. The pattern rolls, the kill may not
+//   reach    40 blasts each: the chest dies to one blast out to 22 m, the body
+//            centre too (from 4 m); a leg never; a blast 0.8 m off the chest
+//            never, 0.5 m off at 2 and 4 m; two or three blasts at 36 m, a
+//            wound at 44 m, a scratch at 54 m, nothing at 70 m. The pattern
+//            rolls, the kill may not
 //   falloff  mean damage never rises with distance
 //   cover    two bodies in one cone share the pellets; a wall stops them; a
 //            teammate is passed through; a cosmetic blast hurts nothing
@@ -21,6 +23,11 @@
 //   inverted a blast still works with shotgunNear set past shotgunFar (no NaN, no negative)
 //   rate     one blast per shotgunInterval, locked after 5 held, 1 to 3 s out
 //   others   AR, SNIPER and PISTOL still hit for what CFG says
+//   crosshair  (first, through the game's own loop: main.js resolveAim sets
+//            combat.aimPoint, then Combat.fire) a rigless body stands on the
+//            player's face, the crosshair is put on its chest or its centre,
+//            and a blast fired at 1.5 to 10 m kills every time; an AR round's
+//            line passes within 0.35 m of the point the crosshair is on
 //
 // Fake bodies have no rig, so the chest is 0.3 m up the body and the head
 // 0.65 m (combat.js headHit). Every blast is aimed down +z from the origin, and
@@ -53,7 +60,10 @@ try {
   page.on('pageerror', e => errors.push(String(e)))
   await page.goto(`${base}/?map=blocks&seed=1a2b3c4d&class=breacher`)
   await page.waitForFunction(() => globalThis.BR && BR.world, null, { timeout: 20000 })
+  // The game's own loop, first; run() stops it and drives a fake room.
+  const real = await page.evaluate(runReal)
   report = await page.evaluate(run)
+  report.results.unshift(...real)
   for (const e of errors) say(false, `page error: ${e}`)
 } catch (e) {
   say(false, `could not run the check: ${String(e).split('\n')[0]}`)
@@ -77,6 +87,85 @@ function table(t) {
     'dist ' + names.map(n => n.padEnd(15)).join('')]
   for (const d of t.dists) lines.push(String(d).padStart(3) + ' m ' + names.map(n => cell(t.aims[n][d]).padEnd(15)).join(''))
   return lines.join('\n')
+}
+
+// Runs in the page, on the game's own loop: nothing here copies resolveAim.
+async function runReal() {
+  const THREE = await import('three')
+  const { weapon } = await import('/src/combat.js')
+  const { player: p, combat: c, camera: cam, input, CFG } = BR
+  const out = []
+  const frame = () => new Promise(r => { BR.onFrame = () => { BR.onFrame = null; r() } })
+  const frames = async n => { for (let i = 0; i < n; i++) await frame() }
+  input.suppressGate = true // "in the game": the loop now runs play() and so resolveAim()
+  await frames(4)
+  let big = 0; BR.world.stars.forEach((s, k) => { if (s.userData.radius > BR.world.stars[big].userData.radius) big = k })
+  p.spawn(BR.world.stars[big])
+  await frames(40)
+
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(p.orient)
+  const fwd = p.aimDir.clone().addScaledVector(up, -p.aimDir.dot(up)).normalize()
+  const target = { id: 't', alive: true, player: { pos: new THREE.Vector3(), orient: p.orient.clone(), model: null } }
+  const bodies = c.bodies.slice(), onHit = c.onBodyHit, onFire = c.onFire, fx = c.fx
+  c.bodies = [target]; c.onFire = null; c.fx = null
+  let hit = 0; c.onBodyHit = (o, b, d) => { hit += d }
+
+  // How far the crosshair's line passes from `a`, from the camera as drawn.
+  const miss = a => {
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion)
+    return a.clone().sub(cam.position).addScaledVector(f, -a.clone().sub(cam.position).dot(f)).length()
+  }
+  // Turn the body's aim until the crosshair is on `a`. Frames are real ones.
+  // The camera swings round the body as the aim turns, so close in, aiming
+  // straight at the point overshoots; a quarter of each step settles it.
+  const lay = async a => {
+    for (let i = 0; i < 300; i++) {
+      p.aimDir.lerp(a.clone().sub(cam.position).normalize(), 0.25).normalize()
+      await frame()
+      if (i > 3 && miss(a) < 0.08) return true
+    }
+    return false
+  }
+  const w = c.weapon
+  const blast = () => { w.cooldown = 0; w.heat = 0; w.locked = false; hit = 0; c.fire(p); return hit }
+  const rows = []
+  try {
+    for (const d of [1.5, 2, 3, 4, 6, 8, 10]) {
+      target.player.pos.copy(p.pos).addScaledVector(fwd, d)
+      const chest = target.player.pos.clone().addScaledVector(up, 0.3)
+      const row = { d }
+      for (const [k, a] of [['chest', chest], ['centre', target.player.pos.clone()]]) {
+        const laid = await lay(a)
+        const on = c.traceRay(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), 'me').body === target
+        const t = []; for (let i = 0; i < 40; i++) t.push(blast())
+        row[k] = { laid, on, min: Math.min(...t), mean: t.reduce((x, y) => x + y) / t.length, blocked: BR.aimNow().shotBlocked }
+        if (k === 'chest') {
+          const o = c.shotOrigin(p), dir = c.shotDir(p)
+          const to = chest.clone().sub(o), tca = Math.max(0, to.dot(dir))
+          row.arMiss = to.addScaledVector(dir, -tca).length()
+        }
+      }
+      rows.push(row)
+    }
+  } finally {
+    c.bodies = bodies; c.onBodyHit = onHit; c.onFire = onFire; c.fx = fx; input.suppressGate = false
+  }
+  const f = n => n.toFixed(2)
+  for (const k of ['chest', 'centre']) {
+    const bad = rows.filter(r => !r[k].laid || !r[k].on || r[k].min < 100)
+    out.push({
+      name: `crosshair on the ${k}, real loop, 1.5 to 10 m: every blast kills (>= 100)`,
+      ok: bad.length === 0,
+      detail: rows.map(r => `${r.d} m ${r[k].min}/${r[k].mean.toFixed(0)}${r[k].laid ? '' : ' UNLAID'}${r[k].on ? '' : ' OFF'}${r[k].blocked ? ' BLOCKED' : ''}`).join(', '),
+    })
+  }
+  const ar = rows.filter(r => [1.5, 2, 3, 6].includes(r.d))
+  out.push({
+    name: 'AR round (shotDir) passes within 0.35 m of the chest the crosshair is on, 1.5 2 3 6 m',
+    ok: ar.every(r => r.arMiss <= 0.35),
+    detail: ar.map(r => `${r.d} m ${f(r.arMiss)}`).join(', '),
+  })
+  return out
 }
 
 // Runs in the page.
@@ -132,13 +221,13 @@ async function run() {
 
   const memo = new Map()
   /** N blasts at one lone body: per-blast totals, and the worst shape seen. */
-  function sample(d, aim) {
-    const key = d + aim
+  function sample(d, aim, side = 0) {
+    const key = d + aim + side
     if (memo.has(key)) return memo.get(key)
     const w = gun()
     const tot = [], s = { tot, maxCalls: 0, notShotgun: 0, frac: 0 }
     for (let i = 0; i < N; i++) {
-      const r = blast(w, [at('t', d, aim)])
+      const r = blast(w, [at('t', d, aim, side)])
       tot.push(r.hits.reduce((a, h) => a + h.damage, 0))
       s.maxCalls = Math.max(s.maxCalls, r.hits.length)
       s.notShotgun += r.hits.filter(h => h.w !== 'SHOTGUN').length
@@ -168,28 +257,45 @@ async function run() {
   })
 
   // --- reach ---------------------------------------------------------------
-  for (const d of [3, 6, 9, 10]) await check(`chest aim at ${d} m: every blast kills (>= 100)`, () => {
+  for (const d of [3, 4, 6, 8, 10, 14, 18, 22]) await check(`chest aim at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'chest'); return { ok: s.min >= 100, detail: span(s) }
   })
-  for (const d of [4, 6]) await check(`body-centre aim at ${d} m: every blast kills (>= 100)`, () => {
+  for (const d of [4, 6, 8, 10, 14, 18, 22]) await check(`body-centre aim at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'centre'); return { ok: s.min >= 100, detail: span(s) }
   })
-  for (const d of [2, 4, 6, 10]) await check(`leg aim at ${d} m: no blast kills (< 100)`, () => {
-    const s = sample(d, 'leg'); return { ok: s.max < 100, detail: span(s) }
+  // Past 14 m a blast now and then lands one pellet on the chest and nine on a
+  // limb: 28 + 9 x 8.4 = 104. The numbers allow it (2026-11-25), so the check stops here.
+  await check('leg aim (0.6 m below the centre), 2 to 14 m every metre: no blast kills (< 100)', () => {
+    const bad = []
+    for (let d = 2; d <= 14; d++) { const s = sample(d, 'leg'); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
+    return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
   })
-  await check('chest aim at 18 m: two or three blasts (34..99 each)', () => {
-    const s = sample(18, 'chest'); return { ok: s.min >= 34 && s.max <= 99, detail: span(s) }
+  await check('chest aim at 36 m: two or three blasts (34..99 each)', () => {
+    const s = sample(36, 'chest'); return { ok: s.min >= 34 && s.max <= 99, detail: span(s) }
   })
-  await check('chest aim at 28 m: a scratch (< 12)', () => {
-    const s = sample(28, 'chest'); return { ok: s.max < 12, detail: span(s) }
+  await check('chest aim at 44 m: a wound (< 45)', () => {
+    const s = sample(44, 'chest'); return { ok: s.max < 45, detail: span(s) }
   })
-  await check('chest aim at 40 m: no hit at all', () => {
-    const s = sample(40, 'chest'); return { ok: s.maxCalls === 0, detail: span(s) }
+  await check('chest aim at 54 m: a scratch (< 25)', () => {
+    const s = sample(54, 'chest'); return { ok: s.max < 25, detail: span(s) }
   })
-  for (const aim of ['chest', 'centre']) await check(`${aim} aim: mean damage never rises with distance (2..34 m)`, () => {
+  await check('chest aim at 70 m: no hit at all', () => {
+    const s = sample(70, 'chest'); return { ok: s.maxCalls === 0, detail: span(s) }
+  })
+  // The blast's centre beside the chest, not on it: the body's 1.1 m sphere is
+  // mostly air, and a blast that only grazes it must not kill.
+  await check('blast 0.8 m to the side of the chest: never kills, 2 to 22 m every metre (the same lone chest pellet kills at 25 and 26 m)', () => {
+    const bad = []
+    for (let d = 2; d <= 22; d++) { const s = sample(d, 'chest', 0.8); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
+    return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
+  })
+  for (const d of [2, 4]) await check(`blast 0.5 m to the side of the chest at ${d} m: every blast kills (>= 100)`, () => {
+    const s = sample(d, 'chest', 0.5); return { ok: s.min >= 100, detail: span(s) }
+  })
+  for (const aim of ['chest', 'centre']) await check(`${aim} aim: mean damage never rises with distance (2..64 m)`, () => {
     const m = []
-    for (let d = 2; d <= 34; d += 2) m.push(sample(d, aim).mean)
-    const bad = m.map((v, i) => i && v > m[i - 1] + 2 ? `${2 * i} m ${f1(v)} > ${f1(m[i - 1])}` : null).filter(Boolean)
+    for (let d = 2; d <= 64; d += 2) m.push(sample(d, aim).mean)
+    const bad = m.map((v, i) => i && v > m[i - 1] + 2 ? `${2 * i + 2} m ${f1(v)} > ${f1(m[i - 1])}` : null).filter(Boolean)
     return { ok: bad.length === 0, detail: bad.join('; ') || m.map(f1).join(' ') }
   })
 
@@ -249,7 +355,7 @@ async function run() {
   // says, so a fractional total could predict a kill that did not happen.
   await check('every onBodyHit damage is a whole number, every distance of the table', () => {
     const bad = []
-    for (const aim of Object.keys(AIMS)) for (const d of [2, 3, 4, 6, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 40]) {
+    for (const aim of Object.keys(AIMS)) for (const d of [2, 3, 4, 6, 8, 10, 14, 18, 22, 26, 30, 36, 44, 54, 64, 70]) {
       const s = sample(d, aim)
       if (s.frac || s.tot.some(t => !Number.isInteger(t))) bad.push(`${aim} ${d} m`)
     }
@@ -260,7 +366,7 @@ async function run() {
     CFG.shotgunNear = CFG.shotgunFar + 5
     try {
       const all = []
-      for (const d of [2, 10, 20, 30, 40]) for (let i = 0; i < 10; i++) all.push(...blast(w, [at('t', d, 'chest')]).hits.map(h => h.damage))
+      for (const d of [2, 20, 40, 60, 70]) for (let i = 0; i < 10; i++) all.push(...blast(w, [at('t', d, 'chest')]).hits.map(h => h.damage))
       const bad = all.filter(x => !Number.isFinite(x) || x <= 0)
       return { ok: bad.length === 0, detail: `${all.length} hits, bad ${bad.join(',')}` }
     } finally { CFG.shotgunNear = near }
@@ -314,11 +420,15 @@ async function run() {
 
   // --- the table ----------------------------------------------------------
   try {
-    const dists = [...new Set([2, 3, 4, 6, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 40])].sort((a, b) => a - b)
+    const dists = [...new Set([2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 26, 30, 36, 44, 54, 64, 70])].sort((a, b) => a - b)
     const aims = {}
     for (const aim of Object.keys(AIMS)) {
       aims[aim] = {}
       for (const d of dists) { const s = sample(d, aim); aims[aim][d] = { min: s.min, mean: s.mean, max: s.max } }
+    }
+    for (const side of [0.5, 0.8]) {
+      aims[`${side} m off`] = {}
+      for (const d of dists) { const s = sample(d, 'chest', side); aims[`${side} m off`][d] = { min: s.min, mean: s.mean, max: s.max } }
     }
     out.table = { dists, aims }
   } catch { /* no gun: the checks above already say so */ }

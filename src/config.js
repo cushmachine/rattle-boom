@@ -93,6 +93,10 @@ export const CFG = {
   pistolReach: 0.3,       // m the pistol hand is pushed out along the aim from the
                           // cheek, into a two-handed stance at arm's length. The
                           // arm stops at full reach whatever this says. See _pistol.
+  braceBlade: 32,         // deg the chest is turned off a gun held in the shoulder,
+                          // firing shoulder back. More brings the left hand nearer
+                          // the pump; 0 is square to it. See _brace.
+  braceCant: 10,          // deg the head is canted over onto that gun's stock
   aimHold: 0.45,          // s the rifle stays up after the last shot, so a burst
                           // can't pump the shoulder between rounds
 
@@ -472,14 +476,17 @@ export const CFG = {
   // distance you learn and not a dice roll. A pellet is upper body (the chest
   // or the head) or a limb, and falls off linearly from shotgunNear to nothing
   // at shotgunFar. Every pellet that meets one body is summed into ONE hit.
+  // 2026-11-25, after the first playtest: spread down 30%, range and damage doubled.
   shotgunInterval: 0.9,   // s between blasts, held. Slow: a miss is a lost second
-  shotgunPelletDamage: 14, // per pellet, before zone and range. Ten is 140
-  shotgunLimb: 0.35,      // of a pellet's damage when it meets an arm or a leg
+  shotgunPelletDamage: 28, // per pellet, before zone and range. Ten is 280
+  shotgunLimb: 0.30,      // of a pellet's damage when it meets an arm or a leg. Ten limb
+                          // pellets are 84, so a blast that only grazes the 1.1 m hit
+                          // sphere, which is mostly air, does not kill
   shotgunUpperRadius: 0.46, // m round the chest that counts as upper body, with
                           // the head sphere (headRadius). Wider is a bigger torso
-  shotgunSpread: 2.5,     // deg, half-angle of the outer ring of the pattern
-  shotgunNear: 11,        // m. Full damage out to here, then it falls off
-  shotgunFar: 32,         // m. Damage is nothing here and a pellet goes no further
+  shotgunSpread: 1.75,    // deg, half-angle of the outer ring of the pattern (the reticle's circle too)
+  shotgunNear: 22,        // m. Full damage out to here, then it falls off
+  shotgunFar: 64,         // m. Damage is nothing here and a pellet goes no further
   shotgunHeat: 0.3,       // per blast, of a pool of 1. Five held lock it
   shotgunCool: 0.3,       // /s shed once shotgunCoolDelay has passed
   shotgunCoolDelay: 0.6,  // s after the last blast before it starts shedding
@@ -536,6 +543,8 @@ export const TUNABLES = [
   ['aimRise',        2,   40,  0.5],
   ['aimFall',        0.5, 20,  0.5],
   ['pistolReach',    0,   0.6, 0.02],
+  ['braceBlade',     0,   60,  1],
+  ['braceCant',    -20,   30,  1],
   ['supportReach',   0,   45,  1],
   ['aimHold',        0,   2,   0.05],
   ['camPosSmooth',   2,   30,  0.5],

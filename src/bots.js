@@ -32,7 +32,7 @@ const VIEW_COS = Math.cos(55 * Math.PI / 180)
 const NEAR = 12            // m: close enough to notice in any direction
 const CLOSE = 8            // m: an enemy this close is the target, whoever else is shooting
 const SIDEARM = 12         // m: an enemy this close, seen or not, and a Marksman has the pistol out
-const BREACH = 20          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it
+const BREACH = 32          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight

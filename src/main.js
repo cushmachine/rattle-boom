@@ -947,6 +947,7 @@ const _fwd = new THREE.Vector3()
 const _from = new THREE.Vector3()
 const _centre = new THREE.Vector3()
 const _aimPoint = new THREE.Vector3()
+const _toBody = new THREE.Vector3()
 const _gun = new THREE.Vector3()
 const _eyeShot = new THREE.Vector3()
 const _drawFrom = new THREE.Vector3()
@@ -968,7 +969,20 @@ function resolveAim() {
   const skip = Math.max(0, _from.copy(player.pos).sub(camera.position).dot(_fwd))
   _from.copy(camera.position).addScaledVector(_fwd, skip)
 
-  combat.aimPoint = _aimPoint.copy(combat.traceRay(_from, _fwd, combat.localId, _centre).point)
+  // A body is a 1.1 m sphere round something much smaller, and the ray stops at
+  // the sphere's near face. A round flying from the body to THAT face crosses
+  // the crosshair's line there and carries on at an angle, so it is off by up to
+  // half a metre by the time it reaches the chest the crosshair is on (a point
+  // blank blast did nothing at all). So over a body the round converges on the
+  // ray's closest approach to the body's centre instead: it crosses the line
+  // where the body is.
+  const ray = combat.traceRay(_from, _fwd, combat.localId, _centre)
+  combat.aimBody = !!ray.body
+  combat.aimPoint = _aimPoint.copy(ray.point)
+  if (ray.body) {
+    const through = _toBody.copy(ray.body.player.pos).sub(_from).dot(_fwd)
+    if (through > ray.dist) combat.aimPoint.copy(_from).addScaledVector(_fwd, through)
+  }
   const dir = combat.shotDir(player)
   player.shotAim = dir === player.aimDir ? null : _gun.copy(dir)
   const stop = combat.trace(player, _shot)
@@ -1032,7 +1046,7 @@ function updateReticle() {
   const ring = !!combat.weapon.pellets
   reticle.classList.toggle('ring', ring)
   if (ring) {
-    const r = Math.max(14, Math.round(Math.tan(CFG.shotgunSpread * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2 * CFG.shotgunRing))
+    const r = Math.max(10, Math.round(Math.tan(CFG.shotgunSpread * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2 * CFG.shotgunRing))
     if (r !== reticleRing) { reticleRing = r; reticle.style.setProperty('--ring', r + 'px') }
   }
 }

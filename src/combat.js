@@ -191,6 +191,7 @@ export class Combat {
     this.bodies = []
     this.localId = 'me'
     this.aimPoint = null   // where the centre of the screen points; main.js sets it
+    this.aimBody = false   // ...and whether it is on a body, which may be close
     this.shotFrom = null   // zoomed: the eye, which shots then leave from (shotOrigin)
     this.drawFrom = null   // zoomed: where your own shot is DRAWN from (fire, _launchRound)
     this.fx = null         // fx.js: sprays and corpses; main.js sets it
@@ -450,7 +451,14 @@ export class Combat {
     if (!p) return player.aimDir
     _conv.copy(p).sub(this.shotOrigin(player))
     const d = _conv.length()
-    if (d < 2 || _conv.dot(player.aimDir) < d * 0.5) return player.aimDir
+    // Under 2 m, or well off to the side, it is a rock or wall between the lens
+    // and the body, not something to aim at. A body is: a point blank shot flies
+    // to it, however near, because the body's own aim runs parallel to the
+    // camera's and well under it. And the camera sits high and looks steeply
+    // down at a body this close, so the line to it is 60 deg or more off that
+    // aim: only a point behind the aim is refused.
+    const body = this.aimBody
+    if (d < (body ? 0.05 : 2) || _conv.dot(player.aimDir) < d * (body ? 0 : 0.5)) return player.aimDir
     return _conv.divideScalar(d)
   }
 
