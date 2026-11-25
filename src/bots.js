@@ -257,9 +257,11 @@ export class Bot {
 
     if (tgt && p.mode !== 'approach' && p.mode !== 'crouch') {
       const off = p.aimDir.angleTo(_want)
-      // A shotgun's cone forgives what a rifle's line does not.
+      // A shotgun's cone forgives what a rifle's line does not: the cone's own
+      // half-angle, and half the hit sphere's angular size. A flat figure was 2 m
+      // off at 30 m, where the cone is only 1.5 m across the whole blast.
       let tol = 0.05
-      if (this.weapon.pellets) tol = 0.07
+      if (this.weapon.pellets) tol = CFG.shotgunSpread * Math.PI / 180 + Math.atan(CFG.playerHitRadius * 0.5 / tgt.player.pos.distanceTo(p.pos))
       else if (this.weapon.hitscan) tol = 0.02
       aimOK = off < tol
     }

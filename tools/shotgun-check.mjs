@@ -11,9 +11,10 @@
 //
 //   wire     WEAPON_NAMES is the wire order, BREACHER carries SHOTGUN then PISTOL
 //   one hit  a blast is ONE onBodyHit per body, the pellets summed, weapon SHOTGUN
-//   reach    40 blasts each: the chest dies to one blast out to 22 m, the body
-//            centre too (from 4 m); a leg never; a blast 0.8 m off the chest
-//            never, 0.5 m off at 2 and 4 m; two or three blasts at 36 m, a
+//   reach    40 blasts each: the chest dies to one blast out to 30 m (the
+//            card's line), the body centre out to 22 m (from 4 m); a leg never
+//            out to 14 m; a blast 0.8 m off the chest never, out to 22 m; 0.5 m
+//            off at 2 and 4 m (always); two or three blasts at 36 m, a
 //            wound at 44 m, a scratch at 54 m, nothing at 70 m. The pattern
 //            rolls, the kill may not
 //   falloff  mean damage never rises with distance
@@ -128,7 +129,7 @@ async function runReal() {
   }
   const w = c.weapon
   const blast = () => { w.cooldown = 0; w.heat = 0; w.locked = false; hit = 0; c.fire(p); return hit }
-  const rows = []
+  const rows = [], close = []
   try {
     for (const d of [1.5, 2, 3, 4, 6, 8, 10]) {
       target.player.pos.copy(p.pos).addScaledVector(fwd, d)
@@ -147,6 +148,23 @@ async function runReal() {
       }
       rows.push(row)
     }
+    // Close in, the body's near face is up to 1.1 m short of the converged point;
+    // stopping on the body under the crosshair is not being blocked. The camera
+    // swings round the body too hard here for lay() to settle, so the body is put
+    // on the crosshair's line instead, `h` m of it below the line (the upper half
+    // of the body is above its centre), d from the shooter. Not every height
+    // reaches every distance: the line has to pass within d of the shooter.
+    for (const d of [1, 1.25, 1.5, 2]) for (const h of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]) {
+      await frames(3)
+      const f = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion)
+      const w = cam.position.clone().sub(p.pos).addScaledVector(up, -h), wf = w.dot(f)
+      const disc = wf * wf - (w.lengthSq() - d * d)
+      if (disc < 0) continue
+      target.player.pos.copy(cam.position).addScaledVector(f, -wf + Math.sqrt(disc)).addScaledVector(up, -h)
+      await frames(3)
+      const on = c.traceRay(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), 'me').body === target
+      close.push({ d, h, on, blocked: BR.aimNow().shotBlocked })
+    }
   } finally {
     c.bodies = bodies; c.onBodyHit = onHit; c.onFire = onFire; c.fx = fx; input.suppressGate = false
   }
@@ -159,6 +177,12 @@ async function runReal() {
       detail: rows.map(r => `${r.d} m ${r[k].min}/${r[k].mean.toFixed(0)}${r[k].laid ? '' : ' UNLAID'}${r[k].on ? '' : ' OFF'}${r[k].blocked ? ' BLOCKED' : ''}`).join(', '),
     })
   }
+  const placed = [1, 1.25, 1.5, 2].map(d => close.filter(r => r.d === d))
+  out.push({
+    name: 'crosshair on the upper half of a body at 1, 1.25, 1.5, 2 m, real loop: shotBlocked is false',
+    ok: placed.every(rs => rs.length > 0) && close.every(r => r.on && !r.blocked),
+    detail: placed.map((rs, i) => `${[1, 1.25, 1.5, 2][i]} m ` + (rs.length ? rs.map(r => `${r.h}${r.on ? '' : ' OFF'}${r.blocked ? ' BLOCKED' : ''}`).join(' ') : 'NOT PLACED')).join('; '),
+  })
   const ar = rows.filter(r => [1.5, 2, 3, 6].includes(r.d))
   out.push({
     name: 'AR round (shotDir) passes within 0.35 m of the chest the crosshair is on, 1.5 2 3 6 m',
@@ -263,12 +287,15 @@ async function run() {
   for (const d of [4, 6, 8, 10, 14, 18, 22]) await check(`body-centre aim at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'centre'); return { ok: s.min >= 100, detail: span(s) }
   })
-  // Past 14 m a blast now and then lands one pellet on the chest and nine on a
-  // limb: 28 + 9 x 8.4 = 104. The numbers allow it (2026-11-25), so the check stops here.
+  // Past 14 m the ring is wide enough that a pellet can reach the chest of a body
+  // aimed low, and one chest pellet with nine limb ones is 28 + 9 x 8.4 = 104.
   await check('leg aim (0.6 m below the centre), 2 to 14 m every metre: no blast kills (< 100)', () => {
     const bad = []
     for (let d = 2; d <= 14; d++) { const s = sample(d, 'leg'); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
     return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
+  })
+  await check('chest aim at 30 m: every blast kills (>= 100), the card says so', () => {
+    const s = sample(30, 'chest'); return { ok: s.min >= 100, detail: span(s) }
   })
   await check('chest aim at 36 m: two or three blasts (34..99 each)', () => {
     const s = sample(36, 'chest'); return { ok: s.min >= 34 && s.max <= 99, detail: span(s) }
@@ -284,7 +311,8 @@ async function run() {
   })
   // The blast's centre beside the chest, not on it: the body's 1.1 m sphere is
   // mostly air, and a blast that only grazes it must not kill.
-  await check('blast 0.8 m to the side of the chest: never kills, 2 to 22 m every metre (the same lone chest pellet kills at 25 and 26 m)', () => {
+  // Two ring pellets on the chest kill from 25 m (102), the same reason as the legs.
+  await check('blast 0.8 m to the side of the chest: never kills, 2 to 22 m every metre', () => {
     const bad = []
     for (let d = 2; d <= 22; d++) { const s = sample(d, 'chest', 0.8); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
     return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
@@ -297,6 +325,28 @@ async function run() {
     for (let d = 2; d <= 64; d += 2) m.push(sample(d, aim).mean)
     const bad = m.map((v, i) => i && v > m[i - 1] + 2 ? `${2 * i + 2} m ${f1(v)} > ${f1(m[i - 1])}` : null).filter(Boolean)
     return { ok: bad.length === 0, detail: bad.join('; ') || m.map(f1).join(' ') }
+  })
+
+  // --- overlapping bodies --------------------------------------------------
+  // The boom pulled in, the crosshair's line 0.3 m above the body it is on, so
+  // the point the round converges on is nearly over the shooter (0.02 m ahead,
+  // 0.3 m up). An enemy 0.1 m ahead and 0.7 m below must still be hit: the
+  // direction may not swing up to a point that far off the aim.
+  await check('overlapping bodies, crosshair 0.3 m above: the blast hits the enemy 0.1 m ahead, 0.7 m below', () => {
+    const w = gun(), shooter = body('s', 0, 0, 0)
+    const player = { pos: new V(0, 0, 0), aimDir: new V(0, 0, 1) }
+    combat.aimPoint = new V(0, 0.3, 0.02); combat.aimBody = true; combat.shotFrom = null
+    try {
+      const dir = combat.shotDir(player)
+      let n = 0
+      for (let i = 0; i < N; i++) {
+        combat.bodies = [shooter, body('foe', 0, -0.7, 0.1)]
+        hits = []
+        combat.shoot(new V(0, 0, 0), combat.shotDir(player), new V(0, 0, 0), w, 's', false)
+        if (hits.some(h => h.id === 'foe')) n++
+      }
+      return { ok: n === N, detail: `hit in ${n} of ${N}, dir y ${dir.y.toFixed(2)} z ${dir.z.toFixed(2)}` }
+    } finally { combat.aimPoint = null; combat.aimBody = false }
   })
 
   // --- cover ---------------------------------------------------------------

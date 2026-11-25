@@ -981,13 +981,22 @@ function resolveAim() {
   combat.aimPoint = _aimPoint.copy(ray.point)
   if (ray.body) {
     const through = _toBody.copy(ray.body.player.pos).sub(_from).dot(_fwd)
-    if (through > ray.dist) combat.aimPoint.copy(_from).addScaledVector(_fwd, through)
+    if (through > ray.dist) {
+      // That is up to 1.1 m deeper than the face the ray stopped on, so a rock or
+      // wall just behind a close body must not pull the round's end past itself.
+      const behind = world.sweep(_from, _fwd, through)
+      combat.aimPoint.copy(_from).addScaledVector(_fwd, behind ? _from.distanceTo(behind.point) : through)
+    }
   }
   const dir = combat.shotDir(player)
   player.shotAim = dir === player.aimDir ? null : _gun.copy(dir)
   const stop = combat.trace(player, _shot)
   const want = combat.shotOrigin(player).distanceTo(_aimPoint)
-  const shotBlocked = (!!stop.surface && stop.surface.object === player.host) || stop.dist < want - 1.5
+  // The trace stops on a body's near face, up to 1.1 m short of the converged
+  // point, so a close enemy reads as "blocked" by the very body under the
+  // crosshair. Stopping on that body is the shot landing, not being stopped.
+  const shotBlocked = (!!stop.surface && stop.surface.object === player.host) ||
+    (stop.dist < want - 1.5 && !(ray.body && stop.body === ray.body))
   const shot = stop.point
 
   const hit = world.sweep(_from, _fwd, 2000, player.host)

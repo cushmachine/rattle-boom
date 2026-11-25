@@ -367,7 +367,8 @@ The four guns differ in kind (see the weapons block in `config.js`):
   out to 22 m, then falling to nothing at 64 m, where a pellet stops. There is
   no headshot bonus. The pellets that meet one body are summed into one hit, so
   the wire, the hit tick and the spray see one event. Ten limb pellets are 84,
-  on purpose: the hit sphere is 1.1 m and mostly air, so a graze does not kill.
+  on purpose: the hit sphere is 1.1 m and mostly air, so a blast with nothing on
+  the upper body never kills. One chest pellet and nine limb ones is 104, and does.
   Damage a blast, mean of 30 on the real rig (100 kills):
 
   | aimed at | 2 m | 6 m | 10 m | 14 m | 18 m | 22 m | 26 m | 30 m | 36 m | 44 m | 54 m |

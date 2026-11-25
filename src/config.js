@@ -480,8 +480,9 @@ export const CFG = {
   shotgunInterval: 0.9,   // s between blasts, held. Slow: a miss is a lost second
   shotgunPelletDamage: 28, // per pellet, before zone and range. Ten is 280
   shotgunLimb: 0.30,      // of a pellet's damage when it meets an arm or a leg. Ten limb
-                          // pellets are 84, so a blast that only grazes the 1.1 m hit
-                          // sphere, which is mostly air, does not kill
+                          // pellets are 84, so a blast with nothing on the upper body never
+                          // kills (the 1.1 m hit sphere is mostly air). One chest pellet
+                          // and nine limb ones is 104, and does: a point-blank clip counts
   shotgunUpperRadius: 0.46, // m round the chest that counts as upper body, with
                           // the head sphere (headRadius). Wider is a bigger torso
   shotgunSpread: 1.75,    // deg, half-angle of the outer ring of the pattern (the reticle's circle too)
@@ -614,7 +615,7 @@ export const TUNABLES = [
   ['shotgunPelletDamage', 1, 40, 0.5],
   ['shotgunLimb',     0,  1,   0.05],
   ['shotgunUpperRadius', 0.1, 0.8, 0.02],
-  ['shotgunSpread',   0.2, 8,  0.1],
+  ['shotgunSpread',   0.2, 8,  0.05],
   ['shotgunNear',     1,  40,  0.5],
   ['shotgunFar',      5,  80,  1],
   ['shotgunHeat',     0,  1,   0.01],

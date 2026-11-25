@@ -993,7 +993,9 @@ const GRIP_CURL = 25 * Math.PI / 180   // each finger joint closed round the gri
 Player.prototype._brace = function () {
   const b = this.model.bones, { butt, support, gunRoot: gun } = this.mesh.userData
   const hand = gun.parent
-  if (!butt || !hand?.isBone || !b.spine1 || !b.spine2 || !b.neck || !b.head ||
+  // No hold, no brace: curl relies on _holdUpper to reset the fingers each
+  // frame, and without it they would wind up.
+  if (!this.model.hold || !butt || !hand?.isBone || !b.spine1 || !b.spine2 || !b.neck || !b.head ||
     !b.armR || !b.foreR || !b.shldL || !b.armL || !b.foreL || !b.handL) return false
 
   // The frame. Up is the body's up, carried by the least turn that takes its

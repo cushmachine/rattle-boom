@@ -55,7 +55,7 @@ const PELLET_LOOK = { color: 0xfff2d8, life: 0.07, alpha: 0.5, width: 0.3 }
  *            It exists so a Marksman caught at 10 m has an answer and an
  *            Assault caught in a lockout has a way out.
  *   SHOTGUN — ten rays in a fixed cone, summed into one hit per body. It
- *            pays you for closing the distance and is nothing past 32 m.
+ *            pays you for closing the distance and is nothing past 64 m.
  *
  * Every number is a GETTER onto CFG rather than a copy. A weapon table that
  * snapshots CFG at boot is a tuning panel that silently stops working for half
@@ -456,9 +456,11 @@ export class Combat {
     // to it, however near, because the body's own aim runs parallel to the
     // camera's and well under it. And the camera sits high and looks steeply
     // down at a body this close, so the line to it is 60 deg or more off that
-    // aim: only a point behind the aim is refused.
+    // aim. Past 78 deg (dot under 0.2 d) it is refused all the same: with bodies
+    // overlapping and the boom pulled in, the point the crosshair converges on
+    // can sit almost over the shooter, and a round sent there goes straight up.
     const body = this.aimBody
-    if (d < (body ? 0.05 : 2) || _conv.dot(player.aimDir) < d * (body ? 0 : 0.5)) return player.aimDir
+    if (d < (body ? 0.05 : 2) || _conv.dot(player.aimDir) < d * (body ? 0.2 : 0.5)) return player.aimDir
     return _conv.divideScalar(d)
   }
 
