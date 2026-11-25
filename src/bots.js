@@ -32,6 +32,7 @@ const VIEW_COS = Math.cos(55 * Math.PI / 180)
 const NEAR = 12            // m: close enough to notice in any direction
 const CLOSE = 8            // m: an enemy this close is the target, whoever else is shooting
 const SIDEARM = 12         // m: an enemy this close, seen or not, and a Marksman has the pistol out
+const BREACH = 26          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it; goes with shotgunNear / shotgunFar and must move with them
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
@@ -211,8 +212,14 @@ export class Bot {
     // (2026-11-16, the trailer: two pilots three metres apart, both on long guns).
     {
       const near = this.nearD ?? Infinity
-      const d = near < SIDEARM ? near : tgt ? tgt.player.pos.distanceTo(p.pos) : near
-      const want = this.weapons[0].name === 'SNIPER' && d < 30 ? 1 : 0
+      const main = this.weapons[0]
+      // A Breacher's range is its target's: an unseen enemy nearby must not
+      // keep the shotgun out while the trigger check refuses a shot past shotgunFar.
+      let d = near
+      if (tgt && (main.pellets || near >= SIDEARM)) d = tgt.player.pos.distanceTo(p.pos)
+      // A band around BREACH so a target hovering at the line does not flip the gun every frame.
+      const breachAt = this.wi === 0 ? BREACH + 2 : BREACH - 2
+      const want = (main.name === 'SNIPER' && d < 30) || (main.pellets && d >= breachAt) ? 1 : 0
       if (!this.weapons[want].locked) this._select(want)
       else if (this.weapon.locked) this._select(1 - this.wi)
     }
@@ -250,7 +257,13 @@ export class Bot {
 
     if (tgt && p.mode !== 'approach' && p.mode !== 'crouch') {
       const off = p.aimDir.angleTo(_want)
-      aimOK = off < (this.weapon.hitscan ? 0.02 : 0.05)
+      // A shotgun's cone forgives what a rifle's line does not: the cone's own
+      // half-angle, and half the hit sphere's angular size. A flat figure was 2 m
+      // off at 30 m, where the cone is only 1.5 m across the whole blast.
+      let tol = 0.05
+      if (this.weapon.pellets) tol = CFG.shotgunSpread * Math.PI / 180 + Math.atan(CFG.playerHitRadius * 0.5 / tgt.player.pos.distanceTo(p.pos))
+      else if (this.weapon.hitscan) tol = 0.02
+      aimOK = off < tol
     }
 
     // ---- trigger discipline: bursts, a breath between them, never into a
@@ -259,7 +272,8 @@ export class Bot {
       if (this.burst > 0) {
         this.burst -= dt
         const w = this.weapon
-        if (w.heat + w.heatRate < 1 || w.hitscan) {
+        // A shotgun holds fire past its range: past shotgunFar the pellets are spent.
+        if ((w.heat + w.heatRate < 1 || w.hitscan) && (!w.pellets || tgt.player.pos.distanceTo(p.pos) <= CFG.shotgunFar)) {
           inp.firing = true
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
@@ -305,14 +319,23 @@ export class Bot {
     this.moveT -= dt * (tgt ? 1 : 2.2)
     if (this.moveT <= 0 || (pressed && this.rng() < dt * 3)) {
       this.moveT = 4 + this.rng() * 6
-      this._relocate()
+      this._relocate(tgt, pressed)
     }
   }
 
-  /** Pick another rock and jump for it, crawling to the edge if it must. */
-  _relocate() {
+  /**
+   * Pick another rock and jump for it, crawling to the edge if it must. A
+   * Breacher with a target out of its range takes, of the rocks it can reach,
+   * the one that ends nearest that target: it has to close, not wander.
+   */
+  _relocate(tgt, pressed) {
     const p = this.player
     const stars = this.world.stars
+    // Hurt and under fire it runs anywhere, like the others.
+    const curD = tgt ? tgt.player.pos.distanceTo(p.pos) : 0
+    const closing = this.weapons[0].pellets && tgt && !pressed && curD > BREACH
+    // Never to a rock further from the target than this one.
+    let pick = null, pickD = closing ? curD : Infinity
     for (let tries = 0; tries < 8; tries++) {
       const s = stars[(this.rng() * stars.length) | 0]
       if (s === p.host) continue
@@ -320,13 +343,21 @@ export class Bot {
       const d = _to.length()
       if (d < 15 || d > 190) continue
       _to.divideScalar(d)
+      const toTarget = closing ? s.position.distanceTo(tgt.player.pos) : 0
+      if (toTarget >= pickD) continue
       const hit = this.world.sweep(p.pos, _to, d + 40, p.host)
       if (!hit || hit.object !== s) continue
-      p.aimDir.copy(_to)
-      const blocked = _to.dot(p.normal) < -0.1
-      p.requestJump({ point: hit.point.clone(), normal: hit.normal.clone(), blocked, object: s })
+      pick = { s, hit, dir: _to.clone() }
+      pickD = toTarget
+      if (!closing) break
+    }
+    if (!pick) {
+      if (closing) this.moveT = 1 // nothing nearer: stay put, look again soon
       return
     }
+    p.aimDir.copy(pick.dir)
+    const blocked = pick.dir.dot(p.normal) < -0.1
+    p.requestJump({ point: pick.hit.point.clone(), normal: pick.hit.normal.clone(), blocked, object: pick.s })
   }
 
   /**

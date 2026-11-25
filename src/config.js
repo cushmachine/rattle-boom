@@ -93,6 +93,10 @@ export const CFG = {
   pistolReach: 0.3,       // m the pistol hand is pushed out along the aim from the
                           // cheek, into a two-handed stance at arm's length. The
                           // arm stops at full reach whatever this says. See _pistol.
+  braceBlade: 32,         // deg the chest is turned off a gun held in the shoulder,
+                          // firing shoulder back. More brings the left hand nearer
+                          // the pump; 0 is square to it. See _brace.
+  braceCant: 10,          // deg the head is canted over onto that gun's stock
   aimHold: 0.45,          // s the rifle stays up after the last shot, so a burst
                           // can't pump the shoulder between rounds
 
@@ -467,6 +471,33 @@ export const CFG = {
   adsZoomPistol: 1.4,     // a sidearm's sight: less than the AR's 1.75
   pistolTrail: 3.5,       // m of trail behind the pistol's round. Short and fat
                           // against the AR's 9 m needle: what tells them apart
+  // The shotgun (2026-11-24), the Breacher's main: the anti-sniper. Ten hitscan
+  // pellets in a fixed pattern (combat.js _blast), so the one-hit kill is a
+  // distance you learn and not a dice roll. A pellet is upper body (the chest
+  // or the head) or a limb, and falls off linearly from shotgunNear to nothing
+  // at shotgunFar. Every pellet that meets one body is summed into ONE hit.
+  // 2026-11-25, after the first playtest: spread down 30%, range and damage doubled.
+  shotgunInterval: 0.9,   // s between blasts, one a pull (one made in the
+                          // cooldown fires when it ends IF the button is still down; a tap let go
+                          // before then is lost). Slow: a miss is a lost second
+  shotgunPelletDamage: 28, // per pellet, before zone and range. Ten is 280
+  shotgunLimb: 0.30,      // of a pellet's damage when it meets an arm or a leg. Ten limb
+                          // pellets are 84, so a blast with nothing on the upper body never
+                          // kills (the 1.1 m hit sphere is mostly air). One chest pellet
+                          // and nine limb ones is 104, and does: a point-blank clip counts
+  shotgunUpperRadius: 0.46, // m round the chest that counts as upper body, with
+                          // the head sphere (headRadius). Wider is a bigger torso
+  shotgunSpread: 1.75,    // deg, half-angle of the outer ring of the pattern (the reticle's circle too)
+  shotgunNear: 12,        // m. Full damage out to here, then it falls off. 2026-11-25, playtest 2:
+                          // past 20 m it was a bit op, so 22 and 64 became 12 and 46
+  shotgunFar: 46,         // m. Damage is nothing here and a pellet goes no further
+  shotgunHeat: 0.3,       // per blast, of a pool of 1. Five in a row, as fast as it fires, lock it
+  shotgunCool: 0.3,       // /s shed once shotgunCoolDelay has passed
+  shotgunCoolDelay: 0.6,  // s after the last blast before it starts shedding
+  adsZoomShotgun: 1.2,    // barely a sight: it is a gun for being close
+  shotgunRing: 1,         // the circle's size against the true cone: 1 is exact, more is wider
+  shotgunPitch: 1,        // the sound's playback rate, as arPitch is the AR's
+  shotgunBass: 1,         // the sound's low end, as sniperBass is the sniper's
   playerHitRadius: 1.1,   // m. A sphere round the body centre
   // Headshots (2026-10-08), purely a damage thing: no sound or icon of their
   // own. Without them the sniper is always a two-hit kill. A round whose line
@@ -516,6 +547,8 @@ export const TUNABLES = [
   ['aimRise',        2,   40,  0.5],
   ['aimFall',        0.5, 20,  0.5],
   ['pistolReach',    0,   0.6, 0.02],
+  ['braceBlade',     0,   60,  1],
+  ['braceCant',    -20,   30,  1],
   ['supportReach',   0,   45,  1],
   ['aimHold',        0,   2,   0.05],
   ['camPosSmooth',   2,   30,  0.5],
@@ -581,6 +614,20 @@ export const TUNABLES = [
   ['pistolCool',      0,  2,   0.02],
   ['pistolCoolDelay', 0,  1.5, 0.05],
   ['adsZoomPistol',   1,  8,   0.05],
+  ['shotgunInterval', 0.2, 2,  0.05],
+  ['shotgunPelletDamage', 1, 40, 0.5],
+  ['shotgunLimb',     0,  1,   0.05],
+  ['shotgunUpperRadius', 0.1, 0.8, 0.02],
+  ['shotgunSpread',   0.2, 8,  0.05],
+  ['shotgunNear',     1,  40,  0.5],
+  ['shotgunFar',      5,  80,  1],
+  ['shotgunHeat',     0,  1,   0.01],
+  ['shotgunCool',     0,  2,   0.02],
+  ['shotgunCoolDelay', 0, 1.5, 0.05],
+  ['adsZoomShotgun',  1,  8,   0.05],
+  ['shotgunRing',     0.5, 3,  0.05],
+  ['shotgunPitch',    0.5, 3,  0.01],
+  ['shotgunBass',     0,  2,   0.05],
   ['hupMix',         0,  2,   0.05],
   ['hupPitch',       0.5, 1.5, 0.01],
   ['hupVerb',        0,  1.5, 0.05],

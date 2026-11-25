@@ -70,8 +70,8 @@ const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see 
 const END_GAP = 2e3      // ms between two rounds a host can end early (`end`, `settings` now)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
 
-// The two classes (src/combat.js CLASSES). Anything else from a client is Assault.
-const CLASSES = ['assault', 'marksman']
+// The classes (src/combat.js CLASSES). Anything else from a client is Assault.
+const CLASSES = ['assault', 'marksman', 'breacher']
 const validCls = c => CLASSES.includes(c)
 // The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
 const MODES = ['dm', 'team']
@@ -296,8 +296,8 @@ export class Room extends DurableObject {
         while (this.bots.length < want) {
           const used = new Set(this.bots.map(b => b.name))
           const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
-          // A coin flip each, so a room of bots is a mix of both classes.
-          const bot = { id: 'b' + this.nextId++, name, cls: Math.random() < 0.5 ? 'assault' : 'marksman' }
+          // A fair pick each, so a room of bots is a mix of all the classes.
+          const bot = { id: 'b' + this.nextId++, name, cls: CLASSES[(Math.random() * CLASSES.length) | 0] }
           // A new bot evens the sides up.
           if (this.mode === 'team') bot.team = this._smaller()
           this.bots.push(bot)

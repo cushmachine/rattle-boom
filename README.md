@@ -236,10 +236,10 @@ the rock table rather than the seed.
 | `WASD` | crawl across the surface you're gripping; in flight, a weak thruster: A/D across the screen, W/S up and down it (since 2026-11-24; a key still held from the crawl when you jump counts only once you let it go). A flare burns on the far side for A/D, both sides for W/S |
 | `SHIFT` | hold to walk — running (`runSpeed` times the crawl) is the default; legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
-| `LMB` | fire (hold for auto) |
-| `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol |
+| `LMB` | fire (hold for auto; the shotgun is semi-auto, one blast a pull) |
+| `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol, 1.2x on the shotgun |
 | `1` / `2` / wheel | your main / the pistol (your class decides the main) |
-| `C` | swap class for your next life — Assault and Marksman in turn; dead is the free moment |
+| `C` | swap class for your next life — Assault, Marksman and Breacher in turn; dead is the free moment |
 | `TAB` | scoreboard, in a room |
 | `SPACE` | jump — crawls you to the edge first if it has to |
 | `Q` / `E` | roll the view, anywhere — it levels itself when you let go |
@@ -270,9 +270,9 @@ gravitas"). Everything else on the screens stays monospace.
    A change of game or map before the start rebuilds everyone's arena on the
    spot, so the backdrop is the arena you are about to play; after the start
    it waits for the next round (see Multiplayer).
-3. **Loadout** — Assault or Marksman, once, just before your first spawn: two
-   cards, your last pick lit, click one or press `1` / `2` and you spawn with
-   it. After that the class is `C`, and the small pill on the death screen
+3. **Loadout** — Assault, Marksman or Breacher, once, just before your first
+   spawn: three cards, your last pick lit, click one or press `1` / `2` / `3` and
+   you spawn with it. After that the class is `C`, and the small pill on the death screen
    (see Classes).
 
 Through an invite link the landing is skipped: a callsign the first time,
@@ -318,11 +318,15 @@ first rock along it. There is no ring on the rock any more (removed 2026-10-06).
   to the edge first, crouches and launches.
 - **red dot** — on Deep, nothing under the crosshair but space and no wall
   past it: `SPACE` launches you into the dark, and you are lost.
+- **a circle instead of arms** — the shotgun is out. It is the pellet cone's size
+  on screen at the lens you are looking through (`shotgunRing` scales it), so it
+  grows with the zoom; in third person the camera is behind you, so up close the
+  pellets land tighter than the circle.
 - **grey, faded arms** — the round would stop short of what is under the
   crosshair, nearly always on the lip of your own rock. Firing does nothing useful.
 
 Hold `RMB` to zoom: the camera eases into your head and the lens narrows to the
-gun's magnification (`adsZoomAR`, `adsZoomSniper`, `adsZoomPistol`), your body fades out, and the
+gun's magnification (`adsZoomAR`, `adsZoomSniper`, `adsZoomPistol`, `adsZoomShotgun`), your body fades out, and the
 mouse slows by the same factor so the crosshair moves the same distance across
 the screen. No scope overlay and no viewmodel — the crosshair is the sight.
 
@@ -334,16 +338,17 @@ carries both mains.
 
 - **Assault** — the AR and the pistol.
 - **Marksman** — the sniper and the pistol.
+- **Breacher** (2026-11-25) — the shotgun and the pistol.
 
 After that it is `C`, any time in the game. It is for your **next life**:
 it lands at your next spawn (a death, `R`, a new round) and never mid-life.
 Until then the HUD says MARKSMAN next life beside the guns. Dead is the free
-moment, so the death screen carries a small ASSAULT | MARKSMAN pill with next
+moment, so the death screen carries a small ASSAULT | MARKSMAN | BREACHER pill with next
 life's lit, and `C` flips it. In a room the pick goes to the server as `{ t: 'cls' }` and onto the
 roster, so the TAB board shows it straight away. `?class=marksman` picks from
 the URL; the last pick is remembered (`rattleboom.class`).
 
-The three guns differ in kind (see the weapons block in `config.js`):
+The four guns differ in kind (see the weapons block in `config.js`):
 
 - **AR** — a round that flies at 490 m/s, 10 a second. 5 rounds kill a
   player. Past about 75 m you lead a crossing target.
@@ -354,6 +359,44 @@ The three guns differ in kind (see the weapons block in `config.js`):
   red-dot sight, held out two-handed. Its round is its own: a short fat
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
   and its report is a dry single crack, not the AR's rattle.
+- **Shotgun** — the sniper's opposite: ten hitscan pellets in a cone of 1.75
+  degrees either side, one blast every 0.9 s, one blast a pull (semi-auto: holding the button
+  gives no second; a pull made in the cooldown fires when it ends if the button is
+  still down, a tap let go before then is lost, one made in a lockout is lost, and
+  a button held through a swap or a respawn waits for a new pull), five in a row,
+  as fast as it fires, before it locks (a gap over about 1 s sheds enough heat to
+  keep it open). The
+  pattern is fixed and only rolls, so the one-hit kill is a distance you learn
+  and not a dice roll. A pellet does 28 to the **upper body** (a 0.46 m sphere
+  on the chest bone, and the head sphere) and 0.30 of it to anything else; full
+  out to 12 m, then falling to nothing at 46 m, where a pellet stops. One
+  blast to the chest kills out to 25 m. There is
+  no headshot bonus. The pellets that meet one body are summed into one hit, so
+  the wire, the hit tick and the spray see one event. Ten limb pellets are 84,
+  on purpose: the hit sphere is 1.1 m and mostly air, so a blast with nothing on
+  the upper body never kills. One chest pellet and nine limb ones is 104, and does.
+  Damage a blast, mean of 40 on the real rig (100 kills):
+
+  | aimed at | 2 m | 6 m | 10 m | 14 m | 18 m | 22 m | 26 m | 30 m | 36 m | 44 m | 46 m | 50 m |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | chest | 280 | 280 | 280 | 272 | 144 | 119 | 97 | 72 | 28 | 5 | 2 | 0 |
+  | body centre | 280 | 244 | 219 | 185 | 150 | 117 | 87 | 65 | 40 | 6 | 2 | 0 |
+  | legs | 84 | 84 | 84 | 81 | 75 | 63 | 50 | 39 | 24 | 5 | 1 | 0 |
+  | 0.5 m to the side | 115 | 147 | 150 | 140 | 117 | 90 | 66 | 44 | 23 | 5 | 1 | 0 |
+
+  Spread down 30%, range and damage doubled on 2026-11-25, after the first
+  playtest; then full damage cut from 22 m to 12 and reach from 64 m to 46, and
+  the gun made semi-auto, after the second (past 20 m it was a bit op). `tools/shotgun-check.mjs` holds these lines, through the game's own
+  crosshair. Dials: `shotgun*` in `config.js`.
+
+**The shotgun is shouldered by its own pose** (`_brace` in `player.js`): butt in
+the pocket of the firing shoulder, left hand on the pump, cheek on the stock,
+built on the barrel's line so it is the same hold at every aim and in the tuck.
+Any gun with a `butt` node (`guns.js`) gets it; `braceBlade` and `braceCant` are
+its dials. It costs about 43 us a body a frame against the AR's 17.
+
+**The shotgun has no model yet**: it is the primitive in `guns.js` (`GUN_MODELS`
+has no entry for it), a stand-in until a GLB goes in `assets/guns`.
 
 **The models** (2026-11-16) are textured CC-BY guns by Frostoise on Sketchfab:
 the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper (1.12 m) and
@@ -371,9 +414,9 @@ block, bigger and wider than the dim one beside it, so the answer is a shape
 you catch in peripheral vision rather than a word you read. It flashes white
 on the swap, and goes red and blinks with the heat bar when that gun locks.
 
-All three overheat. Nothing cools while the trigger is live; let go for a third of a
+All four overheat. Nothing cools while the trigger is live; let go for a third of a
 second and it vents, and a locked-out gun vents faster. The AR locks after 22
-rounds held and is out for about a second. Heat is per gun, so swapping is the
+rounds held and is out for about a second, the shotgun after 5 blasts (five separate pulls, as fast as it fires) and 1.9 s. Heat is per gun, so swapping is the
 other way out.
 
 A round through the head (a 0.3 m sphere on the head bone) does double damage:
@@ -415,7 +458,9 @@ round trip for the victim to say so. The victim's client still decides; a
 wrong guess brings the body back after 1.5 s.
 
 The shot leaves your body and converges on whatever is under the crosshair, so
-what you see is what you hit; the gun is posed along that same line. The round
+what you see is what you hit (over a body, on the line through the crosshair
+level with its centre, not the front of the 1.1 m hit sphere: until 2026-11-25
+every gun shot crossed the crosshair early and, inside 2 m, went 1.5 m low); the gun is posed along that same line. The round
 is *drawn* from the gun in your hand. That's deliberate: it reads as a weapon
 being held rather than as a beam from your navel.
 
@@ -433,8 +478,8 @@ going in to a full room bumps a bot. Only humans who have gone in count
 toward the cap: one still in the lobby is on the roster and dealt a side, but
 bumps no bot until going in sends `in`. The sides, though, count everyone on
 the roster, so each bot added goes where it evens them up. Every
-body's class is on the roster and on the TAB board; bots get theirs from a
-coin flip when they are added.
+body's class is on the roster and on the TAB board; bots get theirs at random
+from the three when they are added.
 
 **The host runs the room** (protocol 5, and 6 for the clock). The game and the map are the host's:
 the first hello proposes them (a `?map=` / `?mode=` link, or the creator's
@@ -525,7 +570,9 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, and either swaps when the gun in its hands locks. Close in, the
+inside it, a Breacher has the shotgun out inside about 26 m of its target and the pistol
+past it, and makes for rocks nearer that target, and any of them swaps when the gun in its
+hands locks. Close in, the
 fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its
 target whoever else is shooting at it, and any enemy inside 12 m, seen or
 not, puts a Marksman's pistol in its hand, so nobody stands two metres from
@@ -534,7 +581,7 @@ aim with a wobble, fire in bursts, lead AR and pistol rounds, relocate every
 few seconds, and run when they are losing.
 
 A snapshot's weapon `w` is an index into `WEAPON_NAMES` (`AR`, `SNIPER`,
-`PISTOL`, in `combat.js`), not into anybody's own pair: slot 1 is the AR for
+`PISTOL`, `SHOTGUN`, in `combat.js`), not into anybody's own pair: slot 1 is the AR for
 one player and the sniper for the next. `tools/check-classes.mjs` checks the
 class half of the protocol against a running `npm run dev`, and
 `tools/check-teams.mjs` the mode and team half: the room keeping its mode, the
@@ -555,7 +602,8 @@ The files: `src/net.js` (the socket), `src/match.js` (what messages mean),
 ## Sound
 
 Guns, impacts and explosions are **recordings of the real thing**: AK-47
-singles for the AR, heavy rifles for the sniper, real bullet impacts and
+singles for the AR, heavy rifles for the sniper, a shotgun blast with its own bass layer
+and a pump for the shotgun, real bullet impacts and
 ricochets, a steel shooting-gallery target under the kill sound, visceral
 bullet hits for taking one yourself, and real explosions for kills. All CC0
 from Freesound, one hit sliced out of each original; `assets/sfx/SOURCES.md`

@@ -133,6 +133,22 @@ orientation feel good** — nothing else is worth building until that's answered
 
 ## Open — decide after flying it
 
+- ~~**Shotgun / Breacher.**~~ Kept 2026-11-25 ("feels good to me now ... played
+  some assault for contrast and they feel pretty equal"). Left over: a real model,
+  a shotgun sound in the trailer mix (tools/trailer/mix.mjs), and whether a tap let
+  go inside the 0.9 s cooldown should still count. History: Charles, 2026-11-24:
+  "sort of the anti-sniper: pretty much useless at long range, devastating to
+  upper body at close range (1hk at some distance), slowish rate of fire". To
+  decide once played: the one-hit distance, whether bots with it are fair, the class name, and a real
+  model (it is a primitive today; Charles likes it). Playtest 1 (2026-11-25):
+  sound and model great; hip hold, so shouldered (`_brace`); circle and spread
+  down 30%; range and damage doubled, because point-blank clips did not kill.
+  Half of that was an aiming bug on every gun (README, Shooting). Two of each
+  class, seven minutes of bots a map: Breachers took 45 to 53 kills a map on the
+  tight ones against 17 to 36 for the others, and tied on LANE. Playtest 2 (2026-11-25):
+  a bit op past 20 m, so full damage to 12 m and nothing past 46 (was 22 and
+  64); one blast a pull, no holding.
+
 - **Stance.** Full prone was tried and cut — it puts your own boot soles in the
   middle of the screen. Now a `stance` slider, 0 upright to 1 prone, defaulting
   to 0.35 (a crouch). Where it should actually sit is a feel call, and it

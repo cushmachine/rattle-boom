@@ -27,3 +27,8 @@ All CC0 (public domain): no attribution required, safe to deploy. Listed anyway 
 
 Each WAV is one hit sliced out of the original, trimmed at -48 dB, faded and peak-normalised to -1 dBFS (scratchpad pipeline, see git history of this file for the date: 2026-10-01).
 | hup.mp3 | [Hup.mp3](https://freesound.org/people/MRdeadH/sounds/613568/) (Freesound), the HQ preview as published. Alternates if it doesn't land: [jump_grunt_01](https://freesound.org/people/arther1974/sounds/808213/), [808215](https://freesound.org/people/arther1974/sounds/808215/), [808216](https://freesound.org/people/arther1974/sounds/808216/) (all CC0) | MRdeadH |
+| shotgun.wav | [Shotgun Fire](https://freesound.org/s/660299/) (Freesound), the HQ preview as published. The blast: first 1.1 s, 0.4 s fade, no leading silence | hyperix6 |
+| shotgun_boom.wav | [aa12_fire](https://freesound.org/people/db465/sounds/865991/) (Freesound), the HQ preview as published. The low end under the blast (about 70% of its energy under 150 Hz): first 0.6 s, 0.25 s fade. Not on the pitch slider | db465 |
+| shotgun_pump.wav | [rack 12-guage shotgun.mp3](https://freesound.org/people/zekybomb/sounds/677662/) (Freesound), the HQ preview as published. The clack-clack alone, 0.693 s to 1.45 s of the original, 0.3 s fade. Played 0.35 s after the blast | zekybomb |
+
+The three shotgun files are CC0, cut the same way as the rest (one hit, trimmed, faded, peak-normalised to -1 dBFS, mono 44.1 kHz 16-bit), 2026-11-24.

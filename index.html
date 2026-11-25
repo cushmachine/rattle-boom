@@ -41,7 +41,8 @@
 
   /* --- crosshair ---
      Counter-Strike style: four short arms round a gap, pinned to the middle of
-     the screen and always the same size in pixels. Shots and jumps both go to
+     the screen and always the same size in pixels. The shotgun's is a circle
+     the size of its cone, no arms. Shots and jumps both go to
      whatever is under it (resolveAim in main.js), and zoom changes the lens,
      never the crosshair. A dark outline (drop-shadow, so it follows the arms
      and not the box) keeps it readable over a lit suit or a bright wall. */
@@ -57,6 +58,10 @@
   #reticle .arm.s { top: var(--gap); }
   #reticle .arm.e { left: var(--gap); }
   #reticle .arm.w { right: var(--gap); }
+  /* The shotgun's circle: the size of its cone, set by updateReticle (--ring). */
+  #reticle .ring { position: absolute; left: calc(var(--ring, 28px) * -1); top: calc(var(--ring, 28px) * -1); width: calc(var(--ring, 28px) * 2); height: calc(var(--ring, 28px) * 2); box-sizing: border-box; border: 1.5px solid var(--xh); border-radius: 50%; display: none; }
+  #reticle.ring .arm { display: none; }
+  #reticle.ring .ring { display: block; }
   /* Gripping a rock with another rock under the crosshair: SPACE goes straight
      there, and the centre dot says so. */
   #reticle .dot {
@@ -77,6 +82,9 @@
   /* A connecting round and a kill are two results. Listed after .hit
      because it only ever rides on top of it. */
   #reticle.killed .arm { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
+  #reticle.blocked .ring { opacity: .55; }
+  #reticle.hit .ring { box-shadow: 0 0 6px #ff3d6e; }
+  #reticle.killed .ring { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
 
   /* --- hit marker ---
      The X that snaps out round the crosshair when a round CONNECTS. The cross
@@ -290,7 +298,7 @@
   #down b { display: block; font-size: 40px; letter-spacing: .38em; color: #ff5478;
             font-weight: 400; text-shadow: 0 0 18px #ff3d6e, 0 2px 6px #000; }
   #down span { display: block; margin-top: 10px; color: var(--dim); letter-spacing: .2em; }
-  /* The one moment a class change costs nothing: a small two-way pill with
+  /* The one moment a class change costs nothing: a small three-way pill with
      next life's class lit, and C under it. Quiet on purpose — the big choice
      was the loadout screen; this is the "or switch" beside the respawn. */
   #downcls {
@@ -675,7 +683,7 @@
 </style>
 </head>
 <body class="menu">
-  <div id="reticle"><i class="arm n"></i><i class="arm s"></i><i class="arm e"></i><i class="arm w"></i><b class="dot"></b><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
+  <div id="reticle"><i class="arm n"></i><i class="arm s"></i><i class="arm e"></i><i class="arm w"></i><i class="ring"></i><b class="dot"></b><div id="hitmark"><i></i><i></i><i></i><i></i></div></div>
 
   <div id="hurt"></div>
 
@@ -706,7 +714,7 @@
   </div>
 
   <div id="down"><div><b>DOWN</b><span>respawning…</span>
-    <div id="downcls"><i data-k="assault">ASSAULT</i><i data-k="marksman">MARKSMAN</i></div>
+    <div id="downcls"><i data-k="assault">ASSAULT</i><i data-k="marksman">MARKSMAN</i><i data-k="breacher">BREACHER</i></div>
     <span id="downhint"></span>
   </div></div>
 
@@ -818,7 +826,7 @@
       <header>
         <h2>LOADOUT</h2>
         <div class="gatebar" aria-hidden="true"></div>
-        <p class="tag">Pick the gun you drop in with. Both carry a pistol on 2.</p>
+        <p class="tag">Pick the gun you drop in with. Each carries a pistol on 2.</p>
       </header>
       <!-- Team rooms: which side you drop in on. The room dealt you one; this
            is where a joiner can choose before the first spawn. -->
@@ -834,8 +842,12 @@
           <kbd>2</kbd><b>MARKSMAN</b><i>SNIPER</i>
           <span>Hitscan: the round lands the instant you fire. One every 0.85 s; two put a pilot down.</span>
         </button>
+        <button class="card" data-k="breacher">
+          <kbd>3</kbd><b>BREACHER</b><i>SHOTGUN</i>
+          <span>Ten pellets in a tight cone. One blast to the chest kills inside 25 m; past 46 m, nothing.</span>
+        </button>
       </div>
-      <p class="foot">Click one, or press 1 or 2, to spawn. After that, C swaps it for your next life. <button class="back">back</button></p>
+      <p class="foot">Click one, or press its number, to spawn. After that, C swaps it for your next life. <button class="back">back</button></p>
     </div>
   </div>
 

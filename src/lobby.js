@@ -4,7 +4,7 @@ import { CLASSES } from './combat.js'
 import { MODES } from './match.js'
 import { choice } from './prefs.js'
 
-/** Assault or Marksman: ?class=, else this browser's last pick, else Assault. */
+/** A class key: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
 /** Deathmatch or Team, the same way. It seeds any room you create. */
 export const modePref = choice('rattleboom.mode', MODES, 'dm')
@@ -17,7 +17,7 @@ const pickedMode = () => modePref.picked('mode')
 //   LANDING  — callsign, then CREATE ROOM, or a code and JOIN. Nothing else.
 //   ROOM     — the host sets the game and the map and adds AI pilots, then
 //              STARTs; everyone else sees the same rows read-only and waits.
-//   LOADOUT  — Assault or Marksman, once, right before your first spawn.
+//   LOADOUT  — Assault, Marksman or Breacher, once, right before your first spawn.
 //
 // Everything in here is DOM. Nothing behind it runs against you until you
 // have been through the loadout (main.js, the loop).
@@ -72,7 +72,7 @@ function picker(el, entries, current, save, param, onPick) {
 }
 
 /**
- * The loadout: two cards, the last pick lit. A card, or 1 / 2, picks it and
+ * The loadout: a card per class, the last pick lit. A card, or its number, picks it and
  * goes in; that click is also the gesture the pointer lock needs. main.js
  * calls this once Combat exists, because a pick has to reach it.
  *
@@ -97,7 +97,8 @@ export function wireLoadout(current, onPick) {
   const hide = () => document.body.classList.remove('loadout')
   for (const c of cards) c.addEventListener('click', () => go(c.dataset.k))
   box.addEventListener('keydown', e => {
-    if (e.key === '1' || e.key === '2') go(Object.keys(CLASSES)[+e.key - 1])
+    const k = Object.keys(CLASSES)[+e.key - 1]
+    if (k) go(k)
     if (e.key === 'Escape') hide()
   })
   box.querySelector('.back').addEventListener('click', hide)

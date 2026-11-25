@@ -60,6 +60,12 @@ const BANK = {
   // recording an octave and takes the bass with it — that is what made it a
   // snare drum. This layer stays down there whatever the pitch slider says.
   sniperBoom:  { files: ['sniper_boom.ogg'], gain: 1.1, jitter: 0, mix: 'sniperBass' },
+  // The shotgun (2026-11-24): a short thick blast, a recorded AA-12 for the low
+  // end (unpitched, shotgunBass), and the pump racked 0.35 s later. One file
+  // each, no jitter, same as the other guns.
+  shotgun:     { files: ['shotgun.wav'], gain: 1.5, jitter: 0, pitch: 'shotgunPitch' },
+  shotgunBoom: { files: ['shotgun_boom.wav'], gain: 0.8, jitter: 0, mix: 'shotgunBass' },
+  shotgunPump: { files: ['shotgun_pump.wav'], gain: 0.5, jitter: 0 },
   ricochet: { files: pool('ricochet', 6), gain: 1.3, jitter: 0.08 },  // a round into rock
   ping:     { files: pool('ping', 2), gain: 1.3, jitter: 0.06 },      // metal giving: under the kill sound
   flesh:    { files: pool('flesh', 4), gain: 1.8, jitter: 0.06 },      // a round into YOU
@@ -74,7 +80,9 @@ const BANK = {
  */
 function longer(a, b) {
   if (!a || !b) return a ?? b
-  const len = s => s.capped ?? s.buffer.duration / Math.max(0.01, s.playbackRate.value)
+  // `delay` is how late _sample started it: a pump 0.35 s behind a 0.7 s blast
+  // ends after it, though its file is the shorter one.
+  const len = s => (s.delay ?? 0) + (s.capped ?? s.buffer.duration / Math.max(0.01, s.playbackRate.value))
   return len(a) >= len(b) ? a : b
 }
 
@@ -152,6 +160,7 @@ export class Sfx {
     g.connect(dest)
     v.nodes.push(src, g)
     src.start(t0 + delay)
+    src.delay = delay
     const cap = pool.spec.maxDur
     if (cap && buf.duration / src.playbackRate.value > cap) {
       const end = t0 + delay + cap
@@ -521,12 +530,22 @@ export class Sfx {
    * string of punches rather than a drone.
    */
   _arSample(v, dest, t0, k) {
-    const gun = this._sample(v, 'ar', dest, t0, k)
-    if (!gun) return null
-    const bass = CFG.arBass ?? 1
-    let last = longer(gun, this._sample(v, 'arLaser', dest, t0, k))
-    last = longer(last, this._sample(v, 'arBoom', dest, t0, k))
-    if (bass > 0) this._tone(v, dest, t0, { f0: 105, f1: 46, glide: 0.07, gain: 0.32 * bass * k, attack: 0.002, dur: 0.12 })
+    return this._layered(v, dest, t0, k, ['ar', 'arLaser', 'arBoom'], CFG.arBass ?? 1,
+      { f0: 105, f1: 46, glide: 0.07, gain: 0.32, attack: 0.002, dur: 0.12 })
+  }
+
+  /**
+   * One recorded round in layers, for all three recorded guns: the first key is
+   * the gun, the rest are layers under it, and `sub` is a tone scaled by `bass`
+   * (the gun's Bass slider; none of it follows the gun's pitch). Returns the
+   * source that ends last, or null when the gun's own file is not loaded, so
+   * the caller can fall back to its synth.
+   */
+  _layered(v, dest, t0, k, [gun, ...under], bass, sub) {
+    let last = this._sample(v, gun, dest, t0, k)
+    if (!last) return null
+    for (const key of under) last = longer(last, this._sample(v, key, dest, t0, k))
+    if (bass > 0) this._tone(v, dest, t0, { ...sub, gain: sub.gain * bass * k })
     return last
   }
 
@@ -601,13 +620,8 @@ export class Sfx {
    * neither touched by sniperPitch. The COD sniper is mostly this layer.
    */
   _sniperSample(v, dest, t0, k) {
-    const gun = this._sample(v, 'sniper', dest, t0, k)
-    if (!gun) return null
-    const bass = CFG.sniperBass ?? 1
-    let last = longer(gun, this._sample(v, 'sniperLaser', dest, t0, k))
-    last = longer(last, this._sample(v, 'sniperBoom', dest, t0, k))
-    if (bass > 0) this._tone(v, dest, t0, { f0: 62, f1: 32, glide: 0.35, gain: 0.45 * bass * k, attack: 0.004, dur: 0.55 })
-    return last
+    return this._layered(v, dest, t0, k, ['sniper', 'sniperLaser', 'sniperBoom'], CFG.sniperBass ?? 1,
+      { f0: 62, f1: 32, glide: 0.35, gain: 0.45, attack: 0.004, dur: 0.55 })
   }
 
   _sniperShot(v, dest, t0, k) {
@@ -632,29 +646,74 @@ export class Sfx {
   }
 
   /**
+   * The shotgun: a short, thick, wide blast and the pump racked 0.35 s later.
+   * Not panned; the reverb send sits between the AR's (0.28) and the sniper's
+   * (0.6). Blast and pump are one voice, and whichever ends last owns its
+   * funeral (see _shotgunSample), or the pump is cut off.
+   */
+  shotgun() {
+    if (!this._live() || this._busy(true)) return
+    const t0 = this.ctx.currentTime
+    const v = this._voice('shotgun')
+    const out = this._out(v, 0.42)
+    return this._ends(v, this._shotgunSample(v, out, t0, 1) ?? this._shotgunShot(v, out, t0, 1))
+  }
+
+  /**
+   * Recorded blast (+ AA-12 low end + a 55 -> 30 Hz sub scaled by shotgunBass,
+   * none of it on shotgunPitch) and the pump 0.35 s on, `pk` of the way up.
+   * longer() counts the pump's delay, so the later of the two is handed back.
+   */
+  _shotgunSample(v, dest, t0, pk) {
+    const blast = this._layered(v, dest, t0, 1, ['shotgun', 'shotgunBoom'], CFG.shotgunBass,
+      { f0: 55, f1: 30, glide: 0.25, gain: 0.3, attack: 0.004, dur: 0.4 })
+    return blast && longer(blast, this._sample(v, 'shotgunPump', dest, t0, pk, 0.35))
+  }
+
+  /**
+   * No files: a wide synth blast. A 2.5 kHz highpass crack, a lowpassed noise
+   * body sweeping down over 0.3 s, a 120 -> 38 Hz thump, and two clacks of the
+   * pump at 0.35 and 0.48 s. The second clack ends last and owns the funeral.
+   */
+  _shotgunShot(v, dest, t0, pk) {
+    const j = 0.97 + Math.random() * 0.06
+    this._hiss(v, dest, t0, { type: 'highpass', f0: 2500, gain: 0.5, attack: 0.0004, dur: 0.025, rate: 1.4 })
+    this._hiss(v, dest, t0, { type: 'lowpass', f0: 4200, f1: 300, glide: 0.25, Q: 0.7, gain: 0.7, attack: 0.001, dur: 0.32, rate: 0.9 })
+    this._tone(v, dest, t0, { f0: 120 * j, f1: 38, glide: 0.15, gain: 0.6 * CFG.shotgunBass, attack: 0.002, dur: 0.3 })
+    this._hiss(v, dest, t0 + 0.35, { f0: 2400 * j, Q: 1.5, gain: 0.5 * pk, attack: 0.0005, dur: 0.04 })
+    return this._hiss(v, dest, t0 + 0.48, { f0: 1800 * j, Q: 1.5, gain: 0.6 * pk, attack: 0.0005, dur: 0.06 })
+  }
+
+  /**
    * Someone ELSE'S gun, at their position. The same synthesis as your own —
    * recognising the sniper by ear across the room is information — only panned,
    * and a touch quieter at source so your own trigger stays on top of the mix.
    *
    * Capped as a whole rather than per shooter: seven ARs at 8 Hz is 56 voices a
    * second, and past about 30 a second they are one texture anyway. A dropped
-   * remote AR round costs nothing you can hear; the sniper is never refused by
+   * remote AR round costs nothing you can hear; the sniper and shotgun are never refused by
    * this gate (only by the voice cap).
    */
   shotAt(kind, at) {
     if (!this._live() || !at || this._busy()) return
     const t0 = this.ctx.currentTime
-    const sniper = kind === 'SNIPER'
-    if (!sniper) {
+    const heavy = kind === 'SNIPER' || kind === 'SHOTGUN'
+    if (!heavy) {
       if (t0 - (this._lastRemote ?? -1) < 0.033) return
       this._lastRemote = t0
     }
     const v = this._voice('shotAt:' + kind.toLowerCase())
     const pan = this._pan(v, at)
-    return this._ends(v, sniper
-      ? this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1)
-      : kind === 'PISTOL' ? this._pistolShot(v, pan, t0, 0.65)
-      : this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
+    switch (kind) {
+      case 'SNIPER':
+        return this._ends(v, this._sniperSample(v, pan, t0, 1.1) ?? this._sniperShot(v, pan, t0, 1.1))
+      case 'SHOTGUN':
+        return this._ends(v, this._shotgunSample(v, pan, t0, 0.75) ?? this._shotgunShot(v, pan, t0, 0.75))
+      case 'PISTOL':
+        return this._ends(v, this._pistolShot(v, pan, t0, 0.65))
+      default:
+        return this._ends(v, this._arSample(v, pan, t0, 0.85) ?? this._arShot(v, pan, t0, 0.85))
+    }
   }
 
   /**
@@ -1106,7 +1165,7 @@ export class Sfx {
 // once beats a try/catch at every call site in combat.js, and the log is fired
 // once so a fault is findable without flooding the console.
 for (const k of ['laser',
-  'pistol', 'rifle', 'shotAt', 'overheat', 'swap',
+  'pistol', 'rifle', 'shotgun', 'shotAt', 'overheat', 'swap',
   'pop', 'hitMarker', 'kill', 'hup', 'damage', 'playerDown', 'frag',
   'launch', 'land', 'thrust', 'tick', 'resume', 'listen']) {
   const fn = Sfx.prototype[k]

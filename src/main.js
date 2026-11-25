@@ -793,6 +793,14 @@ function showMenu(on) {
   else camera.clearViewOffset()
 }
 
+// `spent` is this pull's blast already gone, or refused (a lockout), and only
+// the button coming up clears it: so a pull made in the cooldown fires once when
+// it ends IF the button is still down (a tap let go before then is lost), one
+// made in a lockout is lost, and a button held through a swap, a death or a
+// respawn waits for a new pull.
+let spent = false
+let heldGun = 0, heldLife = 0
+
 function play(dt) {
   // Dead is dead: the body still drifts where it was going, but nothing you
   // press reaches it until the respawn. Bots get the same rule by skipping
@@ -808,7 +816,18 @@ function play(dt) {
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // to the impact, by the match (flashHit, via its ui.onHit).
-  if (input.firing && !combat.down) combat.fire(player)
+  // A swap or a revive spends the pull: a click waiting for the cooldown must
+  // not fire in the new life or with the new gun.
+  if (combat.weaponIndex !== heldGun || combat.lives !== heldLife) {
+    heldGun = combat.weaponIndex; heldLife = combat.lives
+    input.pulled = false; spent = input.firing
+  }
+  if (!input.firing || input.pulled) spent = false
+  const pull = input.firing || (combat.weapon.semi && input.pulled)
+  input.pulled = false
+  if (combat.down) spent = pull
+  else if (combat.weapon.semi) { if (pull && !spent) spent = combat.fire(player) || combat.locked }
+  else if (input.firing) { spent = true; combat.fire(player) }
   match?.update(dt)
   fadeBody()
   updateOwnDeath()
@@ -947,6 +966,7 @@ const _fwd = new THREE.Vector3()
 const _from = new THREE.Vector3()
 const _centre = new THREE.Vector3()
 const _aimPoint = new THREE.Vector3()
+const _toBody = new THREE.Vector3()
 const _gun = new THREE.Vector3()
 const _eyeShot = new THREE.Vector3()
 const _drawFrom = new THREE.Vector3()
@@ -968,12 +988,34 @@ function resolveAim() {
   const skip = Math.max(0, _from.copy(player.pos).sub(camera.position).dot(_fwd))
   _from.copy(camera.position).addScaledVector(_fwd, skip)
 
-  combat.aimPoint = _aimPoint.copy(combat.traceRay(_from, _fwd, combat.localId, _centre).point)
+  // A body is a 1.1 m sphere round something much smaller, and the ray stops at
+  // the sphere's near face. A round flying from the body to THAT face crosses
+  // the crosshair's line there and carries on at an angle, so it is off by up to
+  // half a metre by the time it reaches the chest the crosshair is on (a point
+  // blank blast did nothing at all). So over a body the round converges on the
+  // ray's closest approach to the body's centre instead: it crosses the line
+  // where the body is.
+  const ray = combat.traceRay(_from, _fwd, combat.localId, _centre)
+  combat.aimBody = !!ray.body
+  combat.aimPoint = _aimPoint.copy(ray.point)
+  if (ray.body) {
+    const through = _toBody.copy(ray.body.player.pos).sub(_from).dot(_fwd)
+    if (through > ray.dist) {
+      // That is up to 1.1 m deeper than the face the ray stopped on, so a rock or
+      // wall just behind a close body must not pull the round's end past itself.
+      const behind = world.sweep(_from, _fwd, through)
+      combat.aimPoint.copy(_from).addScaledVector(_fwd, behind ? _from.distanceTo(behind.point) : through)
+    }
+  }
   const dir = combat.shotDir(player)
   player.shotAim = dir === player.aimDir ? null : _gun.copy(dir)
   const stop = combat.trace(player, _shot)
   const want = combat.shotOrigin(player).distanceTo(_aimPoint)
-  const shotBlocked = (!!stop.surface && stop.surface.object === player.host) || stop.dist < want - 1.5
+  // The trace stops on a body's near face, up to 1.1 m short of the converged
+  // point, so a close enemy reads as "blocked" by the very body under the
+  // crosshair. Stopping on that body is the shot landing, not being stopped.
+  const shotBlocked = (!!stop.surface && stop.surface.object === player.host) ||
+    (stop.dist < want - 1.5 && !(ray.body && stop.body === ray.body))
   const shot = stop.point
 
   const hit = world.sweep(_from, _fwd, 2000, player.host)
@@ -1009,6 +1051,9 @@ function resolveAim() {
 // Held across frames rather than cloned per frame: aim.shot points AT this.
 const _shot = new THREE.Vector3()
 
+// The shotgun ring's last written radius: the style is only touched on change.
+let reticleRing = 0
+
 /**
  * The crosshair never moves, so all that is left is what it says.
  *   `blocked` — the round would stop short of what is under it (your own rock,
@@ -1023,6 +1068,15 @@ function updateReticle() {
   // you. SPACE would still go; the dot says where.
   reticle.classList.toggle('void', world.open && player.mode === 'attached' && aim.open)
   reticle.classList.toggle('blocked', aim.shotBlocked)
+  // The shotgun's circle is drawn at its cone's radius on screen: what is inside
+  // it is where pellets go, at any zoom. (In third person the camera sits behind
+  // the body, so the pattern is tighter than the circle up close.)
+  const ring = !!combat.weapon.pellets
+  reticle.classList.toggle('ring', ring)
+  if (ring) {
+    const r = Math.max(10, Math.round(Math.tan(CFG.shotgunSpread * Math.PI / 180) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2 * CFG.shotgunRing))
+    if (r !== reticleRing) { reticleRing = r; reticle.style.setProperty('--ring', r + 'px') }
+  }
 }
 
 // --- right-click zoom ---------------------------------------------------------
@@ -1060,6 +1114,9 @@ let hitFlash = 0
  * results.
  */
 function flashHit(killed) {
+  // A blast can kill one body and wound another, reported one after the other:
+  // the wound must not downgrade the kill still showing, nor tick over its sound.
+  if (!killed && hitFlash >= 0.18 - 1e-6 && reticle.classList.contains('killed')) return
   hitFlash = killed ? 0.18 : 0.1
   reticle.classList.add('hit')
   reticle.classList.toggle('killed', !!killed)
