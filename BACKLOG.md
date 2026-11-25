@@ -142,7 +142,9 @@ orientation feel good** — nothing else is worth building until that's answered
   down 30%; range and damage doubled, because point-blank clips did not kill.
   Half of that was an aiming bug on every gun (README, Shooting). Two of each
   class, seven minutes of bots a map: Breachers took 45 to 53 kills a map on the
-  tight ones against 17 to 36 for the others, and tied on LANE.
+  tight ones against 17 to 36 for the others, and tied on LANE. Playtest 2 (2026-11-25):
+  a bit op past 20 m, so full damage to 12 m and nothing past 46 (was 22 and
+  64); one blast a pull, no holding.
 
 - **Stance.** Full prone was tried and cut — it puts your own boot soles in the
   middle of the screen. Now a `stance` slider, 0 upright to 1 prone, defaulting

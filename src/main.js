@@ -793,6 +793,20 @@ function showMenu(on) {
   else camera.clearViewOffset()
 }
 
+// A semi gun (the shotgun) is one blast per pull. `spent` is this pull's blast
+// already gone, or refused (a lockout), and only the button coming up clears it:
+// so a pull made in the cooldown fires once when it ends, one made in a lockout
+// is lost, and a button held through a swap or a death waits for a new pull.
+let spent = false
+function fireTrigger() {
+  if (!input.firing || input.pulled) spent = false
+  const pull = input.firing || (combat.weapon.semi && input.pulled)
+  input.pulled = false
+  if (combat.down) spent = pull
+  else if (!combat.weapon.semi) { if (input.firing) { spent = true; combat.fire(player) } }
+  else if (pull && !spent) spent = combat.fire(player) || combat.locked
+}
+
 function play(dt) {
   // Dead is dead: the body still drifts where it was going, but nothing you
   // press reaches it until the respawn. Bots get the same rule by skipping
@@ -808,7 +822,7 @@ function play(dt) {
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // to the impact, by the match (flashHit, via its ui.onHit).
-  if (input.firing && !combat.down) combat.fire(player)
+  fireTrigger()
   match?.update(dt)
   fadeBody()
   updateOwnDeath()

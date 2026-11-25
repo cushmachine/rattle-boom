@@ -55,7 +55,7 @@ const PELLET_LOOK = { color: 0xfff2d8, life: 0.07, alpha: 0.5, width: 0.3 }
  *            It exists so a Marksman caught at 10 m has an answer and an
  *            Assault caught in a lockout has a way out.
  *   SHOTGUN — ten rays in a fixed cone, summed into one hit per body. It
- *            pays you for closing the distance and is nothing past 64 m.
+ *            pays you for closing the distance and is nothing past 46 m.
  *
  * Every number is a GETTER onto CFG rather than a copy. A weapon table that
  * snapshots CFG at boot is a tuning panel that silently stops working for half
@@ -99,6 +99,7 @@ const DEFS = {
   SHOTGUN: {
     hitscan: true,
     pellets: true,
+    semi: true,   // one pull, one blast: holding the button never gives a second
     get interval() { return CFG.shotgunInterval },
     get heatRate() { return CFG.shotgunHeat },
     get coolRate() { return CFG.shotgunCool },

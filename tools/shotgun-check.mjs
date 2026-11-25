@@ -11,11 +11,11 @@
 //
 //   wire     WEAPON_NAMES is the wire order, BREACHER carries SHOTGUN then PISTOL
 //   one hit  a blast is ONE onBodyHit per body, the pellets summed, weapon SHOTGUN
-//   reach    40 blasts each: the chest dies to one blast out to 30 m (the
-//            card's line), the body centre out to 22 m (from 4 m); a leg never
-//            out to 14 m; a blast 0.8 m off the chest never, out to 22 m; 0.5 m
-//            off at 2 and 4 m (always); two or three blasts at 36 m, a
-//            wound at 44 m, a scratch at 54 m, nothing at 70 m. The pattern
+//   reach    40 blasts each: the chest dies to one blast out to 25 m (the
+//            card's line; 28 m never), the body centre out to 20 m (from 4 m);
+//            a leg never, 2 to 46 m; a blast 0.8 m off the chest never, 2 to
+//            46 m; 0.5 m off at 2 and 4 m (always); a wound at 36 m, a
+//            scratch at 44 m, nothing at 50 m. The pattern
 //            rolls, the kill may not
 //   falloff  mean damage never rises with distance
 //   cover    two bodies in one cone share the pellets; a wall stops them; a
@@ -24,7 +24,13 @@
 //   inverted a blast still works with shotgunNear set past shotgunFar (no NaN, no negative)
 //   rate     one blast per shotgunInterval, locked after 5 held, 1 to 3 s out
 //   others   AR, SNIPER and PISTOL still hit for what CFG says
-//   crosshair  (first, through the game's own loop: main.js resolveAim sets
+//   trigger  (first of all, through the game's own loop and real mouse events)
+//            the shotgun is semi-auto: a held button is one blast; a pull made
+//            in the cooldown fires once when it ends; a pull made in a lockout
+//            is spent; a trigger held through a swap or a death fires nothing
+//            until it is released; a click shorter than a frame still fires.
+//            The AR, sniper and pistol still repeat at their own interval
+//   crosshair  (next, through the game's own loop: main.js resolveAim sets
 //            combat.aimPoint, then Combat.fire) a rigless body stands on the
 //            player's face, the crosshair is put on its chest or its centre,
 //            and a blast fired at 1.5 to 10 m kills every time; an AR round's
@@ -62,7 +68,9 @@ try {
   await page.goto(`${base}/?map=blocks&seed=1a2b3c4d&class=breacher`)
   await page.waitForFunction(() => globalThis.BR && BR.world, null, { timeout: 20000 })
   // The game's own loop, first; run() stops it and drives a fake room.
+  const trig = await page.evaluate(runTrigger)
   const real = await page.evaluate(runReal)
+  real.unshift(...trig)
   report = await page.evaluate(run)
   report.results.unshift(...real)
   for (const e of errors) say(false, `page error: ${e}`)
@@ -88,6 +96,124 @@ function table(t) {
     'dist ' + names.map(n => n.padEnd(15)).join('')]
   for (const d of t.dists) lines.push(String(d).padStart(3) + ' m ' + names.map(n => cell(t.aims[n][d]).padEnd(15)).join(''))
   return lines.join('\n')
+}
+
+// Runs in the page, on the game's own loop, with real mouse events.
+async function runTrigger() {
+  const { weapon } = await import('/src/combat.js')
+  const { player: p, combat: c, input, CFG } = BR
+  const out = []
+  const frame = () => new Promise(r => { BR.onFrame = () => { BR.onFrame = null; r() } })
+  const frames = async n => { for (let i = 0; i < n; i++) await frame() }
+  const wait = async ms => { const t = performance.now(); while (performance.now() - t < ms) await frame() }
+  input.suppressGate = true
+  await frames(4)
+  let big = 0; BR.world.stars.forEach((s, k) => { if (s.userData.radius > BR.world.stars[big].userData.radius) big = k })
+  p.spawn(BR.world.stars[big])
+  await frames(20)
+
+  c.bodies = []
+  const onFire = c.onFire, fx = c.fx, locked = input.locked
+  const shots = []
+  c.onFire = w => shots.push({ t: performance.now(), name: w.name })
+  c.fx = null
+  const ev = type => document.dispatchEvent(new MouseEvent(type, { button: 0 }))
+  const press = () => { input.locked = true; ev('mousedown') }
+  const release = () => { ev('mouseup'); input.locked = locked }
+  const fresh = async i => {
+    release(); await frames(2)
+    c.selectWeapon(i)
+    for (const w of c.weapons) { w.cooldown = 0; w.heat = 0; w.locked = false }
+    shots.length = 0
+    await frames(2)
+  }
+  const test = async (name, fn) => {
+    try { const r = await fn(); out.push({ name, ok: r.ok, detail: r.detail }) }
+    catch (e) { out.push({ name, ok: false, detail: 'threw: ' + e.message }) }
+    release(); c.down = false
+  }
+  const sg = c.weapons[0]
+
+  try {
+    await test('shotgun: holding the button for 2.5 s is one blast', async () => {
+      await fresh(0); press(); await wait(2500); release()
+      return { ok: shots.length === 1, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: pulled in the cooldown and held, fires once when it ends, no more', async () => {
+      await fresh(0); sg.cooldown = 0.6
+      const t0 = performance.now(); press(); await wait(2200); release()
+      const at = shots.length ? shots[0].t - t0 : -1
+      return { ok: shots.length === 1 && at >= 450, detail: `${shots.length} blasts, the first ${at.toFixed(0)} ms after the pull (cooldown 600)` }
+    })
+    await test('shotgun: pulled in a lockout and held, nothing when it ends', async () => {
+      await fresh(0); sg.heat = 1; sg.locked = true
+      press(); await wait(2500)
+      const ended = !sg.locked
+      release()
+      return { ok: ended && shots.length === 0, detail: `${shots.length} blasts, lockout ${ended ? 'ended' : 'NEVER ENDED'} in the window` }
+    })
+    await test('shotgun: released, then pulled again, is a second blast', async () => {
+      await fresh(0); press(); await frames(3); release(); await frames(3); sg.cooldown = 0; press(); await frames(3); release()
+      return { ok: shots.length === 2, detail: `${shots.length} blasts` }
+    })
+    for (const gun of ['PISTOL', 'AR']) await test(`shotgun: ${gun} trigger held, swapped to the shotgun with it down, no blast until released and pulled again`, async () => {
+      const keep = c.weapons[1]
+      c.weapons[1] = weapon(gun)
+      try {
+        await fresh(1); press(); await wait(500)
+        const before = shots.filter(s => s.name === gun).length
+        c.selectWeapon(0); sg.cooldown = 0
+        await wait(1500)
+        const held = shots.filter(s => s.name === 'SHOTGUN').length
+        release(); await frames(3); sg.cooldown = 0; press(); await frames(3); release()
+        const after = shots.filter(s => s.name === 'SHOTGUN').length
+        return { ok: before > 0 && held === 0 && after === 1, detail: `${gun} rounds ${before}, shotgun blasts while still held ${held}, after the new pull ${after}` }
+      } finally { c.weapons[1] = keep; c.selectWeapon(0) }
+    })
+    await test('shotgun: a click shorter than a frame (down and up between frames) still fires', async () => {
+      await fresh(0); press(); release(); await frames(4)
+      return { ok: shots.length === 1, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: a click shorter than a frame, straight after a held one, still fires', async () => {
+      await fresh(0); press(); await frames(3); sg.cooldown = 0; release(); press(); release(); await frames(4)
+      return { ok: shots.length === 2, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: held through a death and the respawn, nothing', async () => {
+      await fresh(0); c.down = true; press(); await frames(3)
+      c.down = false; sg.cooldown = 0; await wait(1200); release()
+      return { ok: shots.length === 0, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: a click made while dead leaves no blast for the respawn', async () => {
+      await fresh(0); c.down = true; press(); release(); await frames(3)
+      c.down = false; sg.cooldown = 0; await wait(600)
+      return { ok: shots.length === 0, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: a click made as the menu came up leaves no blast behind', async () => {
+      await fresh(0); press(); release()
+      document.dispatchEvent(new Event('pointerlockchange'))
+      await wait(600)
+      return { ok: shots.length === 0, detail: `${shots.length} blasts` }
+    })
+    // The others: held, still a stream at the gun's own interval.
+    for (const [name, want] of [['AR', CFG.fireInterval], ['PISTOL', CFG.pistolInterval], ['SNIPER', CFG.sniperInterval]]) {
+      await test(`${name}: held, repeats at its own interval (${want} s)`, async () => {
+        const keep = c.weapons[1]
+        c.weapons[1] = weapon(name)
+        try {
+          await fresh(1); press(); await wait(want * 1000 * 4.5 + 300); release()
+          const gaps = shots.slice(1).map((s, i) => s.t - shots[i].t)
+          return {
+            ok: shots.length >= 4 && Math.min(...gaps) >= want * 1000 * 0.75,
+            detail: `${shots.length} rounds, gaps ${gaps.map(g => g.toFixed(0)).join(' ')} ms`,
+          }
+        } finally { c.weapons[1] = keep; c.selectWeapon(0) }
+      })
+    }
+  } finally {
+    c.onFire = onFire; c.fx = fx; input.locked = locked; input.suppressGate = false; c.down = false
+    for (const w of c.weapons) { w.cooldown = 0; w.heat = 0; w.locked = false }
+  }
+  return out
 }
 
 // Runs in the page, on the game's own loop: nothing here copies resolveAim.
@@ -281,48 +407,45 @@ async function run() {
   })
 
   // --- reach ---------------------------------------------------------------
-  for (const d of [3, 4, 6, 8, 10, 14, 18, 22]) await check(`chest aim at ${d} m: every blast kills (>= 100)`, () => {
+  for (const d of [3, 4, 6, 8, 10, 14, 18, 22, 24]) await check(`chest aim at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'chest'); return { ok: s.min >= 100, detail: span(s) }
   })
-  for (const d of [4, 6, 8, 10, 14, 18, 22]) await check(`body-centre aim at ${d} m: every blast kills (>= 100)`, () => {
+  for (const d of [4, 6, 8, 10, 14, 18, 20]) await check(`body-centre aim at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'centre'); return { ok: s.min >= 100, detail: span(s) }
   })
-  // Past 14 m the ring is wide enough that a pellet can reach the chest of a body
-  // aimed low, and one chest pellet with nine limb ones is 28 + 9 x 8.4 = 104.
-  await check('leg aim (0.6 m below the centre), 2 to 14 m every metre: no blast kills (< 100)', () => {
+  await check('leg aim (0.6 m below the centre), 2 to 46 m every metre: no blast kills (< 100)', () => {
     const bad = []
-    for (let d = 2; d <= 14; d++) { const s = sample(d, 'leg'); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
+    for (let d = 2; d <= 46; d++) { const s = sample(d, 'leg'); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
     return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
   })
-  await check('chest aim at 30 m: every blast kills (>= 100), the card says so', () => {
-    const s = sample(30, 'chest'); return { ok: s.min >= 100, detail: span(s) }
+  await check('chest aim at 25 m: every blast kills (>= 100), the card says so', () => {
+    const s = sample(25, 'chest'); return { ok: s.min >= 100, detail: span(s) }
   })
-  await check('chest aim at 36 m: two or three blasts (34..99 each)', () => {
-    const s = sample(36, 'chest'); return { ok: s.min >= 34 && s.max <= 99, detail: span(s) }
+  await check('chest aim at 28 m: no blast kills (< 100)', () => {
+    const s = sample(28, 'chest'); return { ok: s.max < 100, detail: span(s) }
   })
-  await check('chest aim at 44 m: a wound (< 45)', () => {
-    const s = sample(44, 'chest'); return { ok: s.max < 45, detail: span(s) }
+  await check('chest aim at 36 m: a wound, several blasts (< 45)', () => {
+    const s = sample(36, 'chest'); return { ok: s.max < 45, detail: span(s) }
   })
-  await check('chest aim at 54 m: a scratch (< 25)', () => {
-    const s = sample(54, 'chest'); return { ok: s.max < 25, detail: span(s) }
+  await check('chest aim at 44 m: a scratch (< 25)', () => {
+    const s = sample(44, 'chest'); return { ok: s.max < 25, detail: span(s) }
   })
-  await check('chest aim at 70 m: no hit at all', () => {
-    const s = sample(70, 'chest'); return { ok: s.maxCalls === 0, detail: span(s) }
+  await check('chest aim at 50 m: no hit at all', () => {
+    const s = sample(50, 'chest'); return { ok: s.maxCalls === 0, detail: span(s) }
   })
   // The blast's centre beside the chest, not on it: the body's 1.1 m sphere is
   // mostly air, and a blast that only grazes it must not kill.
-  // Two ring pellets on the chest kill from 25 m (102), the same reason as the legs.
-  await check('blast 0.8 m to the side of the chest: never kills, 2 to 22 m every metre', () => {
+  await check('blast 0.8 m to the side of the chest: never kills, 2 to 46 m every metre', () => {
     const bad = []
-    for (let d = 2; d <= 22; d++) { const s = sample(d, 'chest', 0.8); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
+    for (let d = 2; d <= 46; d++) { const s = sample(d, 'chest', 0.8); if (s.max >= 100) bad.push(`${d} m ${span(s)}`) }
     return { ok: bad.length === 0, detail: bad.join('; ') || 'all under 100' }
   })
   for (const d of [2, 4]) await check(`blast 0.5 m to the side of the chest at ${d} m: every blast kills (>= 100)`, () => {
     const s = sample(d, 'chest', 0.5); return { ok: s.min >= 100, detail: span(s) }
   })
-  for (const aim of ['chest', 'centre']) await check(`${aim} aim: mean damage never rises with distance (2..64 m)`, () => {
+  for (const aim of ['chest', 'centre']) await check(`${aim} aim: mean damage never rises with distance (2..46 m)`, () => {
     const m = []
-    for (let d = 2; d <= 64; d += 2) m.push(sample(d, aim).mean)
+    for (let d = 2; d <= 46; d += 2) m.push(sample(d, aim).mean)
     const bad = m.map((v, i) => i && v > m[i - 1] + 2 ? `${2 * i + 2} m ${f1(v)} > ${f1(m[i - 1])}` : null).filter(Boolean)
     return { ok: bad.length === 0, detail: bad.join('; ') || m.map(f1).join(' ') }
   })
@@ -405,7 +528,7 @@ async function run() {
   // says, so a fractional total could predict a kill that did not happen.
   await check('every onBodyHit damage is a whole number, every distance of the table', () => {
     const bad = []
-    for (const aim of Object.keys(AIMS)) for (const d of [2, 3, 4, 6, 8, 10, 14, 18, 22, 26, 30, 36, 44, 54, 64, 70]) {
+    for (const aim of Object.keys(AIMS)) for (const d of [2, 3, 4, 6, 8, 10, 14, 18, 22, 26, 30, 36, 44, 46, 50, 70]) {
       const s = sample(d, aim)
       if (s.frac || s.tot.some(t => !Number.isInteger(t))) bad.push(`${aim} ${d} m`)
     }
@@ -416,7 +539,7 @@ async function run() {
     CFG.shotgunNear = CFG.shotgunFar + 5
     try {
       const all = []
-      for (const d of [2, 20, 40, 60, 70]) for (let i = 0; i < 10; i++) all.push(...blast(w, [at('t', d, 'chest')]).hits.map(h => h.damage))
+      for (const d of [2, 20, 40, 44, 50]) for (let i = 0; i < 10; i++) all.push(...blast(w, [at('t', d, 'chest')]).hits.map(h => h.damage))
       const bad = all.filter(x => !Number.isFinite(x) || x <= 0)
       return { ok: bad.length === 0, detail: `${all.length} hits, bad ${bad.join(',')}` }
     } finally { CFG.shotgunNear = near }
@@ -470,7 +593,7 @@ async function run() {
 
   // --- the table ----------------------------------------------------------
   try {
-    const dists = [...new Set([2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 26, 30, 36, 44, 54, 64, 70])].sort((a, b) => a - b)
+    const dists = [...new Set([2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 25, 26, 28, 30, 36, 44, 46, 50])].sort((a, b) => a - b)
     const aims = {}
     for (const aim of Object.keys(AIMS)) {
       aims[aim] = {}

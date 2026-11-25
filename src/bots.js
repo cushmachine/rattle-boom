@@ -32,7 +32,7 @@ const VIEW_COS = Math.cos(55 * Math.PI / 180)
 const NEAR = 12            // m: close enough to notice in any direction
 const CLOSE = 8            // m: an enemy this close is the target, whoever else is shooting
 const SIDEARM = 12         // m: an enemy this close, seen or not, and a Marksman has the pistol out
-const BREACH = 32          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it
+const BREACH = 26          // m: a Breacher has the shotgun out inside this and the pistol past it, and closes on a target past it
 const TURN = 3             // rad/s of aim a bot can sweep while gripping a rock (5.5 until
                            // 2026-10-08: "way too good, i get killed so fast")
 const FLY_TURN = 3.2       // rad/s of body it can twist in flight
@@ -272,7 +272,7 @@ export class Bot {
       if (this.burst > 0) {
         this.burst -= dt
         const w = this.weapon
-        // A shotgun holds fire past its range: at 60 m the pellets are spent.
+        // A shotgun holds fire past its range: past shotgunFar the pellets are spent.
         if ((w.heat + w.heatRate < 1 || w.hitscan) && (!w.pellets || tgt.player.pos.distanceTo(p.pos) <= CFG.shotgunFar)) {
           inp.firing = true
           if (trigger(w)) {

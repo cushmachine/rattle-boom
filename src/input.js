@@ -14,6 +14,7 @@ export class Input {
     this.locked = document.pointerLockElement === canvas
     this.suppressGate = false // tuning panel is up: the cursor is free, but it is not the menu
     this.firing = false
+    this.pulled = false       // a mousedown since the last read, so a click shorter than a frame still counts
     this.ads = false          // right mouse held: zoom
     this.onJump = () => {}
     this.onToggleTune = () => {}
@@ -27,11 +28,11 @@ export class Input {
     // `locked` — see the loop there.
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas
-      if (!this.locked) { this.keys.clear(); this.firing = false; this.ads = false }
+      if (!this.locked) { this.keys.clear(); this.firing = false; this.pulled = false; this.ads = false }
     })
 
     document.addEventListener('mousedown', e => {
-      if (this.locked && e.button === 0) this.firing = true
+      if (this.locked && e.button === 0) this.firing = this.pulled = true
       if (this.locked && e.button === 2) this.ads = true // held, not toggled
     })
     document.addEventListener('mouseup', e => {

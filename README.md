@@ -236,7 +236,7 @@ the rock table rather than the seed.
 | `WASD` | crawl across the surface you're gripping; in flight, a weak thruster: A/D across the screen, W/S up and down it (since 2026-11-24; a key still held from the crawl when you jump counts only once you let it go). A flare burns on the far side for A/D, both sides for W/S |
 | `SHIFT` | hold to walk — running (`runSpeed` times the crawl) is the default; legs and stride rate follow |
 | mouse | aim (attached) / rotate your body (flying) — no pitch stop, twist any way |
-| `LMB` | fire (hold for auto) |
+| `LMB` | fire (hold for auto; the shotgun is semi-auto, one blast a pull) |
 | `RMB` | hold to zoom: first person, 1.75x on the AR, 4x on the sniper, 1.4x on the pistol, 1.2x on the shotgun |
 | `1` / `2` / wheel | your main / the pistol (your class decides the main) |
 | `C` | swap class for your next life — Assault, Marksman and Breacher in turn; dead is the free moment |
@@ -360,26 +360,31 @@ The four guns differ in kind (see the weapons block in `config.js`):
   slug with an orange-hot trail, where the AR's is a long thin cyan needle,
   and its report is a dry single crack, not the AR's rattle.
 - **Shotgun** — the sniper's opposite: ten hitscan pellets in a cone of 1.75
-  degrees either side, one blast every 0.9 s, five held before it locks. The
+  degrees either side, one blast every 0.9 s, one blast a pull (semi-auto: holding the button
+  gives no second; a pull made in the cooldown fires when it ends, one made in a
+  lockout is lost, and a button held through a swap or a respawn waits for a
+  new pull), five pulls inside the heat window before it locks. The
   pattern is fixed and only rolls, so the one-hit kill is a distance you learn
   and not a dice roll. A pellet does 28 to the **upper body** (a 0.46 m sphere
   on the chest bone, and the head sphere) and 0.30 of it to anything else; full
-  out to 22 m, then falling to nothing at 64 m, where a pellet stops. There is
+  out to 12 m, then falling to nothing at 46 m, where a pellet stops. One
+  blast to the chest kills out to 25 m. There is
   no headshot bonus. The pellets that meet one body are summed into one hit, so
   the wire, the hit tick and the spray see one event. Ten limb pellets are 84,
   on purpose: the hit sphere is 1.1 m and mostly air, so a blast with nothing on
   the upper body never kills. One chest pellet and nine limb ones is 104, and does.
-  Damage a blast, mean of 30 on the real rig (100 kills):
+  Damage a blast, mean of 40 on the real rig (100 kills):
 
-  | aimed at | 2 m | 6 m | 10 m | 14 m | 18 m | 22 m | 26 m | 30 m | 36 m | 44 m | 54 m |
-  |---|---|---|---|---|---|---|---|---|---|---|---|
-  | chest | 280 | 280 | 280 | 280 | 165 | 162 | 144 | 117 | 55 | 32 | 14 |
-  | body centre | 280 | 244 | 211 | 186 | 169 | 152 | 124 | 104 | 84 | 31 | 16 |
-  | legs | 84 | 84 | 84 | 84 | 76 | 87 | 75 | 65 | 44 | 25 | 9 |
-  | 0.5 m to the side | 109 | 134 | 145 | 144 | 127 | 114 | 95 | 69 | 49 | 24 | 8 |
+  | aimed at | 2 m | 6 m | 10 m | 14 m | 18 m | 22 m | 26 m | 30 m | 36 m | 44 m | 46 m | 50 m |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | chest | 280 | 280 | 280 | 272 | 144 | 119 | 97 | 72 | 28 | 5 | 2 | 0 |
+  | body centre | 280 | 244 | 219 | 185 | 150 | 117 | 87 | 65 | 40 | 6 | 2 | 0 |
+  | legs | 84 | 84 | 84 | 81 | 75 | 63 | 50 | 39 | 24 | 5 | 1 | 0 |
+  | 0.5 m to the side | 115 | 147 | 150 | 140 | 117 | 90 | 66 | 44 | 23 | 5 | 1 | 0 |
 
   Spread down 30%, range and damage doubled on 2026-11-25, after the first
-  playtest. `tools/shotgun-check.mjs` holds these lines, through the game's own
+  playtest; then full damage cut from 22 m to 12 and reach from 64 m to 46, and
+  the gun made semi-auto, after the second (past 20 m it was a bit op). `tools/shotgun-check.mjs` holds these lines, through the game's own
   crosshair. Dials: `shotgun*` in `config.js`.
 
 **The shotgun is shouldered by its own pose** (`_brace` in `player.js`): butt in
@@ -409,7 +414,7 @@ on the swap, and goes red and blinks with the heat bar when that gun locks.
 
 All four overheat. Nothing cools while the trigger is live; let go for a third of a
 second and it vents, and a locked-out gun vents faster. The AR locks after 22
-rounds held and is out for about a second, the shotgun after 5 blasts and 1.9 s. Heat is per gun, so swapping is the
+rounds held and is out for about a second, the shotgun after 5 blasts (five separate pulls) and 1.9 s. Heat is per gun, so swapping is the
 other way out.
 
 A round through the head (a 0.3 m sphere on the head bone) does double damage:
@@ -563,7 +568,7 @@ cheating at your game. It is the first thing to revisit if rooms ever go public.
 same crawl, jump, flight and guns with the same heat, so a bot cannot do
 anything you cannot. They carry their class's two guns and no other: an
 Assault bot keeps the AR, a Marksman snipes past 30 m and draws the pistol
-inside it, a Breacher has the shotgun out inside about 32 m of its target and the pistol
+inside it, a Breacher has the shotgun out inside about 26 m of its target and the pistol
 past it, and makes for rocks nearer that target, and any of them swaps when the gun in its
 hands locks. Close in, the
 fight in front of it wins (2026-11-16): an enemy it can see inside 8 m is its
