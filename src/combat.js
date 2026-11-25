@@ -452,16 +452,16 @@ export class Combat {
     if (!p) return player.aimDir
     _conv.copy(p).sub(this.shotOrigin(player))
     const d = _conv.length()
-    // Under 2 m, or well off to the side, it is a rock or wall between the lens
+    // Too near, or well off to the side, it is a rock or wall between the lens
     // and the body, not something to aim at. A body is: a point blank shot flies
     // to it, however near, because the body's own aim runs parallel to the
     // camera's and well under it. And the camera sits high and looks steeply
     // down at a body this close, so the line to it is 60 deg or more off that
-    // aim. Past 78 deg (dot under 0.2 d) it is refused all the same: with bodies
-    // overlapping and the boom pulled in, the point the crosshair converges on
-    // can sit almost over the shooter, and a round sent there goes straight up.
-    const body = this.aimBody
-    if (d < (body ? 0.05 : 2) || _conv.dot(player.aimDir) < d * (body ? 0.2 : 0.5)) return player.aimDir
+    // aim. Past 78 deg it is refused all the same: with bodies overlapping and
+    // the boom pulled in, the point the crosshair converges on can sit almost
+    // over the shooter, and a round sent there goes straight up.
+    const minD = this.aimBody ? 0.05 : 2, minDot = this.aimBody ? 0.2 : 0.5
+    if (d < minD || _conv.dot(player.aimDir) < d * minDot) return player.aimDir
     return _conv.divideScalar(d)
   }
 
