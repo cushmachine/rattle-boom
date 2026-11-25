@@ -477,7 +477,9 @@ export const CFG = {
   // or the head) or a limb, and falls off linearly from shotgunNear to nothing
   // at shotgunFar. Every pellet that meets one body is summed into ONE hit.
   // 2026-11-25, after the first playtest: spread down 30%, range and damage doubled.
-  shotgunInterval: 0.9,   // s between blasts, one a pull. Slow: a miss is a lost second
+  shotgunInterval: 0.9,   // s between blasts, one a pull (one made in the
+                          // cooldown fires when it ends IF the button is still down; a tap let go
+                          // before then is lost). Slow: a miss is a lost second
   shotgunPelletDamage: 28, // per pellet, before zone and range. Ten is 280
   shotgunLimb: 0.30,      // of a pellet's damage when it meets an arm or a leg. Ten limb
                           // pellets are 84, so a blast with nothing on the upper body never
@@ -489,7 +491,7 @@ export const CFG = {
   shotgunNear: 12,        // m. Full damage out to here, then it falls off. 2026-11-25, playtest 2:
                           // past 20 m it was a bit op, so 22 and 64 became 12 and 46
   shotgunFar: 46,         // m. Damage is nothing here and a pellet goes no further
-  shotgunHeat: 0.3,       // per blast, of a pool of 1. Five pulls lock it
+  shotgunHeat: 0.3,       // per blast, of a pool of 1. Five in a row, as fast as it fires, lock it
   shotgunCool: 0.3,       // /s shed once shotgunCoolDelay has passed
   shotgunCoolDelay: 0.6,  // s after the last blast before it starts shedding
   adsZoomShotgun: 1.2,    // barely a sight: it is a gun for being close

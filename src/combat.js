@@ -211,6 +211,7 @@ export class Combat {
     this.sinceHit = 1e3    // big, so a fresh session isn't mid-regen
     this.down = false
     this.downFor = 0
+    this.lives = 0         // revives so far: main.js spends a held pull on each
     this.taken = 0         // total damage this life, for the HUD/tests
     this.onDamage = null   // fn(fromWorldPos) — main.js draws flash + direction
     this.onRespawn = null  // fn() — main.js owns player.spawn, Combat does not
@@ -346,6 +347,7 @@ export class Combat {
     this.sinceHit = 1e3
     this.down = false
     this.downFor = 0
+    this.lives++
     this.taken = 0
     // Dying hands you a cool weapon. Coming back locked out is a punishment for
     // the death you already paid for.
@@ -457,10 +459,12 @@ export class Combat {
     // to it, however near, because the body's own aim runs parallel to the
     // camera's and well under it. And the camera sits high and looks steeply
     // down at a body this close, so the line to it is 60 deg or more off that
-    // aim. Past 78 deg it is refused all the same: with bodies overlapping and
-    // the boom pulled in, the point the crosshair converges on can sit almost
-    // over the shooter, and a round sent there goes straight up.
-    const minD = this.aimBody ? 0.05 : 2, minDot = this.aimBody ? 0.2 : 0.5
+    // aim. Past 78 deg it is refused all the same, but only inside 2 m: with
+    // bodies overlapping and the boom pulled in, the point the crosshair
+    // converges on can sit almost over the shooter, and a round sent there goes
+    // straight up. Further out an enemy to the side is a target, not an overlap.
+    let minD = 2, minDot = 0.5
+    if (this.aimBody) { minD = 0.05; minDot = d < 2 ? 0.2 : 0 }
     if (d < minD || _conv.dot(player.aimDir) < d * minDot) return player.aimDir
     return _conv.divideScalar(d)
   }

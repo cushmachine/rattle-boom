@@ -338,7 +338,7 @@ carries both mains.
 
 - **Assault** — the AR and the pistol.
 - **Marksman** — the sniper and the pistol.
-- **Breacher** (on trial, 2026-11-24) — the shotgun and the pistol.
+- **Breacher** (2026-11-25) — the shotgun and the pistol.
 
 After that it is `C`, any time in the game. It is for your **next life**:
 it lands at your next spawn (a death, `R`, a new round) and never mid-life.
@@ -361,9 +361,11 @@ The four guns differ in kind (see the weapons block in `config.js`):
   and its report is a dry single crack, not the AR's rattle.
 - **Shotgun** — the sniper's opposite: ten hitscan pellets in a cone of 1.75
   degrees either side, one blast every 0.9 s, one blast a pull (semi-auto: holding the button
-  gives no second; a pull made in the cooldown fires when it ends, one made in a
-  lockout is lost, and a button held through a swap or a respawn waits for a
-  new pull), five pulls inside the heat window before it locks. The
+  gives no second; a pull made in the cooldown fires when it ends if the button is
+  still down, a tap let go before then is lost, one made in a lockout is lost, and
+  a button held through a swap or a respawn waits for a new pull), five in a row,
+  as fast as it fires, before it locks (a gap over about 1 s sheds enough heat to
+  keep it open). The
   pattern is fixed and only rolls, so the one-hit kill is a distance you learn
   and not a dice roll. A pellet does 28 to the **upper body** (a 0.46 m sphere
   on the chest bone, and the head sphere) and 0.30 of it to anything else; full
@@ -414,7 +416,7 @@ on the swap, and goes red and blinks with the heat bar when that gun locks.
 
 All four overheat. Nothing cools while the trigger is live; let go for a third of a
 second and it vents, and a locked-out gun vents faster. The AR locks after 22
-rounds held and is out for about a second, the shotgun after 5 blasts (five separate pulls) and 1.9 s. Heat is per gun, so swapping is the
+rounds held and is out for about a second, the shotgun after 5 blasts (five separate pulls, as fast as it fires) and 1.9 s. Heat is per gun, so swapping is the
 other way out.
 
 A round through the head (a 0.3 m sphere on the head bone) does double damage:

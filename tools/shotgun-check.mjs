@@ -112,6 +112,7 @@ async function runTrigger() {
   p.spawn(BR.world.stars[big])
   await frames(20)
 
+  const bodies = c.bodies
   c.bodies = []
   const onFire = c.onFire, fx = c.fx, locked = input.locked
   const shots = []
@@ -183,6 +184,18 @@ async function runTrigger() {
       c.down = false; sg.cooldown = 0; await wait(1200); release()
       return { ok: shots.length === 0, detail: `${shots.length} blasts` }
     })
+    await test('shotgun: held in the cooldown through a round respawn (no death), nothing', async () => {
+      await fresh(0); sg.cooldown = 0.6; press(); await frames(3)
+      c.onRespawn?.(); c.revive(); await wait(1200); release()
+      return { ok: shots.length === 0, detail: `${shots.length} blasts` }
+    })
+    await test('shotgun: pulled, swapped to the shotgun in the same frame, held: nothing until released and pulled', async () => {
+      await fresh(1); press(); c.selectWeapon(0); sg.cooldown = 0
+      await wait(1200)
+      const held = shots.length
+      release(); await frames(3); sg.cooldown = 0; press(); await frames(3); release()
+      return { ok: held === 0 && shots.length === 1, detail: `blasts while held ${held}, after the new pull ${shots.length - held}` }
+    })
     await test('shotgun: a click made while dead leaves no blast for the respawn', async () => {
       await fresh(0); c.down = true; press(); release(); await frames(3)
       c.down = false; sg.cooldown = 0; await wait(600)
@@ -210,7 +223,7 @@ async function runTrigger() {
       })
     }
   } finally {
-    c.onFire = onFire; c.fx = fx; input.locked = locked; input.suppressGate = false; c.down = false
+    c.bodies = bodies; c.onFire = onFire; c.fx = fx; input.locked = locked; input.suppressGate = false; c.down = false
     for (const w of c.weapons) { w.cooldown = 0; w.heat = 0; w.locked = false }
   }
   return out
@@ -289,7 +302,9 @@ async function runReal() {
       target.player.pos.copy(cam.position).addScaledVector(f, -wf + Math.sqrt(disc)).addScaledVector(up, -h)
       await frames(3)
       const on = c.traceRay(cam.position, new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), 'me').body === target
-      close.push({ d, h, on, blocked: BR.aimNow().shotBlocked })
+      // And a shot along shotDir really lands, or "not blocked" could pass on a miss.
+      const hitBody = c.trace(p).body === target
+      close.push({ d, h, on, hitBody, blocked: BR.aimNow().shotBlocked })
     }
   } finally {
     c.bodies = bodies; c.onBodyHit = onHit; c.onFire = onFire; c.fx = fx; input.suppressGate = false
@@ -305,9 +320,9 @@ async function runReal() {
   }
   const placed = [1, 1.25, 1.5, 2].map(d => close.filter(r => r.d === d))
   out.push({
-    name: 'crosshair on the upper half of a body at 1, 1.25, 1.5, 2 m, real loop: shotBlocked is false',
-    ok: placed.every(rs => rs.length > 0) && close.every(r => r.on && !r.blocked),
-    detail: placed.map((rs, i) => `${[1, 1.25, 1.5, 2][i]} m ` + (rs.length ? rs.map(r => `${r.h}${r.on ? '' : ' OFF'}${r.blocked ? ' BLOCKED' : ''}`).join(' ') : 'NOT PLACED')).join('; '),
+    name: 'crosshair on the upper half of a body at 1, 1.25, 1.5, 2 m, real loop: shotBlocked is false and the shot along shotDir hits',
+    ok: placed.every(rs => rs.length > 0) && close.every(r => r.on && r.hitBody && !r.blocked),
+    detail: placed.map((rs, i) => `${[1, 1.25, 1.5, 2][i]} m ` + (rs.length ? rs.map(r => `${r.h}${r.on ? '' : ' OFF'}${r.hitBody ? '' : ' MISS'}${r.blocked ? ' BLOCKED' : ''}`).join(' ') : 'NOT PLACED')).join('; '),
   })
   const ar = rows.filter(r => [1.5, 2, 3, 6].includes(r.d))
   out.push({
@@ -469,6 +484,17 @@ async function run() {
         if (hits.some(h => h.id === 'foe')) n++
       }
       return { ok: n === N, detail: `hit in ${n} of ${N}, dir y ${dir.y.toFixed(2)} z ${dir.z.toFixed(2)}` }
+    } finally { combat.aimPoint = null; combat.aimBody = false }
+  })
+
+  // A crosshair on an enemy off to the side: the aim is 0.5 m ahead and 5 m
+  // across, 84 deg off the body's own aim. That is a target, not an overlap.
+  await check('boom lifted, crosshair on an enemy 5 m to the side: shotDir points at it', () => {
+    const player = { pos: new V(0, 0, 0), aimDir: new V(0, 0, 1) }
+    combat.aimPoint = new V(5, 0, 0.5); combat.aimBody = true; combat.shotFrom = null
+    try {
+      const dir = combat.shotDir(player), want = new V(5, 0, 0.5).normalize()
+      return { ok: dir.dot(want) > 0.999, detail: `dir ${dir.x.toFixed(2)} ${dir.y.toFixed(2)} ${dir.z.toFixed(2)}` }
     } finally { combat.aimPoint = null; combat.aimBody = false }
   })
 

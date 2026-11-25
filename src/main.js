@@ -795,9 +795,11 @@ function showMenu(on) {
 
 // `spent` is this pull's blast already gone, or refused (a lockout), and only
 // the button coming up clears it: so a pull made in the cooldown fires once when
-// it ends, one made in a lockout is lost, and a button held through a swap or a
-// death waits for a new pull.
+// it ends IF the button is still down (a tap let go before then is lost), one
+// made in a lockout is lost, and a button held through a swap, a death or a
+// respawn waits for a new pull.
 let spent = false
+let heldGun = 0, heldLife = 0
 
 function play(dt) {
   // Dead is dead: the body still drifts where it was going, but nothing you
@@ -814,6 +816,12 @@ function play(dt) {
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // to the impact, by the match (flashHit, via its ui.onHit).
+  // A swap or a revive spends the pull: a click waiting for the cooldown must
+  // not fire in the new life or with the new gun.
+  if (combat.weaponIndex !== heldGun || combat.lives !== heldLife) {
+    heldGun = combat.weaponIndex; heldLife = combat.lives
+    input.pulled = false; spent = input.firing
+  }
   if (!input.firing || input.pulled) spent = false
   const pull = input.firing || (combat.weapon.semi && input.pulled)
   input.pulled = false
