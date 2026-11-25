@@ -93,7 +93,8 @@ function msAt(take, i) {
 
 // ------------------------------------------------------------------- render
 const files = ['ar.wav', 'ar_body.wav', 'laser_ar.ogg', 'sniper.wav', 'laser_sniper.ogg', 'sniper_boom.ogg',
-  'flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav', 'boom_0.wav', 'boom_1.wav', 'ping_0.wav', 'ping_1.wav']
+  'flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav', 'boom_0.wav', 'boom_1.wav', 'ping_0.wav', 'ping_1.wav',
+  'shotgun.wav', 'shotgun_boom.wav', 'shotgun_pump.wav']
 const samples = Object.fromEntries(files.map(f => [f, readFileSync(join(SFX, f)).toString('base64')]))
 const music = readFileSync(musicPath).toString('base64')
 
@@ -193,6 +194,14 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
       sample(v, 'sniper.wav', t, { rate: 2 * r, gain: 1.3 })
       sample(v, 'laser_sniper.ogg', t, { rate: 0.2 * r, gain: 0.16 })
       sample(v, 'sniper_boom.ogg', t, { rate: r, gain: 1.1 })
+    } else if (c.kind === 'SHOTGUN') {
+      // audio.js _shotgunSample: the blast, the AA-12 low end and a 55 -> 30 Hz
+      // sub under it, then the pump racked 0.35 s on (all as its BANK has them).
+      const v = voice({ ...c, gain: c.gain * 1.1 }, wet)
+      sample(v, 'shotgun.wav', t, { rate: r, gain: 1.5 })
+      sample(v, 'shotgun_boom.wav', t, { rate: r, gain: 0.8 })
+      tone(v, t, { f0: 55 * r, f1: 30 * r, glide: 0.25 / r, gain: 0.3, attack: 0.004, dur: 0.4 / r })
+      sample(v, 'shotgun_pump.wav', t + 0.35 / r, { rate: r, gain: 0.5 })
     } else if (c.kind === 'PISTOL') {
       const v = voice(c, wet), k = 1.6
       hiss(v, t, { type: 'highpass', f0: 2600 * r, gain: 0.55 * k, attack: 0.0003, dur: 0.012 / r, rate: 1.5 * r })

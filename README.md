@@ -395,8 +395,9 @@ built on the barrel's line so it is the same hold at every aim and in the tuck.
 Any gun with a `butt` node (`guns.js`) gets it; `braceBlade` and `braceCant` are
 its dials. It costs about 43 us a body a frame against the AR's 17.
 
-**The shotgun has no model yet**: it is the primitive in `guns.js` (`GUN_MODELS`
-has no entry for it), a stand-in until a GLB goes in `assets/guns`.
+**The shotgun is built in code**: boxes and cylinders in `guns.js`, the only gun
+without a textured model file (`GUN_MODELS` has no entry for it). A GLB in
+`assets/guns` with an entry there would replace it.
 
 **The models** (2026-11-16) are textured CC-BY guns by Frostoise on Sketchfab:
 the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper (1.12 m) and
