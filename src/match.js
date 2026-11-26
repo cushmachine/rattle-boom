@@ -75,7 +75,7 @@ export class Match {
     this.feed = []
     this.corpsed = new Map()   // id -> when its corpse was thrown, so a death throws one
     this.confirmed = new Map() // id -> when WE predicted killing it (instant confirm)
-    this.spotSent = new Map() // 'shooter>body' -> when we last sent its SPOTTER spot
+    this.spotSent = new Map() // body id -> when we last sent a SPOTTER spot on it (forgotten at its death)
     this.sendT = 0
     this.bannerT = 0
     // False until you first go in from the lobby (main.js, deploy). Until then
@@ -225,6 +225,7 @@ export class Match {
   }
 
   _drop(id) {
+    this.spotSent.delete(id)
     const a = this.avatars.get(id)
     if (a) {
       a.dispose()
@@ -328,12 +329,13 @@ export class Match {
     let killed = false
     // SPOTTER: an Assault hit lights the body for the shooter's side.
     const shooter = mine ? this.combat.cls : this.bots.get(owner)?.cls
-    if (passiveOf(shooter) === 'SPOTTER' && body.id !== owner && !this._mates(owner, body.id)) {
+    if (CFG.spotReveal > 0 && passiveOf(shooter) === 'SPOTTER' && body.id !== owner && !this._mates(owner, body.id)) {
       // Only a teammate can use it, so a deathmatch keeps it on this screen;
-      // and once per half spotReveal is enough, not once per AR round.
-      const k = owner + '>' + body.id, now = performance.now()
-      if (this.net.teamOf(owner) != null && now - (this.spotSent.get(k) ?? -1e9) > CFG.spotReveal * 500) {
-        this.spotSent.set(k, now)
+      // and once per half spotReveal is enough, not once per AR round. Keyed
+      // by the body alone: only one side can be hitting it.
+      const now = performance.now()
+      if (this.net.teamOf(owner) != null && now - (this.spotSent.get(body.id) ?? -1e9) > CFG.spotReveal * 500) {
+        this.spotSent.set(body.id, now)
         this.net.send({ t: 'spot', id: body.id, by: owner })
       }
       this._spot(body.id, owner)
@@ -363,7 +365,8 @@ export class Match {
   _spot(id, by) {
     if (by !== this.net.you && !this._mates(by, this.net.you)) return
     const t = this.avatars.get(id) ?? this.bots.get(id) // never you: neither map holds you
-    if (t) t.spotUntil = performance.now() + CFG.spotReveal * 1000
+    // Not on a body that is down: a spot that lands after the death would light it at respawn.
+    if (t && !t.down) t.spotUntil = performance.now() + CFG.spotReveal * 1000
   }
 
   _hit(m) {
@@ -414,6 +417,7 @@ export class Match {
   }
 
   _died(m) {
+    this.spotSent.delete(m.id) // its next life gets a fresh spot
     const at = this._posOf(m.id)
     const by = m.by ? this._posOf(m.by) : null
     // A death we predicted (_bodyHit) has had its corpse and its payout

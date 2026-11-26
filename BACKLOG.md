@@ -135,10 +135,15 @@ orientation feel good** — nothing else is worth building until that's answered
 
 - **Class passives** (2026-11-26): QUIET (Marksman), SPOTTER (Assault), LUNGE
   (Breacher); README, Passives. Shipped straight to production on Charles's word
-  ("lets buid it and ship it"), checked by bot matches but not yet played. To
-  decide once played: whether QUIET makes marksman bots too hard to find (bots
-  lose the shot as a cue), SPOTTER's 4 s and whether it is worth having in a
-  Deathmatch where it lights only your own screen, LUNGE's 1.25x.
+  ("lets buid it and ship it"), checked by bot matches but not yet played.
+  Bots only, two of each class, four 4-minute matches on BLOCKS and LANE
+  (`tools/class-sim.mjs`), kills per death before -> after: Marksman 0.69 ->
+  1.00, Assault 1.23 -> 1.28, Breacher 1.12 -> 0.74. The Breacher's drop is
+  QUIET's doing, not LUNGE's (with lungeBoost 1 it was no better): bots no
+  longer turn on a sniper's shot, and hunting snipers is the Breacher's job.
+  SPOTTER does not show in these numbers: bots do not use it. To decide once
+  played: whether QUIET is too strong, SPOTTER's 4 s and whether it is worth
+  having in a Deathmatch where it lights only your own screen, LUNGE's 1.25x.
 - ~~**Shotgun / Breacher.**~~ Kept 2026-11-25 ("feels good to me now ... played
   some assault for contrast and they feel pretty equal"). A tap let go inside the
   0.9 s cooldown is still dropped: left as is, 2026-11-25. Its model is LesikStory's
