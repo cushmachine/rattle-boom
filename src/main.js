@@ -3,7 +3,7 @@ import { CFG, TUNABLES } from './config.js'
 import { World, CYAN, AMBER } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
-import { Combat, CLASSES } from './combat.js'
+import { Combat, CLASSES, passiveOf } from './combat.js'
 import { attachModel, bodyReady } from './model.js'
 import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
@@ -395,9 +395,11 @@ const loadout = wireLoadout(wantClass, c => {
 })
 const applyClass = () => {
   if (combat.cls !== wantClass) combat.setClass(wantClass)
+  player.passive = passiveOf(combat.cls)
   drawClassNote()
 }
 combat.setClass(wantClass)
+player.passive = passiveOf(combat.cls)
 // C cycles, through the loadout's own pick so every place that shows the
 // class agrees. Dead counts: the death screen is the obvious moment.
 const CLASS_KEYS = Object.keys(CLASSES)

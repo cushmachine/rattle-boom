@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Player } from './player.js'
 import { attachModel } from './model.js'
-import { makeWeapons, coolWeapon, trigger } from './combat.js'
+import { makeWeapons, coolWeapon, trigger, passiveOf } from './combat.js'
 import { nameTag, halo, revealed, dress } from './avatar.js'
 
 // AI pilots. A bot is a real Player — same crawl, same jump, same flight, same
@@ -60,6 +60,7 @@ export class Bot {
     // the pistol on 1. A bot can never draw a gun its class does not carry,
     // because it has no other gun to draw.
     this.cls = cls
+    this.player.passive = passiveOf(cls)
     this.weapons = makeWeapons(cls)
     this.wi = 0
     this.player.setWeapon(this.weapon.name)
@@ -69,6 +70,7 @@ export class Bot {
     this.player.mesh.add(this.halo)
     this.lastShot = -1e9 // for the Tactical reveal
     this.team = undefined // 0 or 1 in team mode (setTeam); a deathmatch has none
+    this.spotUntil = 0   // see avatar.js
     this.friendly = false
     this.onFire = null   // fn(weapon, origin, dir)
     this.onDied = null   // fn(by)
@@ -126,6 +128,7 @@ export class Bot {
     if (this.hp <= 0) {
       this.hp = 0
       this.down = true
+      this.spotUntil = 0 // never come back lit (avatar.js)
       this.downFor = 0
       this.player.mesh.visible = false
       this.onDied?.(by)
@@ -278,7 +281,7 @@ export class Bot {
           if (trigger(w)) {
             const origin = p.pos, dir = p.aimDir
             this.combat.shoot(origin, dir, p.muzzle(), w, this.id, false)
-            this.lastShot = performance.now()
+            if (passiveOf(this.cls) !== 'QUIET') this.lastShot = performance.now() // QUIET: a shot never gives you away
             this.onFire?.(w, origin, dir)
           }
         }
@@ -289,7 +292,7 @@ export class Bot {
     }
 
     p.update(dt, inp)
-    const shown = this.friendly || revealed(this.lastShot, performance.now())
+    const shown = revealed(this, performance.now())
     this.tag.visible = shown
     this.halo.visible = shown
     this.tag.position.copy(p.pos).addScaledVector(_up.set(0, 1, 0).applyQuaternion(p.orient), 1.0)

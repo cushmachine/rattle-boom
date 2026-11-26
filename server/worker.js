@@ -344,10 +344,11 @@ export class Room extends DurableObject {
 
       default:
         // Everything else is the clients talking to each other, except what
-        // only this object says (net.js takes those on trust), and a hit has
-        // to come from whoever owns its shooter: no crediting somebody else.
+        // only this object says (net.js takes those on trust), and a hit or a
+        // spot has to come from whoever owns its shooter: no crediting, or
+        // lighting up, somebody else.
         if (SERVER_ONLY.has(msg.t)) return
-        if (msg.t === 'hit' && !this._owns(me, String(msg.by))) return
+        if ((msg.t === 'hit' || msg.t === 'spot') && !this._owns(me, String(msg.by))) return
         msg.from = me.id
         this._send(ws, msg)
     }
