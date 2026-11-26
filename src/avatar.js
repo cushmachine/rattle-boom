@@ -67,6 +67,7 @@ export class Avatar {
     this.halo = halo()
     this.player.mesh.add(this.halo)
     this.lastShot = -1e9 // when it last fired (match.js), for the Tactical reveal
+    this.spotUntil = 0 // performance.now() ms an Assault spot lasts to (match.js _spot)
     this.friendly = false // a teammate's tag and glow never hide (setTeam)
   }
 
@@ -150,13 +151,14 @@ export class Avatar {
     if (this.weapon !== cur.w) { this.weapon = cur.w; p.setWeapon(cur.w) }
     this.firing = cur.f
     this.down = b[b.length - 1].d
+    if (this.down) this.spotUntil = 0 // hpRespawn is shorter than spotReveal: never come back lit
 
     p._pose(dt, { firing: this.firing })
     p.mesh.position.copy(p.pos)
     p.mesh.quaternion.copy(p.orient)
     const gone = this.down || this.hideUntil > now
     p.mesh.visible = !gone
-    const shown = this.friendly || revealed(this.lastShot, now)
+    const shown = revealed(this, now)
     this.tag.visible = !gone && shown
     this.halo.visible = shown
     // Over the head along the body's own up — there is no world up to use.
@@ -177,12 +179,14 @@ export class Avatar {
 }
 
 /**
- * Should a body that last fired at `lastShot` (ms) be labelled at `now`? Your
- * tag and glow show only for CFG.tagReveal seconds after you fire, so you can
- * hide, and shooting gives you away. 0 shows them always.
+ * Should body `o` (an Avatar or a Bot) be labelled at `now` (ms)? A teammate
+ * always is. An enemy's tag and glow show only for CFG.tagReveal seconds after
+ * it fires, so you can hide, and shooting gives you away (0 shows them
+ * always); or until `spotUntil`, while one of your side's Assaults has it
+ * spotted (match.js _spot).
  */
-export function revealed(lastShot, now) {
-  return !(CFG.tagReveal > 0) || now - (lastShot ?? -1e9) < CFG.tagReveal * 1000
+export function revealed(o, now) {
+  return o.friendly || !(CFG.tagReveal > 0) || now - o.lastShot < CFG.tagReveal * 1000 || now < o.spotUntil
 }
 
 /**

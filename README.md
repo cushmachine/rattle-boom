@@ -201,7 +201,8 @@ alternative beside the old "Arena" one, won outright, and became the game:
   moved too many pixels a frame at browser frame rates;
 - the AR kills in five rounds (20 damage, was 7), so whoever sees first wins;
 - enemy name tags and glows show only for 2 s after that player fires
-  (`tagReveal`), so you can hide, and firing gives you away. And any tag or
+  (`tagReveal`), so you can hide, and firing gives you away (a Marksman's
+  never do, and an Assault's hit lights one up: see Passives). And any tag or
   glow, a teammate's too, shows only while the camera has a straight line to
   the head or the body's centre (main.js hideUnseenTags, 2026-11-23): a tag is
   drawn above the head on screen, so with nothing more than the depth test a
@@ -336,9 +337,30 @@ the screen. No scope overlay and no viewmodel — the crosshair is the sight.
 first spawn, and you carry its main on `1` and a pistol on `2`. Nobody
 carries both mains.
 
-- **Assault** — the AR and the pistol.
-- **Marksman** — the sniper and the pistol.
-- **Breacher** (2026-11-25) — the shotgun and the pistol.
+- **Assault** — the AR and the pistol. Passive **SPOTTER**.
+- **Marksman** — the sniper and the pistol. Passive **QUIET**.
+- **Breacher** (2026-11-25) — the shotgun and the pistol. Passive **LUNGE**.
+
+**Passives** (2026-11-26; Charles: "what if the sniper had a passive ability
+... they don't light up"). One per class, always on, each easing that class's
+own problem. All three ride systems that were already there:
+
+- **QUIET** (Marksman): firing never lights you up. Your tag and glow stay
+  dark when you shoot, with either gun, and bots do not notice you from the
+  shot alone (being hit still turns them on you). The round's streak still
+  draws its line back to you. The shooter's client decides it and marks its
+  `fire` message `q: 1`; every other client skips the `tagReveal` stamp for it.
+- **SPOTTER** (Assault): an enemy you hit shows its tag and glow for
+  `spotReveal` (4 s) to you and your side. The client that detects the hit
+  (match.js `_bodyHit`) sends `{ t: 'spot', id, by }`, and each client lights
+  the body only if `by` is itself or a teammate, so in a Deathmatch only your
+  own screen shows it. It is what finds a QUIET marksman: land one hit and they
+  are lit. Display only; bots do not use it.
+- **LUNGE** (Breacher): jumps launch `lungeBoost` (1.25x) faster, so less time
+  in the air, where a Breacher crossing open ground is a sniper's easiest
+  shot. The flight thruster is scaled by the square of it, so a jump still
+  steers as far across a crossing (the same rule as the 2026-11-24 slow-down).
+  Nothing on the wire: everyone else sees your positions.
 
 After that it is `C`, any time in the game. It is for your **next life**:
 it lands at your next spawn (a death, `R`, a new round) and never mid-life.
@@ -552,7 +574,8 @@ round, so the clock survives the room hibernating.
   (`setTint` in `model.js`, `wear` in `avatar.js`; plain kit in a Deathmatch).
   Teammates' tags
   and halos are in your colour and always on; an enemy's are in theirs and
-  still only show for `tagReveal` after it fires.
+  still only show for `tagReveal` after it fires (never for a Marksman), or
+  for `spotReveal` after one of your side's Assaults hits it.
 
 **Who decides what.** `server/worker.js` is one Durable Object per room and it
 is a relay with a scoreboard, nothing more — no physics runs on it. Each client

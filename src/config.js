@@ -6,6 +6,7 @@ export const CFG = {
                           // that became the game on 2026-10-08 (see README, Rules).
                           // 14 on 2026-11-24 (slow-pace): a far mover crosses
                           // fewer pixels a frame in a scope at browser frame rates
+  lungeBoost: 1.25,       // Breacher's launch multiplier on jumpSpeed (LUNGE); thrust scales by its square
   crawlSpeed: 3,          // m/s across a surface. Was 4; 3 with jumpSpeed's 14
   playerRadius: 0.9,      // how far the body's centre floats off a surface
 
@@ -458,6 +459,7 @@ export const CFG = {
   // what makes a duel a duel. The sniper is two bodies, or one and a burst.
   arPlayerDamage: 20,
   tagReveal: 2,           // s an enemy's tag and glow show after it fires; 0 = always
+  spotReveal: 4,          // s an enemy an Assault hit shows its tag and glow, to that side (SPOTTER)
   sniperPlayerDamage: 60,
   // The pistol (2026-10-23): both classes' backup on 2. A projectile on the
   // AR's own path (arBoltSpeed), so it needs no flight code of its own; the
@@ -553,6 +555,8 @@ export const TUNABLES = [
   ['aimHold',        0,   2,   0.05],
   ['camPosSmooth',   2,   30,  0.5],
   ['jumpSpeed',      8,   90,  1],
+  ['lungeBoost',     1,   2,   0.05],
+  ['spotReveal',     0,   10,  0.5],
   ['crawlSpeed',     1,   20,  0.5],
   ['crouchTime',     0,   0.6, 0.02],
   ['fireInterval',   0.04, 0.5, 0.01],

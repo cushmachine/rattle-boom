@@ -575,6 +575,7 @@
   #gate .card b { font-size: 24px; font-weight: 400; letter-spacing: .26em; line-height: 1; color: var(--ink); }
   #gate .card i { font-style: normal; font-size: 12px; letter-spacing: .2em; color: var(--accent); }
   #gate .card span { grid-column: 1 / -1; color: var(--dim); font-size: 12px; line-height: 1.5; max-width: 46ch; }
+  #gate .card em { grid-column: 1 / -1; font-style: normal; font-size: 11px; letter-spacing: .14em; color: var(--accent); }
   #gate .card kbd {
     position: absolute; right: 14px; top: 14px; font: inherit; font-size: 10px; width: 18px; height: 18px;
     display: grid; place-items: center; border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
@@ -837,14 +838,17 @@
         <button class="card" data-k="assault">
           <kbd>1</kbd><b>ASSAULT</b><i>AR</i>
           <span>Rounds fly at 490 m/s, ten a second. Five put a pilot down; past 75 m, lead them.</span>
+          <em>SPOTTER · whoever you hit glows for 4 s, to your whole side</em>
         </button>
         <button class="card" data-k="marksman">
           <kbd>2</kbd><b>MARKSMAN</b><i>SNIPER</i>
           <span>Hitscan: the round lands the instant you fire. One every 0.85 s; two put a pilot down.</span>
+          <em>QUIET · firing never lights you up</em>
         </button>
         <button class="card" data-k="breacher">
           <kbd>3</kbd><b>BREACHER</b><i>SHOTGUN</i>
           <span>Ten pellets in a tight cone. One blast to the chest kills inside 25 m; past 46 m, nothing.</span>
+          <em>LUNGE · jumps 25% faster</em>
         </button>
       </div>
       <p class="foot">Click one, or press its number, to spawn. After that, C swaps it for your next life. <button class="back">back</button></p>

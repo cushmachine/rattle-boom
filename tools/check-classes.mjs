@@ -114,6 +114,27 @@ for (let i = 0; i < 15 && seen.size < CLASSES.length; i++) {
 }
 check(CLASSES.every(k => seen.has(k)) && [...seen].every(k => CLASSES.includes(k)), `bots draw all three classes (${drawn} bots: ${[...seen].join(', ')})`)
 
+// Class passives (protocol 13): `spot` (assault's SPOTTER) and `q` on a fire
+// (marksman's QUIET) are relayed like any client message, `from` stamped. A
+// spot is dropped unless the sender owns `by` (as for a hit).
+b.drain()
+a.send({ t: 'spot', id: wb.you, by: wa.you })
+const sp = await b.next(m => m.t === 'spot').catch(() => null)
+check(!!sp && sp.id === wb.you && sp.by === wa.you && sp.from === wa.you, `spot from its owner is relayed with from stamped and id/by intact: ${JSON.stringify(sp)}`)
+
+b.drain()
+a.send({ t: 'spot', id: wa.you, by: wb.you }) // A claiming B's hit: forged
+a.send({ t: 'spot', id: wc.you, by: wa.you }) // then a real one, so the wait below has an end
+const got = []
+for (let i = 0; i < 2; i++) { const m = await b.next(m => m.t === 'spot', i ? 700 : 4000).catch(() => null); if (m) got.push(m); else break }
+check(got.some(m => m.by === wa.you && m.id === wc.you), `the real spot after a forged one still arrives: ${JSON.stringify(got)}`)
+check(!got.some(m => m.by === wb.you), 'a spot whose by is someone else\'s is dropped (never reaches the other client)')
+
+b.drain()
+a.send({ t: 'fire', id: wa.you, w: 'SNIPER', o: [0, 0, 0], d: [0, 0, 1], q: 1 })
+const fq = await b.next(m => m.t === 'fire').catch(() => null)
+check(!!fq && fq.q === 1 && fq.id === wa.you && fq.w === 'SNIPER' && fq.from === wa.you, `fire with q: 1 is relayed with q intact: ${JSON.stringify(fq)}`)
+
 for (const x of [a, b, c]) x.ws.close()
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Avatar, pack, wear } from './avatar.js'
 import { Bot } from './bots.js'
-import { weaponByName, WEAPON_NAMES } from './combat.js'
+import { weaponByName, WEAPON_NAMES, passiveOf } from './combat.js'
 import { sfx } from './audio.js'
 import { inviteLink } from './net.js'
 import { CYAN, AMBER } from './world.js'
@@ -75,6 +75,7 @@ export class Match {
     this.feed = []
     this.corpsed = new Map()   // id -> when its corpse was thrown, so a death throws one
     this.confirmed = new Map() // id -> when WE predicted killing it (instant confirm)
+    this.spotSent = new Map() // 'shooter>body' -> when we last sent its SPOTTER spot
     this.sendT = 0
     this.bannerT = 0
     // False until you first go in from the lobby (main.js, deploy). Until then
@@ -89,10 +90,7 @@ export class Match {
     this.me = { id: net.you, player, alive: true, vel: new THREE.Vector3() }
     combat.bodies.push(this.me)
 
-    combat.onFire = (w, o, d) => {
-      this.me.lastShot = performance.now() // bots notice whoever just fired
-      net.send({ t: 'fire', id: net.you, w: w.name, o: arr(o), d: arr(d) })
-    }
+    combat.onFire = (w, o, d) => this._fire(this.me, combat.cls, w, o, d)
     combat.onBodyHit = (owner, body, dmg, w, at, head) => this._bodyHit(owner, body, dmg, w, at, head)
     combat.onBodyImpact = (body, dir) => this._flinch(body, dir)
     combat.onDown = by => {
@@ -103,6 +101,7 @@ export class Match {
     net.on('s', m => this._states(m))
     net.on('fire', m => this._remoteFire(m))
     net.on('hit', m => this._hit(m))
+    net.on('spot', m => this._spot(m.id, m.by))
     net.on('died', m => this._died(m))
     net.on('roster', () => this._sync())
     net.on('left', m => this._drop(m.id))
@@ -259,10 +258,7 @@ export class Match {
         if (this.avatars.has(r.id)) this._drop(r.id)
         const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id), r.cls)
         bot.body = { id: r.id, player: bot.player, alive: true, vel: new THREE.Vector3() }
-        bot.onFire = (w, o, d) => {
-          bot.body.lastShot = performance.now()
-          net.send({ t: 'fire', id: bot.id, w: w.name, o: arr(o), d: arr(d) })
-        }
+        bot.onFire = (w, o, d) => this._fire(bot.body, bot.cls, w, o, d)
         bot.onDied = by => net.send({ t: 'died', id: bot.id, by, hs: bot.lastHead ? 1 : 0 })
         this.combat.bodies.push(bot.body)
         this.bots.set(r.id, bot)
@@ -299,11 +295,23 @@ export class Match {
 
   // ------------------------------------------------------------ shooting
 
+  /**
+   * A shot from a body this client runs (you, or a bot), to everyone. The class
+   * is read now, not cached: it can change between lives. Firing gives you
+   * away (bots notice whoever just fired) unless you are QUIET, which every
+   * other client learns from `q`.
+   */
+  _fire(body, cls, w, o, d) {
+    const q = passiveOf(cls) === 'QUIET'
+    if (!q) body.lastShot = performance.now()
+    this.net.send({ t: 'fire', id: body.id, w: w.name, o: arr(o), d: arr(d), ...(q && { q: 1 }) })
+  }
+
   /** Someone else's shot: draw it, and let it stop on what it meets. */
   _remoteFire(m) {
     if (!m.o || !m.d) return
     const a = this.avatars.get(m.id)
-    if (a) a.lastShot = a.body.lastShot = performance.now() // firing gives you away
+    if (a && !m.q) a.lastShot = a.body.lastShot = performance.now() // firing gives you away (not a QUIET shot)
     const origin = v3(m.o), dir = v3(m.d).normalize()
     const muzzle = a ? a.player.muzzle() : origin
     this.combat.shoot(origin, dir, muzzle, weaponByName(m.w), m.id, true)
@@ -318,6 +326,18 @@ export class Match {
     const mine = owner === this.net.you
     const dir = this._dir(at, src)
     let killed = false
+    // SPOTTER: an Assault hit lights the body for the shooter's side.
+    const shooter = mine ? this.combat.cls : this.bots.get(owner)?.cls
+    if (passiveOf(shooter) === 'SPOTTER' && body.id !== owner && !this._mates(owner, body.id)) {
+      // Only a teammate can use it, so a deathmatch keeps it on this screen;
+      // and once per half spotReveal is enough, not once per AR round.
+      const k = owner + '>' + body.id, now = performance.now()
+      if (this.net.teamOf(owner) != null && now - (this.spotSent.get(k) ?? -1e9) > CFG.spotReveal * 500) {
+        this.spotSent.set(k, now)
+        this.net.send({ t: 'spot', id: body.id, by: owner })
+      }
+      this._spot(body.id, owner)
+    }
     if (body.id === this.net.you) {
       if (this.deployed) this.combat.hurt(dmg, src, owner, head)
     } else if (this.bots.has(body.id)) {
@@ -337,6 +357,13 @@ export class Match {
     }
     if (killed) this._killed(body.id, dir, mine, head)
     else if (mine) this.ui.onHit?.(false)
+  }
+
+  /** SPOTTER: `id` shows its tag and glow for spotReveal s, if `by` is you or on your side. */
+  _spot(id, by) {
+    if (by !== this.net.you && !this._mates(by, this.net.you)) return
+    const t = this.avatars.get(id) ?? this.bots.get(id) // never you: neither map holds you
+    if (t) t.spotUntil = performance.now() + CFG.spotReveal * 1000
   }
 
   _hit(m) {

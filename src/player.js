@@ -56,6 +56,7 @@ const _landTurn = new THREE.Quaternion()
 export class Player {
   constructor(world) {
     this.world = world
+    this.passive = null // a class passive (combat.js CLASSES); LUNGE boosts the jump, set by main.js and bots.js
     this.pos = new THREE.Vector3()
     this.orient = new THREE.Quaternion()
     this.vel = new THREE.Vector3()
@@ -461,6 +462,9 @@ export class Player {
     if ((this.timer += dt) >= CFG.crouchTime) this._launch()
   }
 
+  /** LUNGE: the launch multiplier, read live. */
+  get _boost() { return this.passive === 'LUNGE' ? CFG.lungeBoost : 1 }
+
   _launch() {
     const dir = this.target.clone().sub(this.pos).normalize()
     const into = dir.dot(this.normal)
@@ -479,7 +483,7 @@ export class Player {
       new THREE.Quaternion().setFromUnitVectors(this.fwd, dir)
     ).normalize()
 
-    this.vel.copy(dir).multiplyScalar(CFG.jumpSpeed)
+    this.vel.copy(dir).multiplyScalar(CFG.jumpSpeed * this._boost)
     this.pos.addScaledVector(this.normal, 0.2)
     this.ignore = this.host
     this.ignoreT = 0.15
@@ -596,7 +600,8 @@ export class Player {
     if (_thPush.lengthSq() < 1e-8) return // nothing held, or W and S cancelling
     _thPush.normalize() // so a diagonal is a diagonal, not 41% more thruster
 
-    this.vel.addScaledVector(_thPush, CFG.thrust * dt)
+    // boost squared: steer reach per crossing is unchanged (config.js thrust, 2026-11-24)
+    this.vel.addScaledVector(_thPush, CFG.thrust * this._boost ** 2 * dt)
     this.thrustDir.copy(_thPush)
     this.thrusting = 1
   }

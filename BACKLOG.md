@@ -133,6 +133,12 @@ orientation feel good** — nothing else is worth building until that's answered
 
 ## Open — decide after flying it
 
+- **Class passives** (2026-11-26): QUIET (Marksman), SPOTTER (Assault), LUNGE
+  (Breacher); README, Passives. Shipped straight to production on Charles's word
+  ("lets buid it and ship it"), checked by bot matches but not yet played. To
+  decide once played: whether QUIET makes marksman bots too hard to find (bots
+  lose the shot as a cue), SPOTTER's 4 s and whether it is worth having in a
+  Deathmatch where it lights only your own screen, LUNGE's 1.25x.
 - ~~**Shotgun / Breacher.**~~ Kept 2026-11-25 ("feels good to me now ... played
   some assault for contrast and they feel pretty equal"). A tap let go inside the
   0.9 s cooldown is still dropped: left as is, 2026-11-25. Its model is LesikStory's

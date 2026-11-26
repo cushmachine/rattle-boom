@@ -120,13 +120,18 @@ export const WEAPON_NAMES = ['AR', 'SNIPER', 'PISTOL', 'SHOTGUN']
 /**
  * Classes, pinned 2026-10-08 and decided by Charles: nobody carries both
  * mains. Assault is the AR, Marksman the sniper, Breacher the shotgun (added
- * 2026-11-24), and all have the pistol on 2.
+ * 2026-11-24), and all have the pistol on 2. Each also carries one passive
+ * (2026-11-26): SPOTTER (match.js _spot), QUIET (a shot never lights its
+ * shooter) and LUNGE (player.js, a faster jump).
  */
 export const CLASSES = {
-  assault: { label: 'ASSAULT', main: 'AR' },
-  marksman: { label: 'MARKSMAN', main: 'SNIPER' },
-  breacher: { label: 'BREACHER', main: 'SHOTGUN' },
+  assault: { label: 'ASSAULT', main: 'AR', passive: 'SPOTTER' },
+  marksman: { label: 'MARKSMAN', main: 'SNIPER', passive: 'QUIET' },
+  breacher: { label: 'BREACHER', main: 'SHOTGUN', passive: 'LUNGE' },
 }
+
+/** A class's passive, or null. Read at the moment it matters, never cached. */
+export const passiveOf = cls => CLASSES[cls]?.passive
 
 /** One live gun: the CFG getters plus its own heat, cooldown and lockout. */
 export function weapon(name) {
