@@ -415,6 +415,17 @@ async function run() {
     return { ok: n.join() === 'SHOTGUN,PISTOL', detail: n.join(',') }
   })
 
+  await check('SHOTGUN wears its model: shotgun-model in the root, butt behind the grip, support ahead', async () => {
+    await BR.player.gunsReady
+    const g = BR.player.mesh.userData.guns.SHOTGUN
+    const named = !!g.root.children.find(c => c.name === 'shotgun-model')
+    const b = g.butt.position, s = g.support.position
+    return {
+      ok: g.dressed === true && named && b.z > 0.1 && s.z < -0.2,
+      detail: `dressed ${g.dressed}, model ${named}, butt z ${b.z.toFixed(3)} y ${b.y.toFixed(3)}, support z ${s.z.toFixed(3)}`,
+    }
+  })
+
   // --- one hit -------------------------------------------------------------
   await check('one blast into one body is one onBodyHit, weapon SHOTGUN', () => {
     const s = sample(6, 'chest')

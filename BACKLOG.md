@@ -134,9 +134,9 @@ orientation feel good** — nothing else is worth building until that's answered
 ## Open — decide after flying it
 
 - ~~**Shotgun / Breacher.**~~ Kept 2026-11-25 ("feels good to me now ... played
-  some assault for contrast and they feel pretty equal"). Left over: whether a tap
-  let go inside the 0.9 s cooldown should still count. Its model is built in code
-  (guns.js), not a textured file like the other three guns. History: Charles, 2026-11-24:
+  some assault for contrast and they feel pretty equal"). A tap let go inside the
+  0.9 s cooldown is still dropped: left as is, 2026-11-25. Its model is LesikStory's
+  SCi-Fi Shotgun since 2026-11-26 (assets/guns/SOURCES.md). History: Charles, 2026-11-24:
   "sort of the anti-sniper: pretty much useless at long range, devastating to
   upper body at close range (1hk at some distance), slowish rate of fire". To
   decide once played: the one-hit distance, whether bots with it are fair, the class name, and a real

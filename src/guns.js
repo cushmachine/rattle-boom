@@ -210,8 +210,7 @@ function rifle() {
 /**
  * A pump shotgun: fat barrel, a tube magazine under it with the ribbed pump
  * sliding on that, a blocky receiver, a plain stock. 0.97 m, butt to muzzle.
- * A stand-in until there is a model file for it (GUN_MODELS has no entry);
- * a model would have to place `butt` as well as the rest.
+ * The fallback under the model (see GUN_MODELS), which places `butt` as well.
  */
 function shotgun() {
   const g = new THREE.Group()
@@ -308,23 +307,26 @@ function pistol() {
 
 // --------------------------------------------------------------- the models
 // Textured guns over the primitives (2026-11-16: "our gun models look awful
-// AND are too big for the characters"). Three CC-BY models by Frostoise on
-// Sketchfab — see assets/guns/SOURCES.md — at real size: a carbine under a
-// metre, a rifle a little over, a pistol a hand long. The primitives above
+// AND are too big for the characters"). Four CC-BY models on Sketchfab, three
+// by Frostoise and the shotgun by LesikStory — see assets/guns/SOURCES.md — at
+// real size: a carbine under a metre, a rifle a little over, a pistol a hand
+// long, a pump gun just under. The primitives above
 // stay as the fallback and as the frame everything hangs off: grip at the
 // origin, barrel down -Z, +Y up, `tip` at the muzzle, `support` where the
 // left hand goes.
 //
 // A model is placed by numbers read off it once, not by hand-made offsets:
 // `euler` (degrees) turns its own axes into that frame, `length` is the size
-// it is scaled to along Z, and `grip`, `muzzle` and `support` are points given
-// as fractions of its turned bounding box — x 0..1 left to right, y 0..1
-// bottom to top, z 0..1 muzzle to butt — so they survive any rescale.
+// it is scaled to along Z, and `grip`, `muzzle`, `support` and `butt` are
+// points given as fractions of its turned bounding box — x 0..1 left to right,
+// y 0..1 bottom to top, z 0..1 muzzle to butt (1 = the back face of the
+// stock) — so they survive any rescale.
 export const GUN_MODELS = {
-  // All three are modelled muzzle-toward +Z, top up: half a turn about Y.
+  // All four are modelled muzzle-toward +Z, top up: half a turn about Y.
   AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [0.5, 0.6, 0.35] },
   SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [0.5, 0.42, 0.3] },
   PISTOL: { file: 'absolute-357.glb', euler: [0, 180, 0], length: 0.30, grip: [0.5, 0.45, 0.87],  muzzle: [0.5, 0.72, 0], support: [0.3, 0.2, 0.9] },
+  SHOTGUN: { file: 'sci-fi-shotgun.glb', euler: [0, 180, 0], length: 0.95, grip: [0.5, 0.36, 0.79], muzzle: [0.5, 0.72, 0], support: [-0.1, 0.32, 0.45], butt: [0.5, 0.57, 1] },
 }
 const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
 const LOADS = {}
@@ -371,12 +373,13 @@ export async function dressGuns(guns) {
       box.min.y + f[1] * (box.max.y - box.min.y),
       box.min.z + f[2] * (box.max.z - box.min.z))
     model.position.sub(at(spec.grip))
-    for (const c of g.root.children) if (c !== g.tip && c !== g.support) c.visible = false
+    for (const c of g.root.children) if (c !== g.tip && c !== g.support && c !== g.butt) c.visible = false
     g.root.add(holder)
     const grip = at(spec.grip)
     g.tip.position.copy(at(spec.muzzle).sub(grip))
     g.tip.visible = false
     g.support.position.copy(at(spec.support).sub(grip))
+    if (spec.butt && g.butt) g.butt.position.copy(at(spec.butt).sub(grip))
     g.dressed = true
   })
   await Promise.all(jobs)

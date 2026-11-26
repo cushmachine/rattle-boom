@@ -395,17 +395,16 @@ built on the barrel's line so it is the same hold at every aim and in the tuck.
 Any gun with a `butt` node (`guns.js`) gets it; `braceBlade` and `braceCant` are
 its dials. It costs about 43 us a body a frame against the AR's 17.
 
-**The shotgun is built in code**: boxes and cylinders in `guns.js`, the only gun
-without a textured model file (`GUN_MODELS` has no entry for it). A GLB in
-`assets/guns` with an entry there would replace it.
-
-**The models** (2026-11-16) are textured CC-BY guns by Frostoise on Sketchfab:
-the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper (1.12 m) and
-the Absolute 357 revolver (0.30 m), at real size in a 1.7 m pilot's hands.
+**The models** are textured CC-BY guns from Sketchfab. Three by Frostoise
+(2026-11-16): the AR-181 carbine (0.86 m), the RL0N-25 rifle for the sniper
+(1.12 m) and the Absolute 357 revolver (0.30 m). The shotgun (2026-11-26) is
+LesikStory's SCi-Fi Shotgun (0.95 m), picked for sitting with the other three.
+All at real size in a 1.7 m pilot's hands.
 They replaced boxes and cylinders built in code, which were twice the size so
 they would read at 40 m and looked it up close. `GUN_MODELS` in `guns.js`
 places each one by numbers read off the model (its turn, its length, and its
-grip, muzzle and support points as fractions of its box); the primitives stay
+grip, muzzle and support points as fractions of its box, and for the shotgun
+the butt, which is what `_brace` puts in the shoulder); the primitives stay
 underneath as the fallback if a file fails to load. Credits and the repack
 recipe: `assets/guns/SOURCES.md`.
 
