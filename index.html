@@ -519,7 +519,8 @@
   #ingame #resume { width: 220px; height: 40px; font-size: 14px; letter-spacing: .24em; }
   #ingame .live { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
   #ingame .live i { width: 7px; height: 7px; border-radius: 50%; background: #ff5478; box-shadow: 0 0 8px #ff5478; animation: live 1.6s ease-in-out infinite; }
-  #ingame .live span:not(:empty)::before { content: '·'; margin: 0 8px; }
+  #ingame .live.paused i { background: var(--accent); box-shadow: 0 0 8px rgba(255, 179, 71, .6); animation: none; }
+  #ingame #igclock:not(:empty)::before { content: '·'; margin: 0 8px; }
   @keyframes live { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { #ingame .live i { animation: none; } }
   #ingame .igcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
@@ -622,15 +623,15 @@
     pointer-events: none; display: none;
   }
   #board.on { display: block; }
-  #board h3 { margin: 0 0 10px; font-weight: 400; letter-spacing: .2em; display: flex; justify-content: space-between; }
-  #board h3 span { color: var(--dim); font-size: 11px; }
-  #board table { width: 100%; border-collapse: collapse; }
-  #board th { color: var(--dim); font-weight: 400; font-size: 11px; text-align: right; letter-spacing: .12em; }
-  #board td { padding: 3px 0; text-align: right; }
-  #board td:first-child { text-align: left; }
-  #board td i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .1em; margin-left: 4px; }
-  #board td i.cls { color: #8fb8d8; }
-  #board tr.me td { color: var(--accent); }
+  :is(#board, #imboard) h3 { margin: 0 0 10px; font-weight: 400; letter-spacing: .2em; display: flex; justify-content: space-between; }
+  :is(#board, #imboard) h3 span { color: var(--dim); font-size: 11px; }
+  :is(#board, #imboard) table { width: 100%; border-collapse: collapse; }
+  :is(#board, #imboard) th { color: var(--dim); font-weight: 400; font-size: 11px; text-align: right; letter-spacing: .12em; }
+  :is(#board, #imboard) td { padding: 3px 0; text-align: right; }
+  :is(#board, #imboard) td:first-child { text-align: left; }
+  :is(#board, #imboard) td i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .1em; margin-left: 4px; }
+  :is(#board, #imboard) td i.cls { color: #8fb8d8; }
+  :is(#board, #imboard) tr.me td { color: var(--accent); }
   #board p { margin: 10px 0 0; color: var(--dim); font-size: 11px; }
   #banner { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); pointer-events: none;
     font-size: 20px; letter-spacing: .25em; color: var(--accent); text-shadow: 0 0 12px rgba(255,179,71,.5), 0 1px 3px #000;
@@ -661,15 +662,15 @@
   /* A side on the board: a rule down its edge in the colour, its name and its
      total big on the header line. The total is the score; the rows are who
      got it. The leading side's total glows. */
-  #board .side { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--team); }
-  #board .side header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
-  #board .side header b { color: var(--team); letter-spacing: .24em; font-weight: 700; font-size: 15px; }
-  #board .side header i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
-  #board .side header em { margin-left: auto; font-style: normal; font-size: 26px; font-weight: 700; line-height: 1; color: var(--team); }
-  #board .side.lead header em { text-shadow: 0 0 14px var(--team-glow); }
-  #board .side.mine { background: linear-gradient(90deg, color-mix(in srgb, var(--team) 9%, transparent), transparent 70%); }
-  #board .side td:first-child { color: color-mix(in srgb, var(--team) 70%, var(--ink)); }
-  #board .side tr.me td { color: var(--accent); }
+  :is(#board, #imboard) .side { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--team); }
+  :is(#board, #imboard) .side header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+  :is(#board, #imboard) .side header b { color: var(--team); letter-spacing: .24em; font-weight: 700; font-size: 15px; }
+  :is(#board, #imboard) .side header i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+  :is(#board, #imboard) .side header em { margin-left: auto; font-style: normal; font-size: 26px; font-weight: 700; line-height: 1; color: var(--team); }
+  :is(#board, #imboard) .side.lead header em { text-shadow: 0 0 14px var(--team-glow); }
+  :is(#board, #imboard) .side.mine { background: linear-gradient(90deg, color-mix(in srgb, var(--team) 9%, transparent), transparent 70%); }
+  :is(#board, #imboard) .side td:first-child { color: color-mix(in srgb, var(--team) 70%, var(--ink)); }
+  :is(#board, #imboard) .side tr.me td { color: var(--accent); }
   #banner.t0, #banner.t1 { color: var(--team); text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
   /* "YOU ARE CYAN": a flash at every spawn in a team room. Re-triggered by
      removing and re-adding .on; sits above the crosshair, below the banner. */
@@ -681,6 +682,116 @@
   body.menu #side { display: none; }
   #roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
     pointer-events: none; text-shadow: 0 1px 3px #000; }
+
+  /* --- end-of-round pause & next-map vote ---
+     Shown while net.round.over is true and the player has deployed. Pointer
+     lock is released so every pilot can click (or press 1-7) to vote on the
+     next map while the arena pauses behind it. */
+  body:not(.intermission) #intermission { display: none; }
+  body.intermission :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock, #banner, #board) { display: none; }
+  #intermission {
+    position: fixed; inset: 0; display: flex; overflow-y: auto; overscroll-behavior: contain;
+    padding: 24px 16px;
+    background: radial-gradient(ellipse at 50% 45%, rgba(5, 7, 12, .62), rgba(5, 7, 12, .88));
+  }
+  #intermission .isheet { margin: auto; width: min(560px, 100%); display: grid; gap: 14px; }
+  #intermission .ires { text-align: center; }
+  #intermission #imhead {
+    margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 4.8vw, 44px);
+    line-height: 1; font-weight: 800; letter-spacing: .16em; color: var(--accent);
+    text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
+  }
+  #intermission #imhead.defeat { color: #ff5478; text-shadow: 0 0 18px rgba(255, 61, 110, .55), 0 2px 8px #000; }
+  #intermission #imhead.draw { color: var(--ink); text-shadow: 0 0 16px rgba(140, 210, 255, .35), 0 2px 8px #000; }
+  #intermission #imhead.t0, #intermission #imhead.t1 { color: var(--team); text-shadow: 0 0 18px var(--team-glow), 0 2px 8px #000; }
+  #intermission #imsub { margin: 8px 0 0; font-size: 12px; letter-spacing: .16em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+  #intermission .gatebar {
+    height: 3px; margin-top: 12px; border-radius: 2px;
+    background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
+    box-shadow: -12px 0 18px -6px rgba(47, 216, 255, .5), 12px 0 18px -6px rgba(255, 164, 46, .5);
+  }
+  #intermission .ipanel {
+    padding: 14px 18px; background: var(--panel); border: 1px solid #24364c; border-radius: 4px;
+    backdrop-filter: blur(6px);
+  }
+  #intermission .ivhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  #intermission .ivhead .lab { font-size: 11px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
+  #intermission #imtimer { font-size: 16px; letter-spacing: .12em; color: var(--ink); font-weight: 700; display: flex; align-items: baseline; gap: 7px; }
+  #intermission #imtimer span { font-size: 11px; letter-spacing: .16em; color: var(--dim); font-weight: 400; }
+  #intermission #imtimer.low { color: var(--accent); text-shadow: 0 0 10px rgba(255, 179, 71, .5); }
+  #intermission #immaps {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  }
+  #intermission #immaps[hidden] { display: none; }
+  @media (max-width: 500px) { #intermission #immaps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  #intermission #immaps button {
+    position: relative; display: grid; gap: 3px; align-content: center; justify-items: start;
+    padding: 8px 9px; min-height: 52px; text-align: left; cursor: pointer;
+    font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #24364c; border-radius: 3px;
+    transition: border-color .12s, background-color .12s, box-shadow .12s;
+  }
+  #intermission #immaps button:hover, #intermission #immaps button:focus-visible {
+    background: #14243b; border-color: #3b5778; outline: none;
+  }
+  #intermission #immaps button.lead { border-color: rgba(47, 216, 255, .55); background: #102033; }
+  #intermission #immaps button.on {
+    border-color: var(--accent); background: #1a283d;
+    box-shadow: inset 0 0 0 1px var(--accent), 0 0 16px rgba(255, 179, 71, .2);
+  }
+  #intermission #immaps button .mtop { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  #intermission #immaps button kbd {
+    font: inherit; font-size: 10px; width: 16px; height: 16px; display: grid; place-items: center;
+    border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
+  }
+  #intermission #immaps button.on kbd { border-color: var(--accent); color: var(--accent); }
+  #intermission #immaps button .vc {
+    font-style: normal; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 8px;
+    background: rgba(47, 216, 255, .18); color: #2fd8ff; letter-spacing: .04em;
+  }
+  #intermission #immaps button.on .vc { background: var(--accent); color: #05070c; }
+  #intermission #immaps button .vc:empty { display: none; }
+  #intermission #immaps button b { font-size: 12px; letter-spacing: .12em; font-weight: 600; color: var(--ink); }
+  #intermission #immaps button.on b { color: var(--accent); }
+  #intermission #immaps button small { font-size: 9px; letter-spacing: .12em; color: var(--dim); text-transform: uppercase; }
+  #intermission #imstatus { margin: 10px 0 0; font-size: 11px; letter-spacing: .1em; color: var(--dim); }
+  #intermission #imstatus b { color: var(--ink); font-weight: 600; }
+  #intermission .imacts { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #intermission .imacts button {
+    font: inherit; height: 34px; padding: 0 14px; border-radius: 3px; cursor: pointer; letter-spacing: .14em;
+    border: 1px solid #2a4060; color: var(--dim); background: rgba(11, 20, 34, .82);
+  }
+  #intermission .imacts button:hover { color: var(--ink); background: #16263e; }
+  #intermission .imacts button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  #intermission .imacts button.primary:hover { background: #ffc66e; }
+  body:not(.host) #intermission .hostonly { display: none; }
+  @media (max-height: 640px) {
+    #intermission { padding-block: 14px; }
+    #intermission .isheet { gap: 10px; }
+    #intermission .ipanel { padding: 10px 14px; }
+    #intermission #immaps button { min-height: 44px; padding: 6px 8px; }
+  }
+
+  /* --- drop-in prompt after intermission ---
+     Pointer lock requires a click gesture after the intermission releases it.
+     One click anywhere drops you straight back into the new round. */
+  body:not(.dropin) #dropin { display: none; }
+  body.dropin :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock) { display: none; }
+  #dropin {
+    position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
+    cursor: pointer; background: rgba(5, 7, 12, .52); user-select: none;
+  }
+  #dropin h2 {
+    margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 5vw, 44px);
+    letter-spacing: .14em; color: var(--accent); text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
+  }
+  #dropin p { margin: 8px 0 0; font-size: 13px; letter-spacing: .2em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+  #dropin .dibtn {
+    display: inline-block; margin-top: 22px; padding: 10px 24px; border-radius: 3px;
+    background: var(--accent); color: #05070c; font-weight: 700; letter-spacing: .2em;
+    box-shadow: 0 0 22px rgba(255, 179, 71, .35);
+  }
+  #dropin:hover .dibtn { background: #ffc66e; }
+  #dropin small { display: block; margin-top: 12px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
 </style>
 </head>
 <body class="menu">
@@ -795,7 +906,7 @@
       </header>
       <div class="resume">
         <button id="resume" class="primary">RESUME</button>
-        <p class="live"><i aria-hidden="true"></i>LIVE · the room keeps playing<span id="igclock"></span></p>
+        <p class="live" id="iglivewrap"><i aria-hidden="true"></i><span id="iglive">LIVE · the room keeps playing</span><span id="igclock"></span></p>
       </div>
       <div class="igcols">
         <div class="panel"><div class="rows" id="igRoom"></div></div>
@@ -861,6 +972,38 @@
   <div id="side"></div>
   <div id="clock"></div>
   <div id="roomstat"></div>
+
+  <div id="intermission">
+    <div class="isheet">
+      <header class="ires">
+        <h2 id="imhead">ROUND OVER</h2>
+        <p id="imsub"></p>
+        <div class="gatebar" aria-hidden="true"></div>
+      </header>
+      <div id="imboard" class="ipanel"></div>
+      <div id="imvote" class="ipanel">
+        <div class="ivhead">
+          <span class="lab" id="imvlab">VOTE NEXT MAP</span>
+          <b id="imtimer"></b>
+        </div>
+        <div id="immaps"></div>
+        <p id="imstatus"></p>
+      </div>
+      <div class="imacts">
+        <button id="immenu" type="button">ESC · MENU</button>
+        <button id="imskip" type="button" class="primary hostonly">START NOW</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dropin" role="button" tabindex="0">
+    <div>
+      <h2 id="diround">ROUND 2</h2>
+      <p id="dimap"></p>
+      <span class="dibtn">CLICK ANYWHERE TO PLAY</span>
+      <small>ESC · menu</small>
+    </div>
+  </div>
 
 <!-- Still an import map, because that is the only thing that makes the bare
      `three` specifier resolve in a browser — it just points at vendor/ now

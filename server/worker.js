@@ -58,14 +58,14 @@ import { DurableObject } from 'cloudflare:workers'
 import { PROTOCOL } from '../src/net.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
-// Rounds are timed (2026-10-23, Charles: "5 min matches with win/loss/tie will
-// be better than 25 kill limit"). There is no kill limit any more: the round
-// runs ROUND_SECONDS from START or from the last intermission, and then the
-// most kills win — a side's total in Team, a player's in Deathmatch — and a
-// level top is a DRAW. A dial: `--var ROUND_SECONDS:6` under wrangler dev.
-const ROUND_SECONDS = 300
-const INTERMISSION = 8e3      // ms on the scoreboard after a round that ran its clock
-const HOST_INTERMISSION = 4e3 // ...after the host ended it (END ROUND, SWITCH NOW): they asked for quick
+// Rounds are timed (2026-10-23; shortened to 3 min 2026-12-04). There is no
+// kill limit: the round runs ROUND_SECONDS from START or from the last
+// intermission, and then the most kills win — a side's total in Team, a
+// player's in Deathmatch — and a level top is a DRAW. A dial:
+// `--var ROUND_SECONDS:6` under wrangler dev.
+const ROUND_SECONDS = 180
+const INTERMISSION = 15e3     // ms on the end-of-round pause & next-map vote
+const HOST_INTERMISSION = 4e3 // ...after SWITCH NOW or a host-queued NEXT ROUND
 const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see `settings`)
 const END_GAP = 2e3      // ms between two rounds a host can end early (`end`, `settings` now)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
@@ -75,13 +75,14 @@ const CLASSES = ['assault', 'marksman', 'breacher']
 const validCls = c => CLASSES.includes(c)
 // The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
 const MODES = ['dm', 'team']
-// A map key's shape. The room cannot import src/maps.js (it pulls in config
-// for the numbers), so a client that names a map this build does not know
-// builds the default, Blocks (maps.js choice()).
-const validMap = m => typeof m === 'string' && /^[a-z]{3,16}$/.test(m)
+// The maps (src/maps.js MAPS). Kept as a plain list here so the worker does
+// not pull in config.js; used to validate picks, tally votes and advance to a
+// random next map when nobody votes.
+const MAPS = ['blocks', 'compact', 'bigstar', 'corner', 'lane', 'deep', 'torus']
+const validMap = m => typeof m === 'string' && MAPS.includes(m)
 
 // Messages only the room sends. A client sending one is dropped, not relayed.
-const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload'])
+const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload', 'votes'])
 
 const BOT_NAMES = ['Kestrel', 'Moth', 'Ratchet', 'Juno', 'Pike', 'Sable', 'Halcyon', 'Gizmo',
   'Wren', 'Cobalt', 'Tango', 'Vesper']
@@ -107,6 +108,7 @@ export class Room extends DurableObject {
     this.started = (await st.get('started')) ?? false // the host has pressed START
     this.pending = (await st.get('pending')) ?? null  // { map, mode } for the next round
     this.manual = (await st.get('manual')) ?? false   // somebody has placed a side by hand
+    this.votes = (await st.get('votes')) ?? {}        // human id -> map key, during intermission
     // A round running from before rounds had a clock (protocol 5) has no end:
     // it would run forever. Give it one from now, once, and arm it.
     if (this.started && !this.round.over && !this.round.ends) {
@@ -177,7 +179,7 @@ export class Room extends DurableObject {
         this.scores[me.id].name = me.name
         await this.ctx.storage.put('scores', this.scores)
         ws.send(JSON.stringify({
-          t: 'welcome', you: me.id, cap: CAP, scores: this.scores, round: this.round, now: Date.now(),
+          t: 'welcome', you: me.id, cap: CAP, scores: this.scores, round: this.round, votes: this.votes, now: Date.now(),
           ...this._arena(), host: this._host()?.id ?? me.id,
         }))
         this._broadcastRoster()
@@ -218,7 +220,7 @@ export class Room extends DurableObject {
           if (!this._endGap()) return
           this.pending = { map, mode }
           await this.ctx.storage.put('pending', this.pending)
-          await this._endRound('switch', HOST_INTERMISSION)
+          await this._endRound('switch', this._hostIntermissionMs())
           return
         } else {
           const pending = same ? null : { map, mode }
@@ -231,9 +233,30 @@ export class Room extends DurableObject {
       }
 
       case 'end': {
-        // END ROUND: the host stops this round where it stands, on this map.
+        // END ROUND: the host stops this round where it stands. Opens the
+        // intermission vote unless the host already queued a NEXT ROUND change.
         if (this._host()?.id !== me.id || !this.started || this.round.over || !this._endGap()) return
-        await this._endRound('host', HOST_INTERMISSION)
+        await this._endRound('host', this.pending ? this._hostIntermissionMs() : this._intermissionMs())
+        return
+      }
+
+      case 'vote': {
+        // Next-map vote during the end-of-round pause. Humans only; null clears.
+        if (!this.started || !this.round.over || !this.round.vote) return
+        const next = msg.map == null || msg.map === '' ? null : validMap(msg.map) ? msg.map : undefined
+        if (next === undefined) return
+        if ((this.votes[me.id] ?? null) === next) return
+        if (next == null) delete this.votes[me.id]
+        else this.votes[me.id] = next
+        await this.ctx.storage.put('votes', this.votes)
+        this._send(null, { t: 'votes', votes: this.votes })
+        return
+      }
+
+      case 'skip': {
+        // Host ends the intermission pause early and launches the next round now.
+        if (this._host()?.id !== me.id || !this.started || !this.round.over) return
+        await this._startNextRound()
         return
       }
 
@@ -243,9 +266,10 @@ export class Room extends DurableObject {
         if (this._host()?.id !== me.id || this.started) return
         this.started = true
         this.round = this._newRound(1)
+        this.votes = {}
         for (const sc of Object.values(this.scores)) { sc.k = 0; sc.d = 0 }
         this.teamKills = [0, 0]
-        await this.ctx.storage.put({ started: true, round: this.round, scores: this.scores, teamKills: this.teamKills })
+        await this.ctx.storage.put({ started: true, round: this.round, scores: this.scores, teamKills: this.teamKills, votes: this.votes })
         await this.ctx.storage.setAlarm(this.round.ends)
         this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), started: true, now: Date.now() })
         return
@@ -362,6 +386,8 @@ export class Room extends DurableObject {
     try { ws.close(1000, 'bye') } catch {}
     if (!me) return
     delete this.scores[me.id]
+    const voted = me.id in this.votes
+    if (voted) delete this.votes[me.id]
     // Nobody left: forget the bots too, so an empty room does not come back
     // populated by strangers a week later. The seed stays — the link still
     // means the same arena.
@@ -375,16 +401,20 @@ export class Room extends DurableObject {
       this.started = false
       this.pending = null
       this.manual = false
+      this.votes = {}
     } else this._balance(ws)
     // The team totals stay: a side's kills are the side's, not the leaver's.
     await this.ctx.storage.put({
       scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills,
-      started: this.started, pending: this.pending, manual: this.manual,
+      started: this.started, pending: this.pending, manual: this.manual, votes: this.votes,
     })
     // ...and retire it in an hour if nobody comes back (see alarm). Replaces a
     // pending intermission, which an empty room has no use for.
     if (empty) await this.ctx.storage.setAlarm(Date.now() + (Number(this.env.RETIRE_MS) || RETIRE))
     this._send(ws, { t: 'left', id: me.id })
+    if (!empty && voted && this.round.over && this.round.vote) {
+      this._send(ws, { t: 'votes', votes: this.votes })
+    }
     this._broadcastRoster(ws)
   }
 
@@ -395,14 +425,15 @@ export class Room extends DurableObject {
    *                  so the rooms anyone ever opened do not pile up forever,
    *                  and the object starts over in memory. Opening the link
    *                  again after that is a fresh room with a new seed.
-   *   round over   — the end of an intermission: next round, scores to zero,
-   *                  same people, and that round's clock armed.
+   *   round over   — the end of an intermission: tally any map vote (or pick a
+   *                  random different map if nobody voted), start the next
+   *                  round with scores at zero, and arm its clock.
    *   round on     — its clock, if it has run out: the round ends on the
    *                  score as it stands. Early (a retirement alarm in a room
    *                  that emptied and filled again) it re-arms the clock.
    *
    * There is only ever one alarm, so each job sets the next one. The clock
-   * survives hibernation because it is the stored round's `ends`, not memory.
+   * survives hibernation because it is the stored round's `ends`/`until`, not memory.
    */
   async alarm() {
     // Any socket at all counts, not just ones that have said hello: someone
@@ -416,20 +447,59 @@ export class Room extends DurableObject {
     if (!this.round.over) {
       if (!this.round.ends) return
       if (Date.now() < this.round.ends - 50) { await this.ctx.storage.setAlarm(this.round.ends); return }
-      await this._endRound('time', INTERMISSION)
+      await this._endRound('time', this.pending ? this._hostIntermissionMs() : this._intermissionMs())
       return
     }
+    if (this.round.until && Date.now() < this.round.until - 50) {
+      await this.ctx.storage.setAlarm(this.round.until)
+      return
+    }
+    await this._startNextRound()
+  }
+
+  _intermissionMs() { return Number(this.env.INTERMISSION_MS) || INTERMISSION }
+  _hostIntermissionMs() { return Number(this.env.HOST_INTERMISSION_MS) || HOST_INTERMISSION }
+
+  /**
+   * Decide the next map when a vote intermission ends: most human votes wins
+   * (ties broken randomly). If nobody voted, advance to a random map different
+   * from the one just played.
+   */
+  _pickVotedMap() {
+    const here = new Set(this._humans().map(h => h.id))
+    const tally = new Map()
+    for (const [id, map] of Object.entries(this.votes)) {
+      if (!here.has(id) || !validMap(map)) continue
+      tally.set(map, (tally.get(map) ?? 0) + 1)
+    }
+    if (tally.size > 0) {
+      let top = 0
+      for (const n of tally.values()) if (n > top) top = n
+      const winners = [...tally.entries()].filter(([, n]) => n === top).map(([m]) => m)
+      return winners[(Math.random() * winners.length) | 0]
+    }
+    const others = MAPS.filter(m => m !== this.map)
+    const pool = others.length ? others : MAPS
+    return pool[(Math.random() * pool.length) | 0]
+  }
+
+  /** Leave the intermission and start the next round (from alarm or host `skip`). */
+  async _startNextRound() {
     for (const s of Object.values(this.scores)) { s.k = 0; s.d = 0 }
     this.teamKills = [0, 0]
+    // The host's explicit pending change takes precedence; otherwise the map
+    // vote (or a random different map when nobody voted) decides the next arena.
+    let change = this.pending
+    if (!change && this.round.vote) {
+      const nextMap = this._pickVotedMap()
+      if (nextMap && nextMap !== this.map) change = { map: nextMap, mode: this.mode }
+    }
+    this.votes = {}
     this.round = this._newRound(this.round.n + 1)
-    // The host's change waiting since mid-round lands now, with the new round:
-    // the round message carries the arena, and every client rebuilds before
-    // it respawns anybody.
-    const change = this.pending
     if (change) await this._apply(change.map, change.mode)
-    await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills })
+    await this.ctx.storage.put({ scores: this.scores, round: this.round, teamKills: this.teamKills, votes: this.votes })
     await this.ctx.storage.setAlarm(this.round.ends)
-    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), ...(change ? this._arena() : {}), now: Date.now() })
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), ...(change ? this._arena() : {}), votes: this.votes, now: Date.now() })
   }
 
   /** A fresh round `n`, its clock running from now. */
@@ -454,7 +524,9 @@ export class Room extends DurableObject {
    * a round nobody scored in. `winner` is a player id, `team` a side.
    */
   async _endRound(reason, wait) {
-    const r = { n: this.round.n, over: true, winner: null, reason }
+    const until = Date.now() + wait
+    const vote = reason !== 'switch' && !this.pending
+    const r = { n: this.round.n, over: true, winner: null, reason, until, ...(vote ? { vote: true } : {}) }
     if (this.mode === 'team') {
       const [c, a] = this.teamKills
       if (c === a) r.draw = true
@@ -467,11 +539,12 @@ export class Room extends DurableObject {
       if (top === 0 || leaders.length !== 1) r.draw = true
       else r.winner = leaders[0][0]
     }
-    if (reason === 'switch') r.next = this.pending
+    if (this.pending) r.next = this.pending
     this.round = r
-    await this.ctx.storage.put({ round: this.round, pending: this.pending })
-    await this.ctx.storage.setAlarm(Date.now() + wait)
-    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), pending: this.pending, now: Date.now() })
+    this.votes = {}
+    await this.ctx.storage.put({ round: this.round, pending: this.pending, votes: this.votes })
+    await this.ctx.storage.setAlarm(until)
+    this._send(null, { t: 'round', round: this.round, scores: this.scores, ...this._teams(), pending: this.pending, votes: this.votes, now: Date.now() })
   }
 
   // ------------------------------------------------------------------ helpers

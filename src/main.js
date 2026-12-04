@@ -9,9 +9,9 @@ import { updateCamera, boomReach, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
-import { Match, TEAMS, homeStars, clock } from './match.js'
+import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
-import { applyMap, mapFromLocation, savedMap } from './maps.js'
+import { MAPS, applyMap, mapFromLocation, savedMap, resolveMap } from './maps.js'
 import { nebula } from './nebula.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -371,8 +371,11 @@ combat.onWeapon = w => {
 // A test with no pointer lock gets IN by setting BR.input.locked = true, which
 // is also what input.held() reads.
 let started = false
+let intermissionMenu = false // ESC menu opened during an intermission pause
+let awaitLock = false        // new round started after intermission; one click locks back in
+const roundOver = () => !!net?.round?.over
 const isIn = () => input.locked || input.suppressGate
-const inGame = () => started && isIn()
+const inGame = () => started && isIn() && !roundOver()
 if (net) document.body.classList.add('room')
 
 // Your class (2026-10-23). A pick — the loadout, the death screen, or C in the
@@ -470,6 +473,7 @@ function deploy() {
   if (net) layoutRoom(true)
   combat.onRespawn()
   combat.revive()
+  if (roundOver()) enterPause()
 }
 
 // Your side in team mode, else null. Off a room (the dev tools' Team) it is
@@ -488,6 +492,45 @@ function startStar() {
 buildTuner()
 player.spawn(startStar())
 
+/** Freeze local controls & overlays when the round ends for the vote pause. */
+function enterPause() {
+  intermissionMenu = false
+  awaitLock = false
+  if (document.pointerLockElement) document.exitPointerLock()
+  input.locked = false
+  input.keys.clear()
+  input.firing = false
+  input.pulled = false
+  input.ads = false
+  sfx.thrust(0)
+  adsT = 0
+  zoom.ads = 0
+  hideSelf(false)
+  if (camera.fov !== CFG.fov) { camera.fov = CFG.fov; camera.updateProjectionMatrix() }
+  for (const m of bodyMaterials()) {
+    const was = m.userData.bodyFade
+    m.opacity = was.opacity
+    m.transparent = was.transparent
+    m.depthWrite = was.depthWrite
+  }
+  bodyFade = 1
+  hurtLevel = 0
+  hurt.style.opacity = 0
+  downPanel.classList.remove('on')
+  for (const p of plumes) { p.level = 0; p.s.visible = false }
+}
+
+const intermissionUi = {
+  head: document.getElementById('imhead'),
+  sub: document.getElementById('imsub'),
+  board: document.getElementById('imboard'),
+  vlab: document.getElementById('imvlab'),
+  timer: document.getElementById('imtimer'),
+  maps: document.getElementById('immaps'),
+  status: document.getElementById('imstatus'),
+  skip: document.getElementById('imskip'),
+}
+
 /** The match for the room this page is in now. */
 const makeMatch = () => new Match({
   net, world, scene, combat, player,
@@ -495,6 +538,7 @@ const makeMatch = () => new Match({
     feed: document.getElementById('feed'),
     board: document.getElementById('board'),
     banner: document.getElementById('banner'),
+    intermission: intermissionUi,
     // The whole start screen, not the setup panel: the room's rows move
     // between it and the in-game menu (lobby.js layoutRoom).
     lobby: document.getElementById('gate'),
@@ -502,6 +546,20 @@ const makeMatch = () => new Match({
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
     arena: () => setArena(net.map, net.seed, net.mode),
+    onRoundOver: () => { if (started) enterPause() },
+    onRoundStart: r => {
+      const mapLabel = MAPS[resolveMap(net.map)].label
+      const modeLabel = MODES[net.mode]?.label ?? ''
+      document.getElementById('diround').textContent = `ROUND ${r.n}`
+      document.getElementById('dimap').textContent = `${mapLabel}${modeLabel ? ' · ' + modeLabel : ''}`
+      if (started && !isIn() && !intermissionMenu) awaitLock = true
+      intermissionMenu = false
+    },
+    onDisconnect: () => {
+      intermissionMenu = false
+      awaitLock = false
+      document.body.classList.remove('intermission', 'dropin')
+    },
   },
 })
 let match = net ? makeMatch() : null
@@ -533,9 +591,20 @@ if (match) {
   })
   drawSide()
   ingameUi = wireInGame({
-    onResume: () => { if (!switching) enter() },
+    onResume: () => {
+      if (switching) return
+      if (roundOver()) intermissionMenu = false
+      else enter()
+    },
     onSwitch: code => switchRoom(code),
     onCreate: () => switchRoom(newRoomCode()),
+  })
+  document.getElementById('immenu').addEventListener('click', () => { if (roundOver()) intermissionMenu = true })
+  document.getElementById('dropin').addEventListener('click', () => { if (!switching) enter() })
+  addEventListener('keydown', e => {
+    if (e.code !== 'Escape' || e.repeat || document.querySelector('dialog[open]')) return
+    if (started && roundOver()) intermissionMenu = !intermissionMenu
+    else if (awaitLock) awaitLock = false
   })
 }
 
@@ -563,7 +632,9 @@ async function switchRoom(code) {
   net = next
   match = null
   started = false
-  document.body.classList.remove('started')
+  intermissionMenu = false
+  awaitLock = false
+  document.body.classList.remove('started', 'intermission', 'dropin')
   layoutRoom(false)
   const u = new URL(location.href)
   u.search = ''
@@ -668,9 +739,22 @@ renderer.setAnimationLoop(now => {
 
   const nowIn = isIn() && !switching
   if (nowIn && !started) deploy()
-  showMenu(!nowIn)
-  if (!started) backdrop(dt)
-  else play(dt) // in or in the menu: a room does not stop for you
+  const paused = started && roundOver()
+  if (paused) {
+    if (document.pointerLockElement) document.exitPointerLock()
+    document.body.classList.remove('dropin')
+    document.body.classList.toggle('intermission', !intermissionMenu)
+    showMenu(intermissionMenu)
+    pauseLoop(dt)
+  } else {
+    document.body.classList.remove('intermission')
+    if (nowIn) awaitLock = false
+    const drop = started && awaitLock && !nowIn
+    document.body.classList.toggle('dropin', drop)
+    showMenu(!nowIn && !drop)
+    if (!started) backdrop(dt)
+    else play(dt) // in or in the menu: a room does not stop for you
+  }
   updateClock() // the HUD's and the in-game menu's, whichever is up
 
   followLamp()
@@ -753,12 +837,7 @@ const _oa = new THREE.Vector3()
 const _ob = new THREE.Vector3()
 const _odir = new THREE.Vector3()
 const _oat = new THREE.Vector3()
-function backdrop(dt) {
-  player.update(dt, NO_INPUT)
-  combat.update(dt) // no player: rounds fly, nothing aims, nothing hurts
-  match?.update(dt)
-  fx.update(dt)
-
+function orbitCamera(dt) {
   orbitT += dt
   const up = player.bodyUp
   // Any two directions across the face, then round them.
@@ -774,6 +853,21 @@ function backdrop(dt) {
   camera.position.copy(_oat).addScaledVector(_odir, d)
   camera.up.copy(up)
   camera.lookAt(_oat)
+}
+
+function backdrop(dt) {
+  player.update(dt, NO_INPUT)
+  combat.update(dt) // no player: rounds fly, nothing aims, nothing hurts
+  match?.update(dt)
+  fx.update(dt)
+  orbitCamera(dt)
+}
+
+function pauseLoop(dt) {
+  combat.update(dt) // no player: in-flight beams/bolts fade cleanly, no health/respawn
+  match?.update(dt)
+  fx.update(dt)
+  orbitCamera(dt)
 }
 
 /**
@@ -1231,15 +1325,31 @@ function updateVitals(dt) {
  */
 const clockEl = document.getElementById('clock')
 const igClock = document.getElementById('igclock')
+const igLiveWrap = document.getElementById('iglivewrap')
+const igLive = document.getElementById('iglive')
 let clockText = null
+let igClockText = null
+let igLiveOver = null
 function updateClock() {
+  const over = roundOver()
   const left = net?.timeLeft ?? null
   const text = left == null ? '' : clock(left)
-  if (text === clockText) return
-  clockText = text
-  clockEl.textContent = text
-  clockEl.classList.toggle('low', left != null && left <= 30)
-  igClock.textContent = text ? `${text} left` : ''
+  if (text !== clockText) {
+    clockText = text
+    clockEl.textContent = text
+    clockEl.classList.toggle('low', left != null && left <= 30)
+  }
+  const il = over ? net?.intermissionLeft : null
+  const igText = over ? (il != null ? `next round in ${Math.ceil(il)}s` : '') : (text ? `${text} left` : '')
+  if (igText !== igClockText) {
+    igClockText = igText
+    igClock.textContent = igText
+  }
+  if (over !== igLiveOver) {
+    igLiveOver = over
+    igLiveWrap.classList.toggle('paused', over)
+    igLive.textContent = over ? 'INTERMISSION · round paused' : 'LIVE · the room keeps playing'
+  }
 }
 
 function updateHud() {

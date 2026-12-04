@@ -104,7 +104,7 @@ try {
     await check('CFG.spotReveal is 4 and CFG.lungeBoost is 1.25', async () => [data.spotReveal === 4 && data.lungeBoost === 1.25, { spotReveal: data.spotReveal, lungeBoost: data.lungeBoost }])
     await check('TUNABLES has spotReveal and lungeBoost rows (key, min, max, step)', async () =>
       [Object.values(data.tun).every(r => Array.isArray(r) && r.length === 4 && r[1] < r[2] && r[3] > 0), data.tun])
-    await check('PROTOCOL is 13', async () => [data.PROTOCOL === 13, data.PROTOCOL])
+    await check('PROTOCOL is >= 13', async () => [data.PROTOCOL >= 13, data.PROTOCOL])
     await check('loadout cards carry the passive in an <em>: SPOTTER / QUIET / LUNGE', async () =>
       [data.em.assault?.startsWith('SPOTTER') && data.em.marksman?.startsWith('QUIET') && data.em.breacher?.startsWith('LUNGE'), data.em])
     await page.close()

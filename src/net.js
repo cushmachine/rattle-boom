@@ -10,7 +10,7 @@ const NAME_KEY = 'rattleboom.name'
 // before a deploy reads the room's map by the old table and builds another
 // arena in the same room, so the server (which imports this) turns away any
 // other number. Bump it whenever a room would build differently.
-export const PROTOCOL = 13 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS, 12: breacher, 13: class passives (fire `q`, `spot`)
+export const PROTOCOL = 14 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS, 12: breacher, 13: class passives (fire `q`, `spot`), 14: 3m rounds, intermission pause & map vote
 
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {
@@ -56,6 +56,7 @@ export class Net {
     this.map = null
     this.started = false // the host has pressed START (server, `start`)
     this.pending = null  // { map, mode } the host has set for the next round
+    this.votes = {}      // human id -> map key, during intermission
     this.teams = null // [CYAN, AMBER] kills, in team mode
     this.skew = 0        // the room's clock minus ours, ms (rounds end on ITS clock)
     this.cap = 8
@@ -97,7 +98,7 @@ export class Net {
         if (msg.t === 'reload') { clearTimeout(fail); reject('a new version is out, reload the page'); return }
         if (msg.t === 'welcome') {
           clearTimeout(fail)
-          Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, cap: msg.cap })
+          Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, votes: msg.votes ?? {}, cap: msg.cap })
           this._clock(msg)
           this._arena(msg)
           this.open = true
@@ -105,6 +106,7 @@ export class Net {
           return
         }
         if (msg.t === 'roster') { this.host = msg.host; this.roster = msg.roster; this.scores = msg.scores }
+        if (msg.t === 'votes') { this.votes = msg.votes ?? {} }
         if (msg.t === 'died' || msg.t === 'round') {
           this.scores = msg.scores ?? this.scores
           this.teams = msg.teams ?? this.teams
@@ -113,6 +115,7 @@ export class Net {
           this.round = msg.round
           if (msg.started) this.started = true
           if ('pending' in msg) this.pending = msg.pending
+          this.votes = msg.votes ?? (msg.round?.over ? this.votes : {})
           this._clock(msg)
         }
         // A settings change, or a round that brings the host's pending one:
@@ -139,6 +142,13 @@ export class Net {
     const r = this.round
     if (!this.started || !r || r.over || !r.ends) return null
     return Math.max(0, (r.ends - (Date.now() + this.skew)) / 1e3)
+  }
+
+  /** Seconds left in an intermission pause, or null. */
+  get intermissionLeft() {
+    const r = this.round
+    if (!this.started || !r || !r.over || !r.until) return null
+    return Math.max(0, (r.until - (Date.now() + this.skew)) / 1e3)
   }
 
   /** Leave this room: no more messages to anyone, and a clean close. */

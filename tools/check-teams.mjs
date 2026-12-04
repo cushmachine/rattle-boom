@@ -158,11 +158,13 @@ b.send({ t: 'end' })
 check(!(await a.next(m => m.t === 'round', 800).catch(() => null)), "a guest's END ROUND is refused")
 a.send({ t: 'end' })
 const round = await b.next(m => m.t === 'round' && m.round.over).catch(() => null)
-check(round?.round?.reason === 'host' && round.round.team === foe.team && !round.round.draw,
-  `the host's END ROUND -> over now, ${foe.team === 0 ? 'CYAN' : 'AMBER'} wins ${JSON.stringify(round?.teams)}`)
-const nextRound = await b.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+check(round?.round?.reason === 'host' && round.round.team === foe.team && !round.round.draw && round.round.vote === true && round.round.until > round.now,
+  `the host's END ROUND -> over now (vote open, ${Math.round((round?.round?.until - round?.now) / 1e3)} s), ${foe.team === 0 ? 'CYAN' : 'AMBER'} wins ${JSON.stringify(round?.teams)}`)
+const waitEnd = round?.round?.until ? Math.max(6000, round.round.until - round.now + 5000) : 25000
+const nextRound = await b.next(m => m.t === 'round' && !m.round.over, waitEnd).catch(() => null)
 check(nextRound?.teams?.join() === '0,0' && nextRound.round.n === 2 && nextRound.round.ends > nextRound.now,
   `after the intermission: round ${nextRound?.round?.n}, teams ${JSON.stringify(nextRound?.teams)}, clock armed`)
+check(nextRound?.map && nextRound.map !== 'blocks', `no votes cast -> advanced to random different map (${nextRound?.map})`)
 const wd = client(T, { name: 'D' })
 const wdw = await wd.hello()
 check(wdw.teams?.join() === '0,0', 'a joiner after the reset sees teams 0,0')
@@ -363,7 +365,7 @@ const swa = await sa.hello()
 const sb = client(S, { name: 'B' })
 const swb = await sb.hello()
 sa.drain()
-for (const t of ['round', 'roster', 'welcome', 'left', 'reload']) sb.send({ t, round: { n: 1, over: true, team: 1 }, roster: [], scores: {} })
+for (const t of ['round', 'roster', 'welcome', 'left', 'reload', 'votes']) sb.send({ t, round: { n: 1, over: true, team: 1 }, roster: [], scores: {}, votes: {} })
 sb.send({ t: 'hit', to: swa.you, by: 'b999', dmg: 1e4 })
 sb.send({ t: 'hit', to: swa.you, by: swb.you, dmg: 1 })
 const own = await sa.next(m => m.t === 'hit' && m.from === swb.you, 1500).catch(() => null)
@@ -426,7 +428,8 @@ async function timed(mode) {
   const end = await h.next(m => m.t === 'round' && m.round.over, dur + 3000).catch(() => null)
   const won = mode === 'team' ? end?.round?.team === b1.team && !end.round.draw : end?.round?.winner === b1.id && !end.round.draw
   check(end?.round?.reason === 'time' && won, `${mode}: the clock ends it, ${mode === 'team' ? 'the side' : 'the player'} with more kills wins (${JSON.stringify(end?.round)})`)
-  const next = await h.next(m => m.t === 'round' && !m.round.over, 12000).catch(() => null)
+  const waitNext = end?.round?.until ? Math.max(6000, end.round.until - end.now + 5000) : 25000
+  const next = await h.next(m => m.t === 'round' && !m.round.over, waitNext).catch(() => null)
   check(next?.round?.n === 2 && next.round.ends > next.now, `${mode}: round 2, clock armed again`)
   h.send({ t: 'died', id: b2.id, by: b1.id })
   h.send({ t: 'died', id: b1.id, by: b2.id })
@@ -483,6 +486,71 @@ for (const n of [1, 2, 3]) {
   check(er && (want ? sides(er).join() === want : fair(er)), `host in setup + ${n} bot(s) -> sides within one: ${er && show(er)}`)
 }
 e.ws.close()
+
+// ---- Next-map vote & skip --------------------------------------------------
+{
+  const V = code('VT')
+  const va = client(V, { name: 'A', map: 'blocks', mode: 'dm' })
+  const vwa = await va.hello()
+  const vb = client(V, { name: 'B' })
+  const vwb = await vb.hello()
+  const vc = client(V, { name: 'C' })
+  const vwc = await vc.hello()
+  va.send({ t: 'start' })
+  await vb.next(m => m.t === 'round' && m.started)
+  // Vote while live is ignored.
+  va.drain(); vb.drain()
+  va.send({ t: 'vote', map: 'torus' })
+  check(!(await vb.next(m => m.t === 'votes', 600).catch(() => null)), 'vote while round is live is ignored')
+  va.send({ t: 'end' })
+  const over = await vb.next(m => m.t === 'round' && m.round.over)
+  check(over.round.vote === true && over.round.until > over.now, `vote opens on round end (${Math.round((over.round.until - over.now) / 1e3)} s)`)
+  // Guest skip refused (checked right away while intermission clock has headroom).
+  va.drain(); vb.drain()
+  vb.send({ t: 'skip' })
+  check(!(await va.next(m => m.t === 'round' && !m.round.over, 500).catch(() => null)), 'guest skip is refused')
+  // Invalid map ignored; valid votes broadcast; joiner sees existing votes.
+  va.send({ t: 'vote', map: 'nope' })
+  check(!(await vb.next(m => m.t === 'votes', 400).catch(() => null)), 'invalid map vote is ignored')
+  va.send({ t: 'vote', map: 'torus' })
+  const v1 = await vb.next(m => m.t === 'votes')
+  check(v1.votes[vwa.you] === 'torus', 'vote broadcast to room')
+  vb.send({ t: 'vote', map: 'deep' })
+  await va.next(m => m.t === 'votes' && m.votes[vwb.you] === 'deep')
+  vc.send({ t: 'vote', map: 'torus' })
+  await va.next(m => m.t === 'votes' && m.votes[vwc.you] === 'torus')
+  const vd = client(V, { name: 'D' })
+  const vwd = await vd.hello()
+  check(vwd.votes?.[vwa.you] === 'torus' && vwd.votes?.[vwb.you] === 'deep' && vwd.round?.over, 'joiner mid-intermission receives live votes')
+  // Voter leaving drops their vote; toggle-off clears own vote.
+  vc.ws.close()
+  const vdrop = await va.next(m => m.t === 'votes' && !(vwc.you in m.votes))
+  check(!(vwc.you in vdrop.votes), 'leaver vote is removed and broadcast')
+  vb.send({ t: 'vote', map: null })
+  const vclr = await va.next(m => m.t === 'votes' && !(vwb.you in m.votes))
+  check(!(vwb.you in vclr.votes) && vclr.votes[vwa.you] === 'torus', 'clearing vote removes only sender vote')
+  // Host skip starts round 2 immediately on winning map (torus).
+  va.send({ t: 'skip' })
+  const r2 = await vb.next(m => m.t === 'round' && !m.round.over)
+  check(r2.round.n === 2 && r2.map === 'torus' && r2.seed !== vwa.seed, `host skip starts round 2 on voted winner (${r2.map})`)
+  // Rematch vote (voting for current map): stays on same map without changing map key.
+  await new Promise(r => setTimeout(r, 2100)) // END_GAP
+  va.send({ t: 'end' })
+  await vb.next(m => m.t === 'round' && m.round.over)
+  va.send({ t: 'vote', map: 'torus' })
+  await vb.next(m => m.t === 'votes' && m.votes[vwa.you] === 'torus')
+  va.send({ t: 'skip' })
+  const r3 = await vb.next(m => m.t === 'round' && !m.round.over)
+  check(r3.round.n === 3 && !r3.map, 'rematch vote keeps current arena cleanly')
+  // No votes -> auto/random next map different from torus.
+  await new Promise(r => setTimeout(r, 2100)) // END_GAP
+  va.send({ t: 'end' })
+  await vb.next(m => m.t === 'round' && m.round.over)
+  va.send({ t: 'skip' })
+  const r4 = await vb.next(m => m.t === 'round' && !m.round.over)
+  check(r4.round.n === 4 && r4.map && r4.map !== 'torus', `0 votes -> random map different from current (${r4.map})`)
+  for (const x of [va, vb, vd]) x.ws.close()
+}
 
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

@@ -106,29 +106,52 @@ export class Match {
     net.on('roster', () => this._sync())
     net.on('left', m => this._drop(m.id))
     net.on('round', m => this._round(m))
+    net.on('votes', () => this._drawIntermission())
     // The host changed the game or the map before the start: a new arena now.
-    net.on('settings', () => { this._arenaCheck(); this._sync() })
+    net.on('settings', () => { this._arenaCheck(); this._sync(); this._drawIntermission() })
     // The seed the arena on screen was built from: the WORLD's, not the room's.
     // A settings change can land while main.js is still awaiting the bloom
     // import, before this exists; net.seed has moved on by then, and taking it
     // here would have hidden the change from _arenaCheck for good. main.js
     // runs one check once it can rebuild.
     this.built = world.seed >>> 0
-    net.on('close', () => this._banner('DISCONNECTED — reload to rejoin', 1e9))
+    net.on('close', () => {
+      this.ui.onDisconnect?.()
+      this._banner('DISCONNECTED — reload to rejoin', 1e9)
+    })
 
     // Named, so dispose() can take them off again when you switch rooms.
-    this._tabDown = e => { if (e.code === 'Tab') { e.preventDefault(); this.ui.board.classList.add('on') } }
-    this._tabUp = e => { if (e.code === 'Tab' && !net.round?.over) this.ui.board.classList.remove('on') }
+    this._tabDown = e => { if (e.code === 'Tab' && !this.net.round?.over) { e.preventDefault(); this.ui.board.classList.add('on') } }
+    this._tabUp = e => { if (e.code === 'Tab') this.ui.board.classList.remove('on') }
     addEventListener('keydown', this._tabDown)
     addEventListener('keyup', this._tabUp)
 
+    this._imResult = null
+    this._imTimerText = null
+    const mapKeys = Object.keys(MAPS)
+    this._voteClick = e => {
+      const btn = e.target.closest('button[data-map]')
+      if (btn) this.vote(btn.dataset.map)
+    }
+    this._skipClick = () => { if (this.net.isHost && this.net.round?.over) this.net.send({ t: 'skip' }) }
+    this._voteKey = e => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if (!document.body.classList.contains('intermission')) return
+      if (document.querySelector('dialog[open]')) return
+      const i = +e.key - 1
+      if (Number.isInteger(i) && i >= 0 && i < mapKeys.length) this.vote(mapKeys[i])
+    }
+    this.ui.intermission?.maps.addEventListener('click', this._voteClick)
+    this.ui.intermission?.skip.addEventListener('click', this._skipClick)
+    addEventListener('keydown', this._voteKey)
+
     this._sync()
     // Joined during an intermission: the round that just ended was not yours,
-    // so no VICTORY or DEFEAT, just where things are.
+    // so no VICTORY or DEFEAT, just where things are and the next-map vote.
     if (net.round?.over) {
-      this.ui.board.classList.add('on')
-      this._banner('ROUND OVER', 8, null, 'next round in a moment')
-      this._drawBoard()
+      this._imResult = { head: 'ROUND OVER', sub: 'next round in a moment', team: null, kind: '' }
+      this._drawIntermission()
+      this._drawIntermissionTimer(true)
     }
   }
 
@@ -136,6 +159,16 @@ export class Match {
 
   update(dt) {
     const now = performance.now()
+    if (this.net.round?.over) {
+      // End-of-round pause: bodies freeze, bots stop fighting, no snapshots sent.
+      this.me.alive = false
+      for (const a of this.avatars.values()) a.body.alive = false
+      for (const b of this.bots.values()) b.body.alive = false
+      this._drawIntermissionTimer()
+      if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) this.ui.banner.classList.remove('on')
+      this._drawFeed(now)
+      return
+    }
     this.me.alive = this.deployed && !this.combat.down
 
     for (const a of this.avatars.values()) {
@@ -310,7 +343,7 @@ export class Match {
 
   /** Someone else's shot: draw it, and let it stop on what it meets. */
   _remoteFire(m) {
-    if (!m.o || !m.d) return
+    if (this.net.round?.over || !m.o || !m.d) return
     const a = this.avatars.get(m.id)
     if (a && !m.q) a.lastShot = a.body.lastShot = performance.now() // firing gives you away (not a QUIET shot)
     const origin = v3(m.o), dir = v3(m.d).normalize()
@@ -323,6 +356,7 @@ export class Match {
    * applies the damage — unless that is also us.
    */
   _bodyHit(owner, body, dmg, w, at, head = false) {
+    if (this.net.round?.over) return
     const src = this._posOf(owner) ?? at
     const mine = owner === this.net.you
     const dir = this._dir(at, src)
@@ -370,6 +404,7 @@ export class Match {
   }
 
   _hit(m) {
+    if (this.net.round?.over) return
     // Friendly fire is off. Every client already lets its rounds pass through
     // its own side (combat.js), so this is a stale or lying client's word.
     if (this._mates(m.by, m.to)) return
@@ -476,8 +511,17 @@ export class Match {
     for (const k of ['onFire', 'onBodyHit', 'onBodyImpact', 'onDown']) this.combat[k] = null
     removeEventListener('keydown', this._tabDown)
     removeEventListener('keyup', this._tabUp)
+    removeEventListener('keydown', this._voteKey)
+    this.ui.intermission?.maps.removeEventListener('click', this._voteClick)
+    this.ui.intermission?.skip.removeEventListener('click', this._skipClick)
     this.ui.board.classList.remove('on')
     this.ui.board.innerHTML = ''
+    if (this.ui.intermission) {
+      this.ui.intermission.board.innerHTML = ''
+      this.ui.intermission.maps.innerHTML = ''
+      this.ui.intermission.status.textContent = ''
+      this.ui.intermission.timer.textContent = ''
+    }
     this.ui.banner.classList.remove('on')
     this.ui.feed.innerHTML = ''
     this.ui.status.textContent = ''
@@ -512,24 +556,39 @@ export class Match {
   }
 
   _round(m) {
-    // A round that brings the host's pending change brings the arena with it,
-    // and its roster: rebuilt and re-sided before anybody respawns into it.
+    // A round that brings the host's pending change (or voted/random next map)
+    // brings the arena with it, and its roster: rebuilt and re-sided before
+    // anybody respawns into it.
     if (m.seed != null) { this._arenaCheck(); this._sync() }
     const r = m.round
     if (r.over) {
-      // VICTORY in your side's colour (amber in a deathmatch), DEFEAT in the
-      // damage red, DRAW plain: the word is the result, the colour agrees.
       const { head, sub, team } = this._result(r)
-      this._banner(head, 8, head === 'VICTORY' ? team : null, sub, head.toLowerCase())
-      this.ui.board.classList.add('on')
+      this._imResult = { head, sub, team: head === 'VICTORY' ? team : null, kind: head.toLowerCase() }
+      this.ui.board.classList.remove('on')
+      this.ui.banner.classList.remove('on')
+      this.bannerT = 0
+      this._drawIntermission()
+      this._drawIntermissionTimer(true)
+      this.ui.onRoundOver?.(r)
     } else {
-      const left = this.net.timeLeft
-      this._banner(`ROUND ${r.n}`, 3, null, left != null ? `${clock(left)} on the clock · most kills wins` : '')
+      this._imResult = null
+      this._imTimerText = null
       this.ui.board.classList.remove('on')
       this.ui.respawn()
       for (const b of this.bots.values()) b.spawn()
+      this.ui.onRoundStart?.(r)
+      const left = this.net.timeLeft
+      const mapLabel = MAPS[resolveMap(this.net.map)].label
+      this._banner(`ROUND ${r.n}`, 3, null, left != null ? `${mapLabel} · ${clock(left)} on the clock · most kills wins` : mapLabel)
     }
     this._drawBoard()
+  }
+
+  /** Cast or clear your next-map vote during intermission. */
+  vote(map) {
+    if (!this.net.round?.over || !this.net.round.vote || this.net.pending) return
+    const mine = this.net.votes?.[this.net.you] ?? null
+    this.net.send({ t: 'vote', map: mine === map ? null : map })
   }
 
   /**
@@ -599,7 +658,7 @@ export class Match {
     if (html !== this._feedHtml) { this.ui.feed.innerHTML = html; this._feedHtml = html }
   }
 
-  _drawBoard() {
+  _boardHtml(hint = true) {
     const net = this.net
     const rows = net.roster.map(r => ({ ...r, ...(net.scores[r.id] ?? { k: 0, d: 0 }) }))
       .sort((a, b) => b.k - a.k || a.d - b.d)
@@ -619,9 +678,79 @@ export class Match {
     } else {
       body = `<table>${head}${rows.map(row).join('')}</table>`
     }
-    this.ui.board.innerHTML =
-      `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}round ${net.round?.n ?? 1}${net.round?.over ? ' · final' : ''}</span></h3>` +
-      body + '<p>hold TAB for this</p>'
+    return `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}round ${net.round?.n ?? 1}${net.round?.over ? ' · final' : ''}</span></h3>` +
+      body + (hint ? '<p>hold TAB for this</p>' : '')
+  }
+
+  _drawBoard() {
+    this.ui.board.innerHTML = this._boardHtml(true)
+    if (this.net.round?.over) this._drawIntermission()
+  }
+
+  _drawIntermission() {
+    const im = this.ui.intermission
+    const net = this.net
+    if (!im || !net.round?.over) return
+    const res = this._imResult ?? { head: 'ROUND OVER', sub: 'next round in a moment', team: null, kind: '' }
+    im.head.textContent = res.head
+    for (const k of ['victory', 'defeat', 'draw']) im.head.classList.toggle(k, k === res.kind)
+    im.head.classList.toggle('t0', res.team === 0)
+    im.head.classList.toggle('t1', res.team === 1)
+    im.sub.textContent = res.sub
+    im.board.innerHTML = this._boardHtml(false)
+
+    const voting = !!net.round.vote && !net.pending
+    if (!voting) {
+      im.vlab.textContent = 'NEXT ROUND'
+      im.maps.hidden = true
+      const next = net.pending ?? net.round.next
+      im.status.innerHTML = next
+        ? `Next: <b>${esc(MAPS[resolveMap(next.map)].label)}</b> · ${esc(MODES[next.mode]?.label ?? '')}`
+        : 'Starting next round…'
+      return
+    }
+
+    im.vlab.textContent = 'VOTE NEXT MAP'
+    im.maps.hidden = false
+    const here = new Set(net.roster.filter(r => !r.bot).map(r => r.id))
+    const counts = {}
+    for (const [id, map] of Object.entries(net.votes ?? {})) {
+      if (here.has(id) && MAPS[map]) counts[map] = (counts[map] ?? 0) + 1
+    }
+    const top = Math.max(0, ...Object.values(counts))
+    const leaders = top > 0 ? Object.keys(counts).filter(k => counts[k] === top) : []
+    const mine = net.votes?.[net.you] ?? null
+    const curMap = resolveMap(net.map)
+    im.maps.innerHTML = Object.entries(MAPS).map(([key, m], i) => {
+      const n = counts[key] ?? 0
+      const on = mine === key
+      const lead = top > 0 && n === top
+      return `<button type="button" data-map="${key}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}">` +
+        `<span class="mtop"><kbd>${i + 1}</kbd><em class="vc">${n || ''}</em></span>` +
+        `<b>${esc(m.label)}</b>` +
+        (key === curMap ? '<small>current</small>' : '') +
+        `</button>`
+    }).join('')
+
+    if (top === 0) {
+      im.status.textContent = 'No votes yet — a random next map will be chosen.'
+    } else if (leaders.length === 1) {
+      im.status.innerHTML = `Leading: <b>${esc(MAPS[leaders[0]].label)}</b> (${top} vote${top === 1 ? '' : 's'})`
+    } else {
+      im.status.innerHTML = `Tied: <b>${leaders.map(k => esc(MAPS[k].label)).join(' · ')}</b> (${top} each — random tiebreak)`
+    }
+  }
+
+  _drawIntermissionTimer(force = false) {
+    const im = this.ui.intermission
+    if (!im) return
+    const left = this.net.intermissionLeft
+    const secs = left == null ? null : Math.ceil(left)
+    const text = secs == null ? '' : `${secs}s`
+    if (!force && text === this._imTimerText) return
+    this._imTimerText = text
+    im.timer.innerHTML = text ? `<span>NEXT ROUND IN</span> ${text}` : ''
+    im.timer.classList.toggle('low', secs != null && secs <= 5)
   }
 
   _drawLobby() {
