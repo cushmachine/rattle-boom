@@ -1,0 +1,447 @@
+// Isometric tactical schematics for each map (src/maps.js), rendered as crisp
+// inline SVGs from each arena's actual 3D geometry so players can tell what
+// every map plays like at a glance — both in the room picker and the next-map
+// vote screen.
+
+const CYAN = '#2fd8ff'
+const AMBER = '#ffa42e'
+
+// ----------------------------------------------------------------- 3D helpers
+
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s]
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+]
+const norm = a => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
+
+function rotXYZ(p, rx, ry, rz) {
+  let [x, y, z] = p
+  if (rx) {
+    const c = Math.cos(rx), s = Math.sin(rx)
+    ;[y, z] = [y * c - z * s, y * s + z * c]
+  }
+  if (ry) {
+    const c = Math.cos(ry), s = Math.sin(ry)
+    ;[x, z] = [x * c + z * s, -x * s + z * c]
+  }
+  if (rz) {
+    const c = Math.cos(rz), s = Math.sin(rz)
+    ;[x, y] = [x * c - y * s, x * s + y * c]
+  }
+  return [x, y, z]
+}
+
+/** Orthographic camera basis from azimuth (yaw) and elevation (pitch). */
+function makeCam(azDeg, elDeg, zoom, cx = 80, cy = 48) {
+  const az = azDeg * Math.PI / 180
+  const el = elDeg * Math.PI / 180
+  const fwd = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]
+  const right = norm(cross([0, 1, 0], fwd))
+  const up = cross(fwd, right)
+  return {
+    fwd,
+    proj: p => [cx + dot(p, right) * zoom, cy - dot(p, up) * zoom],
+    depth: p => dot(p, fwd),
+  }
+}
+
+const f1 = n => Math.round(n * 10) / 10
+const pts = list => list.map(([x, y]) => `${f1(x)},${f1(y)}`).join(' ')
+
+// Key light from upper-left-front so every 3D rock has crisp light/mid/shadow faces.
+const LIGHT = norm([-0.45, 0.78, 0.42])
+
+function shade(n, palette = ['#2a425e', '#4f749c', '#82acd6']) {
+  const l = dot(n, LIGHT)
+  if (l > 0.35) return palette[2]
+  if (l > -0.15) return palette[1]
+  return palette[0]
+}
+
+/** Build the 6 faces of an oriented box [hx, hy, hz] at `c`, rotated by `rot`. */
+function boxFaces(c, h, rot = [0, 0, 0]) {
+  const [hx, hy, hz] = Array.isArray(h) ? h : [h, h, h]
+  const [rx, ry, rz] = rot
+  const xform = p => add(c, rotXYZ(p, rx, ry, rz))
+  const dirs = [
+    [[1, 0, 0], [[hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz], [hx, -hy, hz]]],
+    [[-1, 0, 0], [[-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz], [-hx, -hy, -hz]]],
+    [[0, 1, 0], [[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]]],
+    [[0, -1, 0], [[-hx, -hy, hz], [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz]]],
+    [[0, 0, 1], [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]],
+    [[0, 0, -1], [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]],
+  ]
+  return dirs.map(([n, vs]) => ({
+    n: norm(rotXYZ(n, rx, ry, rz)),
+    vs: vs.map(xform),
+  }))
+}
+
+/** Draw a solid 3D box (backface culled) with directional face shading. */
+function solidBoxSvg(cam, c, h, rot = [0, 0, 0], { palette, stroke = '#a9d0f0', strokeOp = 0.28, sw = 0.65 } = {}) {
+  const faces = boxFaces(c, h, rot)
+    .filter(f => dot(f.n, cam.fwd) > 0)
+    .map(f => ({
+      ...f,
+      z: f.vs.reduce((s, v) => s + cam.depth(v), 0) / 4,
+    }))
+    .sort((a, b) => a.z - b.z)
+  return faces.map(f =>
+    `<polygon points="${pts(f.vs.map(cam.proj))}" fill="${shade(f.n, palette)}" stroke="${stroke}" stroke-opacity="${strokeOp}" stroke-width="${sw}" stroke-linejoin="round"/>`
+  ).join('')
+}
+
+/**
+ * Draw a hollow room box split into `back` (back interior walls + rear edges)
+ * and `front` (translucent foreground wireframe edges), so interior blocks and
+ * gates layer accurately inside it.
+ */
+function roomBoxParts(cam, min, max, { skipFaces = new Set(), wallOp = 0.45 } = {}) {
+  const [x0, y0, z0] = min
+  const [x1, y1, z1] = max
+  const defs = [
+    { key: '-x', n: [1, 0, 0], vs: [[x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1]] },
+    { key: '+x', n: [-1, 0, 0], vs: [[x1, y0, z1], [x1, y1, z1], [x1, y1, z0], [x1, y0, z0]] },
+    { key: '-y', n: [0, 1, 0], vs: [[x0, y0, z0], [x0, y0, z1], [x1, y0, z1], [x1, y0, z0]] },
+    { key: '+y', n: [0, -1, 0], vs: [[x0, y1, z1], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1]] },
+    { key: '-z', n: [0, 0, 1], vs: [[x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z0]] },
+    { key: '+z', n: [0, 0, -1], vs: [[x0, y0, z1], [x0, y1, z1], [x1, y1, z1], [x1, y0, z1]] },
+  ]
+  const back = []
+  const front = []
+  for (const d of defs) {
+    if (skipFaces.has(d.key)) continue
+    const inward = dot(d.n, cam.fwd) > 0 // interior face points toward camera -> back wall!
+    const p = pts(d.vs.map(cam.proj))
+    if (inward) {
+      const shadeHex = d.key === '-y' ? '#122238' : d.key === '-z' || d.key === '-x' ? '#0e1b2e' : '#0b1626'
+      back.push(`<polygon points="${p}" fill="${shadeHex}" fill-opacity="${wallOp}" stroke="#274669" stroke-width="0.85" stroke-linejoin="round"/>`)
+    } else {
+      front.push(`<polygon points="${p}" fill="none" stroke="${CYAN}" stroke-opacity="0.34" stroke-width="0.8" stroke-linejoin="round"/>`)
+    }
+  }
+  return { back: back.join(''), front: front.join('') }
+}
+
+/** A glowing rectangular gate doorway on an axis-aligned or custom frame. */
+function gateSvg(cam, center, uVec, vVec, w, h, color, { fillOp = 0.24, sw = 1.4 } = {}) {
+  const hw = w / 2, hh = h / 2
+  const vs = [
+    add(center, add(scale(uVec, -hw), scale(vVec, -hh))),
+    add(center, add(scale(uVec, hw), scale(vVec, -hh))),
+    add(center, add(scale(uVec, hw), scale(vVec, hh))),
+    add(center, add(scale(uVec, -hw), scale(vVec, hh))),
+  ]
+  return `<polygon points="${pts(vs.map(cam.proj))}" fill="${color}" fill-opacity="${fillOp}" stroke="${color}" stroke-width="${sw}" stroke-linejoin="round"/>`
+}
+
+/** Sort solid objects back-to-front by center depth and render them. */
+function renderSolids(cam, items) {
+  return [...items]
+    .sort((a, b) => cam.depth(a.c) - cam.depth(b.c))
+    .map(it => solidBoxSvg(cam, it.c, it.h, it.r, it.opt))
+    .join('')
+}
+
+function wrapSvg(body, defs = '') {
+  return `<svg class="mapsvg" viewBox="0 0 160 96" aria-hidden="true">${defs ? `<defs>${defs}</defs>` : ''}${body}</svg>`
+}
+
+// ------------------------------------------------------------ map schematics
+
+/** BLOCKS: cube room filled with neat axis-aligned blocks. */
+function drawBlocks() {
+  const cam = makeCam(52, 23, 0.50, 80, 48)
+  const H = 58
+  const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
+  const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 50, 32, CYAN)
+  const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 50, 32, AMBER, { fillOp: 0.12 })
+  const cubes = [
+    { c: [-30, -24, -28], h: 8 },
+    { c: [26, 22, -26], h: 8.5 },
+    { c: [-20, 26, -6], h: 7 },
+    { c: [30, -22, -2], h: 7.5 },
+    { c: [0, 0, -24], h: 6.5 },
+    { c: [-30, 0, 18], h: 8 },
+    { c: [6, -28, 22], h: 7 },
+    { c: [28, 22, 24], h: 7 },
+    { c: [-4, 20, 28], h: 6.5 },
+    { c: [-10, -8, 4], h: 7.5 },
+    { c: [16, 4, 6], h: 6.5 },
+  ]
+  return wrapSvg(room.back + farGate + renderSolids(cam, cubes) + room.front + nearGate)
+}
+
+/** COMPACT: wider cube room with smaller tumbled/tilted cubes. */
+function drawCompact() {
+  const cam = makeCam(52, 23, 0.44, 80, 48)
+  const H = 66
+  const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
+  const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 54, 34, CYAN)
+  const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 54, 34, AMBER, { fillOp: 0.12 })
+  const cubes = [
+    { c: [-36, -24, -32], h: 5.8, r: [0.5, 0.7, 0.2] },
+    { c: [20, 30, -34], h: 6.2, r: [0.3, 0.9, 0.6] },
+    { c: [36, -16, -24], h: 5.4, r: [0.8, 0.3, 0.5] },
+    { c: [-24, 28, -12], h: 5.8, r: [0.6, 0.4, 0.9] },
+    { c: [4, -30, -16], h: 5.8, r: [0.2, 0.8, 0.4] },
+    { c: [-4, 4, -28], h: 5.0, r: [0.9, 0.5, 0.2] },
+    { c: [-38, 6, 12], h: 6.2, r: [0.4, 0.6, 0.8] },
+    { c: [28, 16, 4], h: 5.8, r: [0.7, 0.2, 0.6] },
+    { c: [-10, -14, 4], h: 5.4, r: [0.5, 0.9, 0.3] },
+    { c: [8, 24, 22], h: 5.4, r: [0.3, 0.5, 0.7] },
+    { c: [-26, -28, 26], h: 5.8, r: [0.8, 0.6, 0.1] },
+    { c: [34, -22, 28], h: 5.4, r: [0.4, 0.8, 0.5] },
+    { c: [-4, 2, 32], h: 5.8, r: [0.6, 0.3, 0.7] },
+    { c: [16, -4, 18], h: 5.0, r: [0.9, 0.4, 0.5] },
+  ]
+  return wrapSvg(room.back + farGate + renderSolids(cam, cubes) + room.front + nearGate)
+}
+
+/** BIG STAR: one giant tilted star dead center between the gates, ringed by small ones. */
+function drawBigStar() {
+  const cam = makeCam(52, 23, 0.44, 80, 48)
+  const H = 66
+  const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
+  const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 54, 34, CYAN)
+  const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 54, 34, AMBER, { fillOp: 0.12 })
+  const cubes = [
+    // Massive central blocker (half-side 23, tilted cleanly)
+    { c: [0, 0, 0], h: 23, r: [0.42, 0.68, 0.28], opt: { palette: ['#355578', '#5c85b0', '#96c0e8'], strokeOp: 0.52, sw: 0.9 } },
+    // Orbiting medium & small stars
+    { c: [-40, 24, -30], h: 5.4, r: [0.5, 0.4, 0.7] },
+    { c: [40, -24, -28], h: 5.4, r: [0.3, 0.8, 0.4] },
+    { c: [36, 32, -10], h: 4.5, r: [0.7, 0.2, 0.6] },
+    { c: [-38, -30, 12], h: 5.2, r: [0.6, 0.7, 0.2] },
+    { c: [42, 8, 26], h: 4.8, r: [0.4, 0.5, 0.9] },
+    { c: [-30, 34, 28], h: 4.5, r: [0.8, 0.3, 0.5] },
+    { c: [12, -40, 22], h: 4.5, r: [0.2, 0.6, 0.8] },
+    { c: [-42, -2, -10], h: 4.0, r: [0.5, 0.9, 0.3] },
+  ]
+  return wrapSvg(room.back + farGate + renderSolids(cam, cubes) + room.front + nearGate)
+}
+
+/** CORNER: 3-arm isometric tube (+X cyan, +Z amber, +Y open top arm) meeting at a junction. */
+function drawCorner() {
+  const cam = makeCam(45, 24, 0.60, 80, 62)
+  const J = 22, A = 14, E = J + 76
+  // Draw the 3 arms + central junction, omitting shared mouth faces
+  const junc = roomBoxParts(cam, [-J, -J, -J], [J, J, J], { wallOp: 0.5 })
+  const armY = roomBoxParts(cam, [-A, J, -A], [A, E, A], { skipFaces: new Set(['-y']), wallOp: 0.48 })
+  const armX = roomBoxParts(cam, [J, -A, -A], [E, A, A], { skipFaces: new Set(['-x']), wallOp: 0.48 })
+  const armZ = roomBoxParts(cam, [-A, -A, J], [A, A, E], { skipFaces: new Set(['-z']), wallOp: 0.48 })
+
+  const cyanGate = gateSvg(cam, [E - 0.5, 0, 0], [0, 0, 1], [0, 1, 0], 18, 12, CYAN, { fillOp: 0.32 })
+  const amberGate = gateSvg(cam, [0, 0, E - 0.5], [1, 0, 0], [0, 1, 0], 18, 12, AMBER, { fillOp: 0.32 })
+
+  const cubes = [
+    { c: [0, 44, 0], h: 4.8, r: [0.4, 0.7, 0.3] },
+    { c: [2, 72, -2], h: 4.4, r: [0.7, 0.3, 0.6] },
+    { c: [46, 2, -2], h: 4.8, r: [0.5, 0.4, 0.8] },
+    { c: [74, -2, 2], h: 4.4, r: [0.3, 0.8, 0.5] },
+    { c: [-2, 2, 46], h: 4.8, r: [0.6, 0.5, 0.3] },
+    { c: [2, -2, 74], h: 4.4, r: [0.4, 0.9, 0.2] },
+    { c: [-3, -3, -3], h: 5.5, r: [0.5, 0.6, 0.4] },
+  ]
+  return wrapSvg(
+    junc.back + armY.back + armX.back + armZ.back +
+    renderSolids(cam, cubes) +
+    junc.front + armY.front + armX.front + armZ.front +
+    cyanGate + amberGate
+  )
+}
+
+/** LANE: long ribbed sniper corridor with keeps at each end and a center nest. */
+function drawLane() {
+  const cam = makeCam(68, 20, 0.58, 80, 48)
+  const W = 30, L = 125
+  const room = roomBoxParts(cam, [-W, -W, -L], [W, W, L], { wallOp: 0.45 })
+  const farGate = gateSvg(cam, [0, 0, -L + 0.5], [1, 0, 0], [0, 1, 0], 22, 14, CYAN, { fillOp: 0.34 })
+  const nearGate = gateSvg(cam, [0, 0, L - 0.5], [1, 0, 0], [0, 1, 0], 22, 14, AMBER, { fillOp: 0.22 })
+
+  // 4 signature ribs ringing the walls at z = -70, -35, 35, 70
+  const ribRing = z => {
+    const p = [[-W, -W, z], [W, -W, z], [W, W, z], [-W, W, z]].map(cam.proj)
+    return `<polygon points="${pts(p)}" fill="none" stroke="${CYAN}" stroke-opacity="0.45" stroke-width="0.9"/>`
+  }
+  const ribs = [-70, -35, 35, 70].map(ribRing).join('')
+
+  // End sniper keeps (rings of slabs), double-faced center slab, and stepping cubes
+  const solids = [
+    // Center two-faced nest
+    { c: [0, 0, 0], h: [7, 4, 6], opt: { palette: ['#3b6188', '#6290be', '#9bc6ef'], strokeOp: 0.5 } },
+    // Cyan keep stones (far left)
+    { c: [-16, 10, -96], h: [4, 5, 5] },
+    { c: [16, -10, -96], h: [4, 5, 5] },
+    { c: [0, -18, -86], h: [6, 3.5, 5] },
+    { c: [0, 18, -86], h: [6, 3.5, 5] },
+    // Amber keep stones (near right)
+    { c: [-16, -10, 96], h: [4, 5, 5] },
+    { c: [16, 10, 96], h: [4, 5, 5] },
+    { c: [0, 18, 86], h: [6, 3.5, 5] },
+    { c: [0, -18, 86], h: [6, 3.5, 5] },
+    // Zigzagging stepping cubes down the lane
+    { c: [13, -12, -58], h: 4.5 },
+    { c: [-14, 9, -46], h: 4.2 },
+    { c: [12, 12, -24], h: 4.5 },
+    { c: [-12, -10, -26], h: 4.5 },
+    { c: [12, 10, 26], h: 4.5 },
+    { c: [-12, -12, 24], h: 4.5 },
+    { c: [14, -9, 46], h: 4.2 },
+    { c: [-13, 12, 58], h: 4.5 },
+  ]
+  return wrapSvg(room.back + farGate + ribs + renderSolids(cam, solids) + room.front + nearGate)
+}
+
+/** DEEP: open space — no walls, planet arc + starfield + dashed drift boundary + asteroid cluster. */
+function drawDeep() {
+  const cam = makeCam(72, 18, 0.58, 80, 46)
+  const defs = `
+    <radialGradient id="dp-neb" cx="78%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#9a6ad0" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#9a6ad0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dp-pln" cx="50%" cy="10%" r="80%">
+      <stop offset="0%" stop-color="#c99364" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#6e4a34" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1c1522" stop-opacity="0.1"/>
+    </radialGradient>`
+  // Stars & nebula backdrop + curved planet horizon below
+  const stars = [
+    [14, 14, 0.9], [28, 9, 0.7], [46, 17, 1.1], [68, 10, 0.8], [94, 12, 0.7],
+    [118, 16, 1.1], [142, 11, 0.9], [148, 28, 0.7], [18, 34, 0.7], [136, 42, 0.8],
+    [24, 62, 0.8], [144, 66, 0.9], [108, 24, 0.7], [56, 74, 0.7], [122, 74, 0.8],
+  ].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#dceaff" fill-opacity="0.65"/>`).join('')
+
+  const bg = `<rect width="160" height="96" fill="url(#dp-neb)"/>` +
+    stars +
+    `<ellipse cx="80" cy="126" rx="92" ry="44" fill="url(#dp-pln)" stroke="#d8a274" stroke-opacity="0.32" stroke-width="0.9"/>` +
+    // Dashed open-void boundary ("miss a jump and drift out")
+    `<ellipse cx="80" cy="46" rx="68" ry="34" fill="none" stroke="#ff5478" stroke-opacity="0.38" stroke-width="0.9" stroke-dasharray="3 3"/>`
+
+  const farGate = gateSvg(cam, [0, 0, -104], [1, 0, 0], [0, 1, 0], 26, 17, CYAN, { fillOp: 0.28 })
+  const nearGate = gateSvg(cam, [0, 0, 104], [1, 0, 0], [0, 1, 0], 26, 17, AMBER, { fillOp: 0.28 })
+
+  // Mirrored home rocks + dense asteroid cluster in the core
+  const half = [
+    { c: [0, 0, -76], h: 8.5, r: [0.3, 0.5, 0.2] },
+    { c: [-20, 14, -46], h: 5.5, r: [0.7, 0.3, 0.6] },
+    { c: [22, -12, -40], h: 5.0, r: [0.4, 0.8, 0.3] },
+    { c: [-8, -16, -26], h: 6.2, r: [0.6, 0.2, 0.7] },
+    { c: [14, 16, -20], h: 5.5, r: [0.2, 0.7, 0.5] },
+    { c: [-26, -4, -14], h: 4.8, r: [0.8, 0.5, 0.2] },
+    { c: [4, -4, -8], h: 6.5, r: [0.5, 0.6, 0.4] },
+    { c: [24, 6, -4], h: 4.5, r: [0.3, 0.4, 0.9] },
+  ]
+  const rocks = [
+    ...half,
+    ...half.map(k => ({ c: [k.c[0], -k.c[1], -k.c[2]], h: k.h, r: [k.r[0] + 0.4, -k.r[1], k.r[2]] })),
+  ]
+  return wrapSvg(bg + farGate + renderSolids(cam, rocks) + nearGate, defs)
+}
+
+/** TORUS: 24-panel circular ring station with two crossing spokes through the center. */
+function drawTorus() {
+  const cam = makeCam(24, 48, 0.71, 80, 49)
+  const N = 24, Ri = 45, Ro = 69, Y = 9, S = 5.5, sw = 6.5
+
+  const ringPts = (R, y) => Array.from({ length: N }, (_, k) => {
+    const a = (2 * Math.PI * k) / N
+    return cam.proj([Math.cos(a) * R, y, Math.sin(a) * R])
+  })
+
+  const botOut = ringPts(Ro, -Y), botIn = ringPts(Ri, -Y)
+  const topOut = ringPts(Ro, Y), topIn = ringPts(Ri, Y)
+  const midTop = ringPts((Ri + Ro) / 2, Y)
+
+  // Annulus path (outer clockwise + inner counter-clockwise with evenodd fill)
+  const annulus = (out, inn) =>
+    `M ${pts(out)} Z M ${pts([...inn].reverse())} Z`
+
+  // Shaded vertical wall skirt on the outer & inner ring walls
+  const walls = []
+  for (let k = 0; k < N; k++) {
+    const n = (k + 1) % N
+    const midA = (2 * Math.PI * (k + 0.5)) / N
+    // Outer wall facing camera
+    if (dot([Math.cos(midA), 0, Math.sin(midA)], cam.fwd) > 0) {
+      walls.push(`<polygon points="${pts([botOut[k], botOut[n], topOut[n], topOut[k]])}" fill="#14263d" stroke="#2c4d70" stroke-width="0.45"/>`)
+    }
+    // Inner hub wall facing camera (opposite normal)
+    if (dot([-Math.cos(midA), 0, -Math.sin(midA)], cam.fwd) > 0) {
+      walls.push(`<polygon points="${pts([botIn[k], botIn[n], topIn[n], topIn[k]])}" fill="#1d3654" stroke="#345b82" stroke-width="0.45"/>`)
+    }
+  }
+
+  // Two crossing spokes along X and Z inside the ring
+  const spokes = [
+    solidBoxSvg(cam, [0, 0, 0], [Ri + 1, S, sw], [0, 0, 0], { palette: ['#1d344e', '#2d4e73', '#3f6a96'], stroke: CYAN, strokeOp: 0.35, sw: 0.7 }),
+    solidBoxSvg(cam, [0, 0, 0], [sw, S, Ri + 1], [0, 0, 0], { palette: ['#1d344e', '#2d4e73', '#3f6a96'], stroke: CYAN, strokeOp: 0.35, sw: 0.7 }),
+  ].join('')
+
+  // Small cubes dotted inside the ring
+  const cubes = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.35, 3.9, 4.5, 5.15, 5.75].map((a, i) => ({
+    c: [Math.cos(a) * 57, 0, Math.sin(a) * 57],
+    h: 3.0,
+    r: [0.4 * i, 0.7 * i, 0.3 * i],
+  }))
+
+  // Gates on the outer tread at -135 deg (cyan) and +45 deg (amber)
+  const treadGate = (deg, color) => {
+    const a = deg * Math.PI / 180
+    const c = [Math.cos(a) * (Ro - 1), 0, Math.sin(a) * (Ro - 1)]
+    const tan = [-Math.sin(a), 0, Math.cos(a)]
+    return gateSvg(cam, c, tan, [0, 1, 0], 17, 13, color, { fillOp: 0.4, sw: 1.6 })
+  }
+
+  const floor = `<path d="${annulus(botOut, botIn)}" fill="#0d1a2c" fill-opacity="0.72" fill-rule="evenodd" stroke="#243e5c" stroke-width="0.7"/>`
+  const roof = `<path d="${annulus(topOut, topIn)}" fill="#1b324e" fill-opacity="0.34" fill-rule="evenodd" stroke="${CYAN}" stroke-opacity="0.45" stroke-width="0.85"/>`
+  const windowBand = `<polygon points="${pts(midTop)}" fill="none" stroke="${CYAN}" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="2.5 2"/>`
+
+  return wrapSvg(
+    floor +
+    spokes +
+    walls.join('') +
+    renderSolids(cam, cubes) +
+    roof +
+    windowBand +
+    treadGate(-135, CYAN) +
+    treadGate(45, AMBER)
+  )
+}
+
+const BUILDERS = {
+  blocks: drawBlocks,
+  compact: drawCompact,
+  bigstar: drawBigStar,
+  corner: drawCorner,
+  lane: drawLane,
+  deep: drawDeep,
+  torus: drawTorus,
+}
+
+export const MAP_HINTS = {
+  blocks: 'aligned cubes',
+  compact: 'tilted cubes',
+  bigstar: 'giant centre block',
+  corner: '3-arm corner tube',
+  lane: 'long sniper lane',
+  deep: 'open space void',
+  torus: 'ring & spokes',
+}
+
+const cache = new Map()
+
+/** Cached inline SVG schematic for a map key. */
+export function mapSvg(key) {
+  if (!cache.has(key)) cache.set(key, (BUILDERS[key] ?? drawBlocks)())
+  return cache.get(key)
+}

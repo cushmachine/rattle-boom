@@ -13,6 +13,8 @@ import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { MAPS, applyMap, mapFromLocation, savedMap, resolveMap } from './maps.js'
 import { nebula } from './nebula.js'
+import { savedName } from './net.js'
+import { wireFeedback, setFeedbackVisible } from './feedback.js'
 
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -32,6 +34,7 @@ const camera = new THREE.PerspectiveCamera(CFG.fov, innerWidth / innerHeight, 0.
 // not be reached, this is the landing: the arena is only its backdrop, and
 // nobody plays in it (the dev tools in tools/ drive it through BR).
 wireMenu()
+wireFeedback(savedName())
 // `let`: the in-game menu can switch rooms in place (switchRoom, below).
 let net = await joinFromLocation()
 
@@ -547,11 +550,11 @@ const makeMatch = () => new Match({
     respawn: () => { combat.onRespawn(); combat.revive() },
     arena: () => setArena(net.map, net.seed, net.mode),
     onRoundOver: () => { if (started) enterPause() },
-    onRoundStart: r => {
+    onRoundStart: () => {
       const mapLabel = MAPS[resolveMap(net.map)].label
       const modeLabel = MODES[net.mode]?.label ?? ''
-      document.getElementById('diround').textContent = `ROUND ${r.n}`
-      document.getElementById('dimap').textContent = `${mapLabel}${modeLabel ? ' · ' + modeLabel : ''}`
+      document.getElementById('diround').textContent = mapLabel
+      document.getElementById('dimap').textContent = modeLabel
       if (started && !isIn() && !intermissionMenu) awaitLock = true
       intermissionMenu = false
     },
@@ -740,6 +743,7 @@ renderer.setAnimationLoop(now => {
   const nowIn = isIn() && !switching
   if (nowIn && !started) deploy()
   const paused = started && roundOver()
+  setFeedbackVisible(!nowIn || paused)
   if (paused) {
     if (document.pointerLockElement) document.exitPointerLock()
     document.body.classList.remove('dropin')

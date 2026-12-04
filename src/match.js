@@ -7,6 +7,7 @@ import { sfx } from './audio.js'
 import { inviteLink } from './net.js'
 import { CYAN, AMBER } from './world.js'
 import { MAPS, resolveMap } from './maps.js'
+import { mapSvg, MAP_HINTS } from './map-art.js'
 
 // A match in a room: a deathmatch, everybody for themselves, or a team game,
 // two sides. Rounds are timed (server/worker.js ROUND_SECONDS): at the end the
@@ -579,7 +580,7 @@ export class Match {
       this.ui.onRoundStart?.(r)
       const left = this.net.timeLeft
       const mapLabel = MAPS[resolveMap(this.net.map)].label
-      this._banner(`ROUND ${r.n}`, 3, null, left != null ? `${mapLabel} · ${clock(left)} on the clock · most kills wins` : mapLabel)
+      this._banner(mapLabel, 3, null, left != null ? `${clock(left)} on the clock · most kills wins` : '')
     }
     this._drawBoard()
   }
@@ -678,7 +679,8 @@ export class Match {
     } else {
       body = `<table>${head}${rows.map(row).join('')}</table>`
     }
-    return `<h3>ROOM ${net.code} <span>${this.teamMode ? 'team · ' : ''}round ${net.round?.n ?? 1}${net.round?.over ? ' · final' : ''}</span></h3>` +
+    const meta = [MAPS[resolveMap(net.map)].label.toLowerCase(), this.teamMode ? 'team' : null, net.round?.over ? 'final' : null].filter(Boolean).join(' · ')
+    return `<h3>ROOM ${net.code} <span>${meta}</span></h3>` +
       body + (hint ? '<p>hold TAB for this</p>' : '')
   }
 
@@ -726,9 +728,9 @@ export class Match {
       const on = mine === key
       const lead = top > 0 && n === top
       return `<button type="button" data-map="${key}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}">` +
-        `<span class="mtop"><kbd>${i + 1}</kbd><em class="vc">${n || ''}</em></span>` +
-        `<b>${esc(m.label)}</b>` +
-        (key === curMap ? '<small>current</small>' : '') +
+        `<span class="mtop"><kbd>${i + 1}</kbd>${key === curMap ? '<i class="cur">current</i>' : ''}<em class="vc">${n || ''}</em></span>` +
+        `<span class="mart">${mapSvg(key)}</span>` +
+        `<span class="mlbl"><b>${esc(m.label)}</b><small>${esc(MAP_HINTS[key] ?? '')}</small></span>` +
         `</button>`
     }).join('')
 

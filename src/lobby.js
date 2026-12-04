@@ -1,8 +1,10 @@
 import { Net, newRoomCode, roomFromLocation, savedName, saveName, inviteLink } from './net.js'
 import { MAPS, savedMap, saveMap, mapFromLocation, resolveMap } from './maps.js'
+import { mapSvg, MAP_HINTS } from './map-art.js'
 import { CLASSES } from './combat.js'
 import { MODES } from './match.js'
 import { choice } from './prefs.js'
+import { setFeedbackUser } from './feedback.js'
 
 /** A class key: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
@@ -43,7 +45,7 @@ function goRoom(code, map = null, mode = null) {
  * `onPick` hands the key over (a room's settings). Returns `light(key)` for
  * whoever has the real answer (the room) to relight it.
  */
-function picker(el, entries, current, save, param, onPick) {
+function picker(el, entries, current, save, param, onPick, render = null) {
   const buttons = []
   const light = k => {
     for (const b of buttons) {
@@ -62,7 +64,8 @@ function picker(el, entries, current, save, param, onPick) {
   for (const [key, e] of Object.entries(entries)) {
     const b = document.createElement('button')
     b.dataset.k = key
-    b.textContent = e.label
+    if (render) render(b, key, e)
+    else b.textContent = e.label
     b.addEventListener('click', () => pick(key))
     el.append(b)
     buttons.push(b)
@@ -127,7 +130,7 @@ export function wireMenu() {
   const name = $('namein')
   name.value = savedName()
   name.placeholder = 'Pilot-000'
-  const keep = () => { const n = name.value.trim(); if (n) saveName(n) }
+  const keep = () => { const n = name.value.trim(); if (n) { saveName(n); setFeedbackUser(n) } }
   // On every keystroke, not only on change: CREATE ROOM and JOIN leave the
   // page, and would otherwise take a name typed but not yet blurred with them.
   name.addEventListener('input', keep)
@@ -167,6 +170,7 @@ function askName() {
     const done = () => {
       const n = input.value.trim() || defaultName()
       saveName(n)
+      setFeedbackUser(n)
       box.hidden = true
       resolve(n)
     }
@@ -299,7 +303,10 @@ export function wireRoom(getNet, onEnter) {
     else { draft = { ...want(), ...change }; draw() }
   }
   const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', mode => pick({ mode }))
-  const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', map => pick({ map }))
+  const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', map => pick({ map }), (b, key, e) => {
+    b.title = `${e.label} — ${MAP_HINTS[key] ?? ''}`
+    b.innerHTML = `<span class="mart">${mapSvg(key)}</span><b>${e.label}</b>`
+  })
   const note = $('setupnote')
   const btn = $('enter')
   btn.addEventListener('click', onEnter)

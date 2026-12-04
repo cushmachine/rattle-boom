@@ -419,15 +419,20 @@
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px;
     background: #24364c; border: 1px solid #24364c; border-radius: 3px; overflow: hidden;
   }
-  /* Seven maps in a row cut BIG STAR to BIG STA: rows of four, every box the
-     same size. Each box draws its own frame (an outline, in the 1 px gap and
-     the 1 px padding), so a short last row leaves empty space, not a grey
-     cell of the frame's colour. */
+  /* Seven maps in a 4-col grid of compact schematic cards so each arena's
+     layout is clear before you click it. */
   #gate #roommaps {
-    grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr));
-    background: none; border: 0; padding: 1px; overflow: visible;
+    grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+    background: none; border: 0; padding: 0; overflow: visible;
   }
-  #gate #roommaps button { outline: 1px solid #24364c; }
+  #gate #roommaps button {
+    display: grid; gap: 3px; justify-items: center; align-content: start;
+    height: auto; padding: 4px; border: 1px solid #24364c; border-radius: 3px;
+  }
+  #gate #roommaps button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  #gate #roommaps button .mart { display: block; width: 100%; background: #060b14; border: 1px solid #18273b; border-radius: 2px; overflow: hidden; }
+  #gate #roommaps button .mapsvg { display: block; width: 100%; height: auto; }
+  #gate #roommaps button b { font-size: 10px; font-weight: 600; letter-spacing: .08em; line-height: 1.2; }
   #gate .seg button {
     border: 0; border-radius: 0; height: 30px; padding: 0 4px;
     font-size: 11px; letter-spacing: .1em; color: var(--dim); background: #0b1422;
@@ -476,7 +481,7 @@
     background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
   }
   #about .by { margin: 0 0 14px; }
-  #about dl { display: grid; grid-template-columns: 7ch 1fr; gap: 10px 12px; margin: 0 0 18px; }
+  #about dl { display: grid; grid-template-columns: 8.5ch 1fr; gap: 10px 12px; margin: 0 0 18px; }
   #about dt { color: var(--dim); font-size: 12px; }
   #about dd { margin: 0; font-size: 12px; color: #c9d4e2; }
   #about a { color: var(--ink); text-underline-offset: 2px; }
@@ -603,6 +608,7 @@
     #gate .rows { gap: 7px; }
     #gate :is(input, button) { height: 30px; padding-block: 0; }
     #gate .seg button { height: 26px; }
+    #gate #roommaps button { height: auto; padding: 3px; }
     #gate .row > .note { margin-top: 4px; }
     #gate .acts { margin-top: 2px; padding-top: 10px; }
     /* A room's setup is the tallest panel: the tagline and the AI pilots'
@@ -694,7 +700,7 @@
     padding: 24px 16px;
     background: radial-gradient(ellipse at 50% 45%, rgba(5, 7, 12, .62), rgba(5, 7, 12, .88));
   }
-  #intermission .isheet { margin: auto; width: min(560px, 100%); display: grid; gap: 14px; }
+  #intermission .isheet { margin: auto; width: min(680px, 100%); display: grid; gap: 14px; }
   #intermission .ires { text-align: center; }
   #intermission #imhead {
     margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 4.8vw, 44px);
@@ -720,14 +726,14 @@
   #intermission #imtimer span { font-size: 11px; letter-spacing: .16em; color: var(--dim); font-weight: 400; }
   #intermission #imtimer.low { color: var(--accent); text-shadow: 0 0 10px rgba(255, 179, 71, .5); }
   #intermission #immaps {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   }
   #intermission #immaps[hidden] { display: none; }
-  @media (max-width: 500px) { #intermission #immaps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { #intermission #immaps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   #intermission #immaps button {
-    position: relative; display: grid; gap: 3px; align-content: center; justify-items: start;
-    padding: 8px 9px; min-height: 52px; text-align: left; cursor: pointer;
-    font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #24364c; border-radius: 3px;
+    position: relative; display: grid; gap: 5px; align-content: start; justify-items: stretch;
+    padding: 7px; text-align: left; cursor: pointer;
+    font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #24364c; border-radius: 4px;
     transition: border-color .12s, background-color .12s, box-shadow .12s;
   }
   #intermission #immaps button:hover, #intermission #immaps button:focus-visible {
@@ -738,21 +744,29 @@
     border-color: var(--accent); background: #1a283d;
     box-shadow: inset 0 0 0 1px var(--accent), 0 0 16px rgba(255, 179, 71, .2);
   }
-  #intermission #immaps button .mtop { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  #intermission #immaps button .mtop { width: 100%; display: flex; align-items: center; gap: 5px; }
   #intermission #immaps button kbd {
-    font: inherit; font-size: 10px; width: 16px; height: 16px; display: grid; place-items: center;
+    font: inherit; font-size: 10px; width: 16px; height: 16px; display: grid; place-items: center; flex: none;
     border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
   }
   #intermission #immaps button.on kbd { border-color: var(--accent); color: var(--accent); }
+  #intermission #immaps button .cur {
+    font-style: normal; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+  }
   #intermission #immaps button .vc {
-    font-style: normal; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 8px;
+    margin-left: auto; font-style: normal; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 8px;
     background: rgba(47, 216, 255, .18); color: #2fd8ff; letter-spacing: .04em;
   }
   #intermission #immaps button.on .vc { background: var(--accent); color: #05070c; }
   #intermission #immaps button .vc:empty { display: none; }
-  #intermission #immaps button b { font-size: 12px; letter-spacing: .12em; font-weight: 600; color: var(--ink); }
+  #intermission #immaps button .mart {
+    display: block; width: 100%; background: #060b14; border: 1px solid #18273b; border-radius: 3px; overflow: hidden;
+  }
+  #intermission #immaps button .mapsvg { display: block; width: 100%; height: auto; }
+  #intermission #immaps button .mlbl { display: grid; gap: 1px; }
+  #intermission #immaps button b { font-size: 12px; letter-spacing: .12em; font-weight: 600; color: var(--ink); line-height: 1.25; }
   #intermission #immaps button.on b { color: var(--accent); }
-  #intermission #immaps button small { font-size: 9px; letter-spacing: .12em; color: var(--dim); text-transform: uppercase; }
+  #intermission #immaps button small { font-size: 10px; letter-spacing: .05em; color: var(--dim); line-height: 1.2; }
   #intermission #imstatus { margin: 10px 0 0; font-size: 11px; letter-spacing: .1em; color: var(--dim); }
   #intermission #imstatus b { color: var(--ink); font-weight: 600; }
   #intermission .imacts { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -768,7 +782,7 @@
     #intermission { padding-block: 14px; }
     #intermission .isheet { gap: 10px; }
     #intermission .ipanel { padding: 10px 14px; }
-    #intermission #immaps button { min-height: 44px; padding: 6px 8px; }
+    #intermission #immaps button { padding: 5px; gap: 3px; }
   }
 
   /* --- drop-in prompt after intermission ---
@@ -892,7 +906,7 @@
       <p class="foot">
         <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
       </p>
-      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button></p>
+      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button><button type="button" data-feedback hidden>feedback</button></p>
     </div>
 
     <!-- ESC in a room you have been in: the room carries on behind this. The
@@ -930,7 +944,7 @@
           </div>
         </div>
       </div>
-      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button></p>
+      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button><button type="button" data-feedback hidden>feedback</button></p>
     </div>
 
     <!-- Your loadout, once, right before your first spawn. -->
@@ -998,7 +1012,7 @@
 
   <div id="dropin" role="button" tabindex="0">
     <div>
-      <h2 id="diround">ROUND 2</h2>
+      <h2 id="diround"></h2>
       <p id="dimap"></p>
       <span class="dibtn">CLICK ANYWHERE TO PLAY</span>
       <small>ESC · menu</small>
@@ -1053,6 +1067,8 @@
       <dd><a href="https://fonts.google.com/specimen/Tektur" target="_blank" rel="noopener">Tektur</a> by Adam Jagosz and <a href="https://fonts.google.com/specimen/Chakra+Petch" target="_blank" rel="noopener">Chakra Petch</a> by Cadson Demak, SIL Open Font License.</dd>
       <dt>engine</dt>
       <dd><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</dd>
+      <dt>feedback</dt>
+      <dd>Sent via <a href="https://clish.dev/pub/privacy" target="_blank" rel="noopener">clish</a> and protected by Cloudflare Turnstile (<a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener">privacy addendum</a>).</dd>
     </dl>
     <form method="dialog"><button class="primary">CLOSE</button></form>
   </dialog>
