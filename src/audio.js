@@ -82,7 +82,7 @@ function longer(a, b) {
   if (!a || !b) return a ?? b
   // `delay` is how late _sample started it: a pump 0.35 s behind a 0.7 s blast
   // ends after it, though its file is the shorter one.
-  const len = s => (s.delay ?? 0) + (s.capped ?? s.buffer.duration / Math.max(0.01, s.playbackRate.value))
+  const len = s => (s.delay ?? 0) + (s.capped ?? (s.buffer ? s.buffer.duration / Math.max(0.01, s.playbackRate.value) : 0))
   return len(a) >= len(b) ? a : b
 }
 
@@ -251,16 +251,19 @@ export class Sfx {
 
   _arm() {
     // Capture phase, so we get the click whether or not input.js's gate
-    // handler runs — input.js belongs to another pass and must not have to
-    // know about us. Listeners come off only once the context is actually
-    // running: a resume() can be refused and we want the next gesture too.
-    const kick = () => {
-      this.resume()
-      if (this.ctx?.state === 'running') {
-        for (const ev of ['pointerdown', 'mousedown', 'keydown', 'touchstart']) {
-          removeEventListener(ev, kick, true)
-        }
+    // handler runs. Listeners come off only once the context is actually
+    // running (resume() is async, so wait for its promise too).
+    const detach = () => {
+      for (const ev of ['pointerdown', 'mousedown', 'keydown', 'touchstart']) {
+        removeEventListener(ev, kick, true)
       }
+    }
+    const kick = () => {
+      const p = this.resume()
+      if (this.ctx?.state === 'running') { detach(); return }
+      p?.then(() => {
+        if (this.ctx?.state === 'running') { this._room(); detach() }
+      }).catch(() => {})
     }
     for (const ev of ['pointerdown', 'mousedown', 'keydown', 'touchstart']) {
       addEventListener(ev, kick, { capture: true, passive: true })
@@ -269,9 +272,11 @@ export class Sfx {
 
   /** Safe to call as often as you like. Starts the room tone once. */
   resume() {
-    if (!this.ok) return
-    try { this.ctx.resume() } catch {}
+    if (!this.ok) return null
+    let p = null
+    try { p = this.ctx.resume() } catch {}
     this._room()
+    return p
   }
 
   /** main.js: the camera IS the listener, so direction is the view's direction. */
@@ -280,18 +285,23 @@ export class Sfx {
   // ------------------------------------------------------------------ per-frame
 
   tick() {
-    if (!this.ok) return
-    // Belt and braces: if nobody wired listen() this pass, take the camera off
-    // the dev handle rather than go mono. A frame of staleness is inaudible.
-    if (!this._cam) this._cam = globalThis.BR?.camera ?? null
+    if (!this._live()) return
     this._room()   // no-op once it exists; covers a context that started running
     const ctx = this.ctx
     const t = ctx.currentTime
-    // Follow the sliders live. setTargetAtTime, not .value: a jumped gain is a
-    // click, and the tuning panel is dragged.
-    this.master.gain.setTargetAtTime(CFG.sfxVolume, t, 0.05)
-    this.wet.gain.setTargetAtTime(CFG.sfxReverb, t, 0.08)
-    if (this._roomGain) this._roomGain.gain.setTargetAtTime(CFG.sfxRoom * 0.05, t, 0.2)
+    // Follow the sliders live, only scheduling ramps when a value actually moved.
+    if (this._lastVol !== CFG.sfxVolume) {
+      this._lastVol = CFG.sfxVolume
+      this.master.gain.setTargetAtTime(CFG.sfxVolume, t, 0.05)
+    }
+    if (this._lastWet !== CFG.sfxReverb) {
+      this._lastWet = CFG.sfxReverb
+      this.wet.gain.setTargetAtTime(CFG.sfxReverb, t, 0.08)
+    }
+    if (this._roomGain && this._lastRoom !== CFG.sfxRoom) {
+      this._lastRoom = CFG.sfxRoom
+      this._roomGain.gain.setTargetAtTime(CFG.sfxRoom * 0.05, t, 0.2)
+    }
 
     const cam = this._cam
     if (!cam?.matrixWorld) return
@@ -320,7 +330,8 @@ export class Sfx {
       L.setPosition(x, y, z)
       L.setOrientation(fx, fy, fz, ux, uy, uz)
     }
-    this.lpos = [x, y, z]
+    if (!this.lpos) this.lpos = [x, y, z]
+    else { this.lpos[0] = x; this.lpos[1] = y; this.lpos[2] = z }
   }
 
   // ------------------------------------------------------------------- voices
@@ -466,6 +477,7 @@ export class Sfx {
     g.connect(dest)
     v.nodes.push(o, g)
     o.start(t0); o.stop(t0 + dur + 0.02)
+    o.capped = dur + 0.02
     return o
   }
 
@@ -724,7 +736,7 @@ export class Sfx {
    * "ready" are one sound played two ways round.
    */
   overheat(cleared = false) {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
+    if (!this._live() || this._busy()) return
     const ctx = this.ctx
     const t0 = ctx.currentTime
     const v = this._voice('overheat')
@@ -743,26 +755,15 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur)
     o.connect(bp); bp.connect(g); g.connect(out)
     v.nodes.push(o, bp, g)
+    o.start(t0); o.stop(t0 + dur + 0.02)
 
     // A hiss on the vent only. Steam is the one cue that needs no explaining.
+    // Free the voice when the longer 0.24 s steam hiss finishes, not the 0.1 s tone.
     if (cleared) {
-      const nz = ctx.createBufferSource()
-      nz.buffer = this.noise
-      nz.playbackRate.value = 0.8
-      const nf = ctx.createBiquadFilter()
-      nf.type = 'bandpass'
-      nf.frequency.value = 3800
-      nf.Q.value = 1.2
-      const ng = ctx.createGain()
-      ng.gain.setValueAtTime(0.0005, t0)
-      ng.gain.linearRampToValueAtTime(0.07, t0 + 0.03)
-      ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.24)
-      nz.connect(nf); nf.connect(ng); ng.connect(out)
-      v.nodes.push(nz, nf, ng)
-      nz.start(t0, Math.random() * 1.5, 0.3)
+      const nz = this._hiss(v, out, t0, { f0: 3800, Q: 1.2, gain: 0.07, attack: 0.03, dur: 0.24, rate: 0.8 })
+      return this._ends(v, nz)
     }
 
-    o.start(t0); o.stop(t0 + dur + 0.02)
     return this._ends(v, o)
   }
 
@@ -772,36 +773,14 @@ export class Sfx {
    * the HUD says which gun you hold, but not that it just changed.
    */
   swap() {
-    if (!this.ok || this.ctx.state !== 'running' || this._busy()) return
+    if (!this._live() || this._busy()) return
     const ctx = this.ctx
     const t0 = ctx.currentTime
     const v = this._voice('swap')
     const out = this._out(v, 0.2)
 
-    const nz = ctx.createBufferSource()
-    nz.buffer = this.noise
-    nz.playbackRate.value = 1.4
-    const nf = ctx.createBiquadFilter()
-    nf.type = 'bandpass'
-    nf.frequency.value = 2600
-    nf.Q.value = 3.5
-    const ng = ctx.createGain()
-    ng.gain.setValueAtTime(0.1, t0)
-    ng.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.06)
-    nz.connect(nf); nf.connect(ng); ng.connect(out)
-    v.nodes.push(nz, nf, ng)
-    nz.start(t0, Math.random() * 1.5, 0.09)
-
-    const o = ctx.createOscillator()
-    o.type = 'triangle'
-    o.frequency.setValueAtTime(180, t0)
-    o.frequency.exponentialRampToValueAtTime(92, t0 + 0.05)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.07, t0)
-    g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.07)
-    o.connect(g); g.connect(out)
-    v.nodes.push(o, g)
-    o.start(t0); o.stop(t0 + 0.08)
+    this._hiss(v, out, t0, { f0: 2600, Q: 3.5, gain: 0.1, attack: 0.001, dur: 0.06, rate: 1.4 })
+    const o = this._tone(v, out, t0, { type: 'triangle', f0: 180, f1: 92, glide: 0.05, gain: 0.07, attack: 0.001, dur: 0.07 })
     return this._ends(v, o)
   }
 
@@ -865,8 +844,8 @@ export class Sfx {
     const rec = this._sample(v, 'flesh', dest, t0, size)
     if (rec) {
       // A low sub under the impact: in a helmet, a hit is felt as much as heard.
-      this._tone(v, dest, t0, { f0: 90, f1: 40, glide: 0.25, gain: 0.25 * size, attack: 0.006, dur: 0.28 })
-      return this._ends(v, rec)
+      const sub = this._tone(v, dest, t0, { f0: 90, f1: 40, glide: 0.25, gain: 0.25 * size, attack: 0.006, dur: 0.28 })
+      return this._ends(v, longer(rec, sub))
     }
     this._hiss(v, dest, t0, { type: 'lowpass', f0: 900, f1: 120, glide: 0.2, gain: 0.3 * size, attack: 0.001, dur: 0.22 })
     this._tone(v, dest, t0, { type: 'square', f0: 640, f1: 380, glide: 0.06, gain: 0.05 * size, attack: 0.001, dur: 0.09, lp: 1400 })
@@ -908,11 +887,13 @@ export class Sfx {
     const out = this._out(v, 0.18)
     this._hiss(v, out, t0, { type: 'highpass', f0: 4200, gain: 0.5, attack: 0.0004, dur: 0.012 })
     this._hiss(v, out, t0, { f0: 2400, Q: 2.5, gain: 0.3, attack: 0.0005, dur: 0.035 })
-    this._sample(v, 'ping', out, t0, 1.1)
+    const ping = this._sample(v, 'ping', out, t0, 1.1)
     this._tone(v, out, t0, { f0: 110, f1: 38, glide: 0.18, gain: 0.85, attack: 0.002, dur: 0.38 })
     this._tone(v, out, t0, { type: 'square', f0: 220, f1: 90, glide: 0.06, gain: 0.07, attack: 0.001, dur: 0.07, lp: 1800 })
     this._tone(v, out, t0 + 0.012, { type: 'triangle', f0: 1760, gain: 0.11, attack: 0.002, dur: 0.32 })
-    return this._ends(v, this._tone(v, out, t0 + 0.012, { type: 'triangle', f0: 2637, gain: 0.08, attack: 0.002, dur: 0.42 }))
+    const ring = this._tone(v, out, t0 + 0.012, { type: 'triangle', f0: 2637, gain: 0.08, attack: 0.002, dur: 0.42 })
+    ring.delay = 0.012
+    return this._ends(v, longer(ping, ring))
   }
 
   /**
@@ -949,7 +930,7 @@ export class Sfx {
   }
 
   launch(speed = CFG.jumpSpeed) {
-    if (!this.ok || this.ctx.state !== 'running') return
+    if (!this._live() || this._busy(true)) return
     const ctx = this.ctx
     const t0 = ctx.currentTime
     const k = Math.min(1.4, speed / CFG.jumpSpeed)
@@ -988,7 +969,7 @@ export class Sfx {
 
   /** The arrival: a hard short clunk. Metal plating, not a carpet. */
   land(speed = CFG.jumpSpeed) {
-    if (!this.ok || this.ctx.state !== 'running') return
+    if (!this._live() || this._busy(true)) return
     const ctx = this.ctx
     const t0 = ctx.currentTime
     const k = Math.min(1.3, 0.5 + speed / (CFG.jumpSpeed * 2))
@@ -1047,10 +1028,12 @@ export class Sfx {
    * Not panned: it is strapped to you, so it is at the listener by definition.
    */
   thrust(level) {
-    if (!this.ok || this.ctx.state !== 'running') return
+    if (!this._live()) return
     const ctx = this.ctx
     const t = ctx.currentTime
     const want = Math.min(1, Math.max(0, level || 0))
+    if (this._lastThrust === want) return
+    this._lastThrust = want
 
     if (!this._thrustGain) {
       if (want <= 0.001) return // never fired this session: build nothing

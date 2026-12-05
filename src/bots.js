@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Player } from './player.js'
-import { attachModel } from './model.js'
+import { attachModel, disposePlayer } from './model.js'
 import { makeWeapons, coolWeapon, trigger, passiveOf } from './combat.js'
 import { nameTag, halo, revealed, dress } from './avatar.js'
 
@@ -98,6 +98,37 @@ export class Bot {
     this.spawn()
   }
 
+  /** Carry state over from an Avatar on host migration instead of teleporting. */
+  inheritFrom(avatar) {
+    if (!avatar || !avatar._placed) return
+    const src = avatar.player
+    const p = this.player
+    p.pos.copy(src.pos)
+    p.orient.copy(src.orient)
+    p.bodyUp.set(0, 1, 0).applyQuaternion(p.orient)
+    p.normal.copy(p.bodyUp)
+    p.aimDir.copy(src.aimDir)
+    p.mesh.position.copy(p.pos)
+    p.mesh.quaternion.copy(p.orient)
+    this.hp = Math.max(1, Math.min(CFG.hpMax, avatar.hp ?? CFG.hpMax))
+    this.down = !!avatar.down
+    this.downFor = 0
+    this.player.mesh.visible = !this.down
+    this.lastShot = avatar.lastShot ?? -1e9
+    this.spotUntil = avatar.spotUntil ?? 0
+    const wi = this.weapons.findIndex(w => w.name === avatar.weapon)
+    if (wi >= 0) { this.wi = wi; p.setWeapon(this.weapon.name) }
+    // Re-seat on nearest rock or carry ballistic velocity if airborne.
+    const last = avatar.buf[avatar.buf.length - 1]
+    if (last?.mode === 'flying' && last.vel) {
+      p.mode = 'flying'
+      p.vel.copy(last.vel)
+    } else {
+      const hit = this.world.sweep(p.pos, _to.copy(p.normal).negate(), 4)
+      if (hit) p.host = hit.object
+    }
+  }
+
   get weapon() { return this.weapons[this.wi] }
 
   /** As Avatar.setTeam. `team` here is the TEAMS entry; `index` the side. */
@@ -113,13 +144,14 @@ export class Bot {
     this.down = false
     this.downFor = 0
     this.sinceHit = 1e3
+    this.lastShot = -1e9
     this.target = null
     for (const w of this.weapons) { w.heat = 0; w.locked = false; w.cooldown = 0 }
     this.player.mesh.visible = true
   }
 
   hurt(amount, by, from, head = false) {
-    if (this.down) return
+    if (this.down || !Number.isFinite(amount) || amount <= 0) return
     this.lastHead = head
     this.hp -= amount
     this.sinceHit = 0
@@ -146,7 +178,8 @@ export class Bot {
   _sees(pos) {
     _to.copy(pos).sub(this.player.pos)
     const d = _to.length()
-    if (d > SIGHT || d < 0.5) return d < 0.5
+    if (d > SIGHT) return false
+    if (d <= 1.25) return true
     _to.divideScalar(d)
     return !this.world.sweep(this.player.pos, _to, d - 1.2)
   }
@@ -240,7 +273,7 @@ export class Bot {
       while (this.wobbleGoal.lengthSq() > 1)
       this.wobbleGoal.multiplyScalar(err * 1.4)
     }
-    this.wobble.lerp(this.wobbleGoal, Math.min(1, dt * 5))
+    this.wobble.lerp(this.wobbleGoal, 1 - Math.exp(-5 * dt))
     let aimOK = false
     if (tgt) {
       const tp = tgt.player
@@ -303,10 +336,16 @@ export class Bot {
     const inp = this.input
     if (tgt) {
       // Turn the aim toward the target at a limited rate — a flick, not a snap.
+      // Rotate via axis-angle (not linear lerp) so an antipodal target directly
+      // behind the bot never stalls through the origin.
       const ang = p.aimDir.angleTo(_want)
       if (ang > 1e-4) {
-        const k = Math.min(1, (TURN * dt) / ang)
-        p.aimDir.lerp(_want, k).normalize()
+        const step = Math.min(ang, TURN * dt)
+        _err.crossVectors(p.aimDir, _want)
+        if (_err.lengthSq() < 1e-8) {
+          _err.set(Math.abs(p.aimDir.y) < 0.9 ? 0 : 1, Math.abs(p.aimDir.y) < 0.9 ? 1 : 0, 0).cross(p.aimDir)
+        }
+        p.aimDir.applyAxisAngle(_err.normalize(), step).normalize()
       }
       // Side-step while trading fire, in chunks, so they are not a statue.
       if ((this.strafeT -= dt) <= 0) {
@@ -350,6 +389,11 @@ export class Bot {
       if (toTarget >= pickD) continue
       const hit = this.world.sweep(p.pos, _to, d + 40, p.host)
       if (!hit || hit.object !== s) continue
+      // Don't launch into our own sniper stone's merlon wall on LANE.
+      if (p.host?.userData.walls?.length) {
+        const first = this.world.sweep(p.pos, _to, hit.point.distanceTo(p.pos), p.host)
+        if (first && first.object.userData.stone === p.host) continue
+      }
       pick = { s, hit, dir: _to.clone() }
       pickD = toTarget
       if (!closing) break
@@ -386,8 +430,11 @@ export class Bot {
   }
 
   dispose() {
-    this.player.disposed = true
+    disposePlayer(this.player)
     this.scene.remove(this.player.mesh)
     this.scene.remove(this.tag)
+    this.tag.material.map?.dispose()
+    this.tag.material.dispose()
+    this.halo.material.dispose()
   }
 }

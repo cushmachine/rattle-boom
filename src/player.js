@@ -466,7 +466,9 @@ export class Player {
   get _boost() { return this.passive === 'LUNGE' ? CFG.lungeBoost : 1 }
 
   _launch() {
-    const dir = this.target.clone().sub(this.pos).normalize()
+    const dir = this.target.clone().sub(this.pos)
+    if (dir.lengthSq() < 1e-8) return this._abort()
+    dir.normalize()
     const into = dir.dot(this.normal)
     if (into < -0.1) return this._abort() // never got clear; give the wheel back
 
@@ -621,6 +623,7 @@ export class Player {
       const s = this.world.snapToSurface(this.host, this.pos, this.normal)
       this.pos.copy(s.pos); this.normal.copy(s.normal); this.host = s.object
     }
+    this.impactSpeed = this.vel.length()
     this.vel.set(0, 0, 0)
     this.mode = 'attached'
     // bodyUp is left where flight put it, so _settleLanding rolls you down onto
@@ -682,6 +685,7 @@ export class Player {
     const hit = this.world.sweep(from, n.clone().negate(), pick ? 6 : star.userData.radius * 2.5)
 
     this.vel.set(0, 0, 0)
+    this.impactSpeed = 0
     this.orient.identity()
     this.bodyUp.copy(n)
     // On a stone's floor, facing its wall: you spawn looking down the lane.
@@ -1043,7 +1047,8 @@ Player.prototype._brace = function () {
   bonesLine(b.shldL, b.armL, _ikU)
   _ikV.subVectors(_ikT, b.shldL.getWorldPosition(_ikA)).normalize()
   const roll = Math.min(PUMP_ROLL, _ikU.angleTo(_ikV))
-  turnWorld(b.shldL, _ikQ.setFromAxisAngle(_ikN.crossVectors(_ikU, _ikV).normalize(), roll))
+  _ikN.crossVectors(_ikU, _ikV)
+  if (_ikN.lengthSq() > 1e-8) turnWorld(b.shldL, _ikQ.setFromAxisAngle(_ikN.normalize(), roll))
   reach(b.armL, b.foreL, b.handL, _ikT, _pole.copy(right).multiplyScalar(-0.3).sub(up))
   support.getWorldQuaternion(_ikQ).multiply(b.handL.getWorldQuaternion(_ikQ2).invert())
   turnHand(b.foreL, b.handL, _ikQ)

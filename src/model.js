@@ -58,7 +58,7 @@ const TUCK_BONES = {
 const PLAYER_GLB = new URL('../assets/player.glb', import.meta.url).href
 
 const LOADS = {}
-const CLAIMED = new WeakSet()
+const LOGGED = new Set()
 
 export async function attachModel(player, url = PLAYER_GLB) {
   // The block figure is the FALLBACK, not a placeholder: hidden while the rig
@@ -67,17 +67,22 @@ export async function attachModel(player, url = PLAYER_GLB) {
   const blocks = player.mesh.userData.pose
   if (blocks) blocks.visible = false
   const fallback = () => { if (blocks && !player.model) blocks.visible = true; return false }
-  let GLTFLoader
+  let GLTFLoader, cloneSkinned
   try {
-    ({ GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'))
+    ;[{ GLTFLoader }, { clone: cloneSkinned }] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'),
+      import('three/addons/utils/SkeletonUtils.js'),
+    ])
   } catch (err) {
     console.warn('[model] loader unavailable:', err.message)
     return fallback()
   }
 
   // One download and one parse per URL however many bodies wear it, then a
-  // SKELETON-aware clone each: a plain clone() shares the bones between copies
-  // and every other player dances to the first one's mixer.
+  // SKELETON-aware clone for EVERY body — including the first. Handing
+  // gltf.scene directly to player 1 mutates the cached template in place
+  // (attaching gunRoot, setting SELF layers, fading shared materials), which
+  // every subsequent bot/avatar would inherit on clone.
   let gltf
   try {
     gltf = await (LOADS[url] ??= new GLTFLoader().loadAsync(url))
@@ -86,15 +91,27 @@ export async function attachModel(player, url = PLAYER_GLB) {
     console.info(`[model] no ${url} — using the primitive body`)
     return fallback()
   }
-  const first = !CLAIMED.has(gltf)
-  CLAIMED.add(gltf)
-  let root = gltf.scene
-  if (!first) {
-    const { clone } = await import('three/addons/utils/SkeletonUtils.js')
-    root = clone(gltf.scene)
-  }
-  // The body may have been thrown away while the model was loading.
   if (player.disposed) return false
+  const root = cloneSkinned(gltf.scene)
+  // The body may have been thrown away while the model was loading.
+  if (player.disposed) {
+    root.traverse(o => o.skeleton?.dispose())
+    return false
+  }
+  const first = !LOGGED.has(url)
+  if (first) LOGGED.add(url)
+
+  // Local player's materials are mutated by main.js fadeBody() (opacity /
+  // transparent / depthWrite). Give the local body its own material clones up
+  // front so deathmatch fading never turns remote pilots translucent too.
+  const ownMats = []
+  if (player.local !== false) {
+    root.traverse(o => {
+      if (!o.isMesh || !o.material) return
+      const mats = [o.material].flat().map(mt => { const c = mt.clone(); ownMats.push(c); return c })
+      o.material = mats.length === 1 ? mats[0] : mats
+    })
+  }
 
   root.scale.setScalar(CFG.modelScale)
   root.rotation.y = CFG.modelYaw   // 0 or Math.PI, depending which way the rig faces
@@ -110,15 +127,21 @@ export async function attachModel(player, url = PLAYER_GLB) {
     report[state] = clip.name
   }
 
-  if (!Object.keys(actions).length) {
+  if (first && !Object.keys(actions).length) {
     console.warn(`[model] ${url} has no clips this game knows how to use.`,
       'Found:', gltf.animations.map(c => c.name))
   }
 
-  player.mesh.userData.pose.visible = false // retire the blocks
+  // Retire and free the fallback block figure now that the rig has landed.
+  if (blocks) {
+    blocks.visible = false
+    disposeSubtree(blocks)
+    blocks.parent?.remove(blocks)
+    player.mesh.userData.pose = null
+  }
   player.mesh.add(root)
-  const bones = findBones(root)
-  player.model = { root, mixer, actions, current: null, bones,
+  const bones = findBones(root, first)
+  player.model = { root, mixer, actions, current: null, bones, ownMats,
     hold: upperHold(bones, actions.attached?.getClip()) }
 
   // Move the gun into the right hand if the rig has one to hold it. Undo the
@@ -147,7 +170,13 @@ export async function attachModel(player, url = PLAYER_GLB) {
     `${gltf.animations.length} clips, mapped:`, report)
   // The textured guns (guns.js), when their files are there. Not awaited: the
   // body is usable with the primitives until they land.
-  if (player.mesh.userData.guns) player.gunsReady = dressGuns(player.mesh.userData.guns).then(() => { player.gunsDone = true; dressed(player) })
+  if (player.mesh.userData.guns) {
+    player.gunsReady = dressGuns(player.mesh.userData.guns, player).then(() => {
+      if (player.disposed) return
+      player.gunsDone = true
+      dressed(player)
+    })
+  }
   // A side dealt before the rig finished loading.
   if (player.tint !== undefined) setTint(player, player.tint)
   return true
@@ -172,6 +201,54 @@ export async function attachModel(player, url = PLAYER_GLB) {
 export const bodyReady = new Set()
 function dressed(player) { for (const f of bodyReady) f(player) }
 
+function disposeSubtree(root) {
+  const mats = new Set()
+  root.traverse(o => {
+    if (o.geometry) o.geometry.dispose()
+    if (o.material) for (const m of [o.material].flat()) mats.add(m)
+  })
+  for (const m of mats) m.dispose()
+}
+
+/**
+ * Free all GPU resources owned exclusively by `player` (cloned skeletons and
+ * bone textures, cloned rig/tint/gun materials, and any remaining primitive
+ * fallback meshes) without touching shared GLB geometries or textures.
+ */
+export function disposePlayer(player) {
+  player.disposed = true
+  const m = player.model
+  if (m) {
+    m.mixer?.stopAllAction()
+    m.root.traverse(o => o.skeleton?.dispose())
+    const disposed = new Set()
+    for (const mt of [...(m.ownMats ?? []), ...(m.tintMats ?? [])]) {
+      if (!disposed.has(mt)) { mt.dispose(); disposed.add(mt) }
+    }
+    player.model = null
+  }
+  const blocks = player.mesh?.userData?.pose
+  if (blocks) {
+    disposeSubtree(blocks)
+    player.mesh.userData.pose = null
+  }
+  const guns = player.mesh?.userData?.guns
+  if (guns) {
+    for (const g of Object.values(guns)) {
+      if (g.ownMats) {
+        for (const mt of g.ownMats) mt.dispose()
+        g.ownMats = null
+      }
+      if (!g.dressed) {
+        disposeSubtree(g.root)
+      } else if (g.tip) {
+        g.tip.geometry?.dispose()
+        g.tip.material?.dispose()
+      }
+    }
+  }
+}
+
 const PLAIN = new THREE.Color(1, 1, 1)
 export function setTint(player, color) {
   const was = player.tint
@@ -182,9 +259,16 @@ export function setTint(player, color) {
     m.tintMats = []
     const gun = new Set()
     player.mesh.userData.gunRoot?.traverse(o => gun.add(o))
+    const owned = new Set(m.ownMats ?? [])
     m.root.traverse(o => {
       if (!o.isMesh || !o.material || gun.has(o)) return
-      const mats = [o.material].flat().map(mt => { const c = mt.clone(); armTint(c); m.tintMats.push(c); return c })
+      const mats = [o.material].flat().map(mt => {
+        const c = owned.has(mt) ? mt : mt.clone()
+        armTint(c)
+        c.needsUpdate = true
+        m.tintMats.push(c)
+        return c
+      })
       o.material = mats.length === 1 ? mats[0] : mats
     })
   }
@@ -226,7 +310,7 @@ function pick(clips, names) {
  * sails through space standing up" is exactly what it looks like when a name
  * is a character off.
  */
-function findBones(root) {
+function findBones(root, log = false) {
   const key = s => s.toLowerCase().replace(/[^a-z0-9]/g, '')
   const all = new Map()
   root.traverse(o => { if (o.isBone) all.set(key(o.name), o) })
@@ -252,9 +336,11 @@ function findBones(root) {
     bones.chestLat = bones.shldL.position.clone().sub(bones.shldR.position).normalize()
   }
 
-  const want = Object.keys(TUCK_BONES).length
-  console.info(`[model] ${all.size} bones; tuck matched ${want - missing.length}/${want} joints` +
-    (missing.length ? `, missing ${missing.join(', ')}` : ''))
+  if (log) {
+    const want = Object.keys(TUCK_BONES).length
+    console.info(`[model] ${all.size} bones; tuck matched ${want - missing.length}/${want} joints` +
+      (missing.length ? `, missing ${missing.join(', ')}` : ''))
+  }
   return bones
 }
 

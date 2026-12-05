@@ -28,7 +28,7 @@ export class Input {
     // `locked` — see the loop there.
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === canvas
-      if (!this.locked) { this.keys.clear(); this.firing = false; this.pulled = false; this.ads = false }
+      if (!this.locked) this.reset()
     })
 
     document.addEventListener('mousedown', e => {
@@ -55,17 +55,23 @@ export class Input {
 
     document.addEventListener('mousemove', e => {
       if (!this.locked) return
+      // macOS Chromium occasionally emits single-event 1000-3000 px pointer-lock
+      // spikes that whip the camera 180 deg+; ignore absurd outliers.
+      if (Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return
       this.dx += e.movementX
       this.dy += e.movementY
     })
 
+    const isEditable = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
     addEventListener('keydown', e => {
-      if (e.repeat) return
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isEditable(e.target)) return
+      // T is the dev tuner, and does nothing unless the page asked for it
+      // (main.js, ?tune). Allowed while the tuner itself is open (suppressGate).
+      if (e.code === 'KeyT') { this.onToggleTune(); return }
+      if (!this.locked) return
       this.keys.add(e.code)
       if (e.code === 'Space') { e.preventDefault(); this.onJump() }
-      // T is the dev tuner, and does nothing unless the page asked for it
-      // (main.js, ?tune). There is no R: a reload key from muscle memory.
-      if (e.code === 'KeyT') this.onToggleTune()
       // C for class: under the left hand and not spoken for (WASD, Q/E and the
       // digits are). It only ever queues: see main.js, applyClass.
       if (e.code === 'KeyC') this.onClass()
@@ -75,7 +81,18 @@ export class Input {
       if (e.code === 'Digit1' || e.code === 'Digit2') this.onWeapon(+e.code.slice(5) - 1)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
-    addEventListener('blur', () => this.keys.clear())
+    addEventListener('blur', () => this.reset())
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.reset() })
+  }
+
+  reset() {
+    this.keys.clear()
+    this.firing = false
+    this.pulled = false
+    this.ads = false
+    this.dx = 0
+    this.dy = 0
+    this._wheel = 0
   }
 
   held(code) { return this.locked && this.keys.has(code) }

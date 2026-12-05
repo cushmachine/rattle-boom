@@ -167,7 +167,12 @@ function askName() {
   input.focus()
   input.select()
   return new Promise(resolve => {
+    let settled = false
+    const onKey = e => { if (e.key === 'Enter') done() }
     const done = () => {
+      if (settled) return
+      settled = true
+      input.removeEventListener('keydown', onKey)
       const n = input.value.trim() || defaultName()
       saveName(n)
       setFeedbackUser(n)
@@ -175,7 +180,7 @@ function askName() {
       resolve(n)
     }
     $('namego').addEventListener('click', done, { once: true })
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') done() })
+    input.addEventListener('keydown', onKey)
   })
 }
 
@@ -351,7 +356,14 @@ export function wireRoom(getNet, onEnter) {
       : host ? 'Set the game and map, add AI pilots if you want company, then START.'
         : `Waiting for ${hostName} to start. You pick your loadout when it does.`
   }
-  const attach = net => { for (const t of ['roster', 'settings', 'round']) net.on(t, draw); draft = null; draw() }
+  const attach = net => {
+    clearTimeout(timer)
+    timer = null
+    held = {}
+    for (const t of ['roster', 'settings', 'round']) net.on(t, draw)
+    draft = null
+    draw()
+  }
   attach(getNet())
   return { draw, attach }
 }

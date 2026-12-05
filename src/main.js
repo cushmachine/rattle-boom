@@ -5,7 +5,7 @@ import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES, passiveOf } from './combat.js'
 import { attachModel, bodyReady } from './model.js'
-import { updateCamera, boomReach, MIN_REACH } from './camera.js'
+import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
@@ -333,7 +333,7 @@ combat.fx = fx
 // Combat owns the health pool but not the body: it asks for a respawn and
 // main.js is the only thing that moves the player. In a room the match picks
 // the rock; nothing asks before the loop runs, so `match` exists by then.
-combat.onRespawn = () => { applyClass(); applySide(); player.spawn(match ? match.spawnStar(net.you) : startStar()); flashSide() }
+combat.onRespawn = () => { applyClass(); applySide(); player.spawn(match ? match.spawnStar(net.you) : startStar()); resetCamera(); flashSide() }
 // "YOU ARE CYAN" at every spawn in a team room: one element, its CSS animation
 // restarted by dropping and re-adding the class (the reflow read restarts it).
 const sideEl = document.getElementById('side')
@@ -501,10 +501,8 @@ function enterPause() {
   awaitLock = false
   if (document.pointerLockElement) document.exitPointerLock()
   input.locked = false
-  input.keys.clear()
-  input.firing = false
-  input.pulled = false
-  input.ads = false
+  input.reset()
+  aim = null
   sfx.thrust(0)
   adsT = 0
   zoom.ads = 0
@@ -548,7 +546,7 @@ const makeMatch = () => new Match({
     status: document.getElementById('roomstat'),
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
-    arena: () => setArena(net.map, net.seed, net.mode),
+    arena: (respawn = true) => setArena(net.map, net.seed, net.mode, respawn),
     onRoundOver: () => { if (started) enterPause() },
     onRoundStart: () => {
       const mapLabel = MAPS[resolveMap(net.map)].label
@@ -673,31 +671,38 @@ async function switchRoom(code) {
  * what the scene holds afterwards, which is what keeps a shared asset safe if
  * one is ever added.
  */
-function setArena(map, seed, mode) {
+function setArena(map, seed, mode, respawn = true) {
   const old = arenaObjects, oldEnv = world.envMap
   for (const o of old) scene.remove(o)
+  fx.disposeWarm()
   mapKey = applyMap(map)
   modeKey = modePref.resolve(mode)
   const before = scene.children.slice()
   world = new World(scene, seed)
   arenaObjects = scene.children.filter(o => !before.includes(o))
-  // The one thing of the old world's that lives outside it: its room
-  // reflection, hung on your suit by its body rig (world.js _bodyRig). The new
-  // rig re-dresses the suit on its first tick, but this frame's render comes
-  // first, and a disposed texture that is drawn again is quietly uploaded
-  // again, which is a leak. So swap it now.
-  player.mesh.traverse(o => {
+  // Swap retiring arena envMap on any live bodies/corpses before disposing it.
+  const swapEnvOn = root => root?.traverse(o => {
     for (const m of [o.material ?? []].flat()) if (m.envMap === oldEnv) m.envMap = world.envMap
   })
+  swapEnvOn(player.mesh)
+  if (match) {
+    for (const a of match.avatars.values()) swapEnvOn(a.player.mesh)
+    for (const b of match.bots.values()) swapEnvOn(b.player.mesh)
+  }
+  fx.swapEnv(oldEnv, world.envMap)
   disposeArena(old)
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
   applySky()
   BR.modeKey = modeKey
-  match?.setWorld(world) // none mid-switchRoom: the next room's Match is built after
+  match?.setWorld(world, respawn) // none mid-switchRoom: the next room's Match is built after
   // Out of the old arena. In the game the round's respawn follows at once
   // (match._round); in the lobby this is the backdrop's new rock.
-  player.spawn(startStar())
+  if (respawn) {
+    player.spawn(startStar())
+    resetCamera()
+  }
+  aim = null
 }
 camera.position.copy(player.pos).addScaledVector(player.aimDir, -CFG.camDist)
 
@@ -865,6 +870,7 @@ function backdrop(dt) {
   match?.update(dt)
   fx.update(dt)
   orbitCamera(dt)
+  sfx.tick()
 }
 
 function pauseLoop(dt) {
@@ -872,6 +878,7 @@ function pauseLoop(dt) {
   match?.update(dt)
   fx.update(dt)
   orbitCamera(dt)
+  sfx.tick()
 }
 
 /**
@@ -912,6 +919,7 @@ function play(dt) {
   // The camera before the trigger: the shot goes where the centre of THIS
   // frame's view is, and resolveAim is what tells Combat where that is.
   updateCamera(camera, player, world, dt, zoom)
+  sfx.tick() // listener tracks this frame's solved camera, never last frame's
   aim = resolveAim()
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
@@ -934,7 +942,7 @@ function play(dt) {
   fx.update(dt)
   updatePlume(dt)
   updateReticle()
-  updateHud()
+  updateHud(dt)
   updateVitals(dt)
 }
 
@@ -1356,8 +1364,8 @@ function updateClock() {
   }
 }
 
-function updateHud() {
-  if (hitFlash > 0 && (hitFlash -= 1 / 60) <= 0) reticle.classList.remove('hit', 'killed')
+function updateHud(dt) {
+  if (hitFlash > 0 && (hitFlash -= dt) <= 0) reticle.classList.remove('hit', 'killed')
 
   // Safety net. The rooms are closed, so this shouldn't fire there; in open
   // space it is how you die.
@@ -1397,7 +1405,7 @@ function buildTuner() {
     slider.addEventListener('input', () => {
       CFG[key] = parseFloat(slider.value)
       val.textContent = fmt(CFG[key])
-      if (key === 'fov') camera.updateProjectionMatrix()
+      if (key === 'fov') { camera.fov = CFG.fov; camera.updateProjectionMatrix() }
     })
 
     label.append(row, slider)

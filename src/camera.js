@@ -79,6 +79,13 @@ let fovBase = CFG.fov
  */
 export function boomReach() { return reach }
 
+/** Snap the camera on the next updateCamera() call (spawn, arena switch, deploy). */
+export function resetCamera() {
+  fresh = true
+  landSeen = null
+  landClock = null
+}
+
 // The horizon settles back level with the surface when nobody is rolling. Its
 // contract with the aim is the crawl heading's, for the same reason: bodyUp
 // square to the aim is sin(angle between) long, so inside LEVEL_DEAD the target
@@ -254,7 +261,10 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   if (_camUp.lengthSq() < 1e-8) {
     // The aim swung onto the roll axis itself. Any square vector will do.
     _camUp.crossVectors(aim, player.bodyUp)
-    if (_camUp.lengthSq() < 1e-8) _camUp.set(aim.z, aim.x, aim.y).cross(aim)
+    if (_camUp.lengthSq() < 1e-8) {
+      // Axis-selection fallback: never collinear with aim (unlike (z, x, y) on cube diagonals).
+      _camUp.set(Math.abs(aim.y) < 0.9 ? 0 : 1, Math.abs(aim.y) < 0.9 ? 1 : 0, 0).cross(aim)
+    }
   }
   _camUp.normalize()
   _upState.copy(_camUp)
@@ -361,7 +371,11 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   // does not turn as you raise the gun.
   const ads = zoom?.ads ?? 0
   if (ads > 0) {
-    _eye.copy(player.pos).addScaledVector(_camUp, CFG.adsEye)
+    // Keep the eye inside the room so aiming down near a corner doesn't clip
+    // the 0.1 m near plane through a FrontSide wall.
+    const eyeHit = world.sweep(player.pos, _camUp, CFG.adsEye + 0.15)
+    const eyeDist = eyeHit ? Math.max(0, eyeHit.point.distanceTo(player.pos) - 0.15) : CFG.adsEye
+    _eye.copy(player.pos).addScaledVector(_camUp, eyeDist)
     _focus.copy(_eye).add(aim)
     _m.lookAt(_eye, _focus, _camUp)
     _fpQuat.setFromRotationMatrix(_m)
@@ -387,7 +401,7 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   // through an optic, though: zoomed, the base is the plain fov.
   const t = Math.min(1, player.vel.length() / Math.max(1, CFG.jumpSpeed))
   const targetFov = CFG.fov + CFG.fovFlightBoost * t
-  fovBase += (targetFov - fovBase) * (1 - Math.exp(-5 * dt))
+  fovBase = warped ? targetFov : fovBase + (targetFov - fovBase) * (1 - Math.exp(-5 * dt))
   const base = fovBase + (CFG.fov - fovBase) * ads
   // Magnification is the half-angle's tangent divided, eased in log space so
   // 1x to 8x feels even rather than all happening at the end.

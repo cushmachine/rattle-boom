@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { Player } from './player.js'
-import { attachModel, setTint } from './model.js'
+import { attachModel, setTint, disposePlayer } from './model.js'
 import { WEAPON_NAMES } from './combat.js'
 
 // Someone else's body, drawn from what their client says about it.
@@ -76,7 +76,7 @@ export class Avatar {
 
   /** The owner's word on its health. Rounds it has now counted come off pending. */
   observeHp(h, now) {
-    if (typeof h !== 'number') return
+    if (typeof h !== 'number' || !Number.isFinite(h)) return
     let counted = this.hp - h
     while (counted > 0 && this.pending.length) {
       const p = this.pending[0]
@@ -85,6 +85,12 @@ export class Avatar {
     this.hp = h
     // Anything older than this has been counted or was never going to be.
     while (this.pending.length && now - this.pending[0].t > 600) this.pending.shift()
+    // False-positive predicted kill recovery: if fresh snapshots after ~350 ms
+    // still report the pilot alive with HP, unhide immediately rather than
+    // leaving a living enemy invisible for the full 1.5 s.
+    if (this.hideUntil > now && now > this.hideUntil - 1150 && h > 0 && !this.down) {
+      this.hideUntil = 0
+    }
   }
 
   /** One of our rounds landed for `dmg`. True if, by our count, it was lethal. */
@@ -97,18 +103,22 @@ export class Avatar {
   }
 
   push(s, now) {
+    if (!Array.isArray(s.p) || s.p.length < 3 || !Array.isArray(s.q) || s.q.length < 4 || !Array.isArray(s.a) || s.a.length < 3) return
+    if (!Number.isFinite(s.p[0]) || !Number.isFinite(s.p[1]) || !Number.isFinite(s.p[2])) return
     const snap = {
       t: now,
-      pos: new THREE.Vector3(...s.p),
-      q: new THREE.Quaternion(...s.q),
-      aim: new THREE.Vector3(...s.a),
-      vel: s.v ? new THREE.Vector3(...s.v) : null,
+      pos: new THREE.Vector3(s.p[0], s.p[1], s.p[2]),
+      q: new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).normalize(),
+      aim: new THREE.Vector3(s.a[0], s.a[1], s.a[2]),
+      vel: Array.isArray(s.v) && s.v.length >= 3 ? new THREE.Vector3(s.v[0], s.v[1], s.v[2]) : null,
       mode: MODES[s.m] ?? 'attached',
       crawl: s.c | 0,
       w: WEAPON_NAMES[s.w | 0] ?? 'AR',
       f: !!s.f,
       d: !!s.d,
     }
+    if (snap.aim.lengthSq() > 1e-8) snap.aim.normalize()
+    else snap.aim.set(0, 0, -1)
     // A jump in time this big is a respawn or a stall: don't blend across it.
     const last = this.buf[this.buf.length - 1]
     if (last && last.pos.distanceTo(snap.pos) > 30 && snap.mode !== 'flying') this.buf.length = 0
@@ -134,7 +144,9 @@ export class Avatar {
       const k = Math.max(0, Math.min(1, (at - lo.t) / (hi.t - lo.t)))
       p.pos.lerpVectors(lo.pos, hi.pos, k)
       p.orient.slerpQuaternions(lo.q, hi.q, k)
-      p.aimDir.lerpVectors(lo.aim, hi.aim, k).normalize()
+      p.aimDir.lerpVectors(lo.aim, hi.aim, k)
+      if (p.aimDir.lengthSq() > 1e-8) p.aimDir.normalize()
+      else p.aimDir.copy(hi.aim)
     } else {
       p.pos.copy(hi.pos)
       if (hi.vel && hi.mode === 'flying') p.pos.addScaledVector(hi.vel, Math.min(0.25, (at - hi.t) / 1000))
@@ -172,9 +184,12 @@ export class Avatar {
   }
 
   dispose() {
-    this.player.disposed = true
+    disposePlayer(this.player)
     this.scene.remove(this.player.mesh)
     this.scene.remove(this.tag)
+    this.tag.material.map?.dispose()
+    this.tag.material.dispose()
+    this.halo.material.dispose()
   }
 }
 
@@ -253,7 +268,9 @@ export function halo(color = PINK) {
     }
     g.fillStyle = r
     g.fillRect(0, 0, N, N)
-    haloTex.set(color, new THREE.CanvasTexture(c))
+    const tex = new THREE.CanvasTexture(c)
+    tex.colorSpace = THREE.SRGBColorSpace
+    haloTex.set(color, tex)
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
     map: haloTex.get(color), transparent: true, opacity: 0.55, depthWrite: false, fog: false,
@@ -282,7 +299,8 @@ function retag(o) {
   // before the first snapshot must not bring a hidden tag back (constructor).
   const shown = o.tag.visible
   o.scene.remove(o.tag)
-  o.tag.material.map.dispose()
+  o.tag.material.map?.dispose()
+  o.tag.material.dispose()
   o.tag = nameTag(o.name, o.tagColor)
   o.tag.visible = shown
   o.scene.add(o.tag)
@@ -303,6 +321,7 @@ export function dress(o, team, friendly) {
   o.tagColor = color
   retag(o)
   o.player.mesh.remove(o.halo)
+  o.halo.material.dispose()
   o.halo = halo(color)
   o.player.mesh.add(o.halo)
 }

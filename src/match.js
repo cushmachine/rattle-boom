@@ -289,10 +289,15 @@ export class Match {
       if (r.id === net.you) continue
       if (r.bot && net.isHost) {
         if (this.bots.has(r.id)) continue
-        // A bot we just inherited was an avatar a moment ago.
-        if (this.avatars.has(r.id)) this._drop(r.id)
+        // A bot we just inherited was an avatar a moment ago: carry its pose,
+        // HP and weapon over so host migration doesn't teleport or heal it.
+        const prevAvatar = this.avatars.get(r.id) ?? null
         const bot = new Bot(r.id, r.name, this.world, this.scene, this.combat, () => this.spawnStar(r.id), r.cls)
-        bot.body = { id: r.id, player: bot.player, alive: true, vel: new THREE.Vector3() }
+        if (prevAvatar) {
+          bot.inheritFrom(prevAvatar)
+          this._drop(r.id)
+        }
+        bot.body = { id: r.id, player: bot.player, alive: !bot.down, vel: new THREE.Vector3() }
         bot.onFire = (w, o, d) => this._fire(bot.body, bot.cls, w, o, d)
         bot.onDied = by => net.send({ t: 'died', id: bot.id, by, hs: bot.lastHead ? 1 : 0 })
         this.combat.bodies.push(bot.body)
@@ -313,8 +318,9 @@ export class Match {
 
   _states(m) {
     const now = performance.now()
+    const roster = new Set(this.net.roster.map(r => r.id))
     for (const s of m.b ?? []) {
-      if (!s || !s.id || s.id === this.net.you || this.bots.has(s.id)) continue
+      if (!s || !s.id || s.id === this.net.you || this.bots.has(s.id) || !roster.has(s.id)) continue
       const a = this._avatar(s.id)
       if (!a) continue
       a.observeHp(s.h, now)
@@ -344,10 +350,12 @@ export class Match {
 
   /** Someone else's shot: draw it, and let it stop on what it meets. */
   _remoteFire(m) {
-    if (this.net.round?.over || !m.o || !m.d) return
+    if (this.net.round?.over || !Array.isArray(m.o) || !Array.isArray(m.d)) return
+    const origin = v3(m.o), dir = v3(m.d)
+    if (!Number.isFinite(origin.x + origin.y + origin.z + dir.x + dir.y + dir.z) || dir.lengthSq() < 1e-8) return
+    dir.normalize()
     const a = this.avatars.get(m.id)
     if (a && !m.q) a.lastShot = a.body.lastShot = performance.now() // firing gives you away (not a QUIET shot)
-    const origin = v3(m.o), dir = v3(m.d).normalize()
     const muzzle = a ? a.player.muzzle() : origin
     this.combat.shoot(origin, dir, muzzle, weaponByName(m.w), m.id, true)
   }
@@ -406,10 +414,15 @@ export class Match {
 
   _hit(m) {
     if (this.net.round?.over) return
+    if (typeof m.dmg !== 'number' || !Number.isFinite(m.dmg) || m.dmg <= 0) return
     // Friendly fire is off. Every client already lets its rounds pass through
     // its own side (combat.js), so this is a stale or lying client's word.
     if (this._mates(m.by, m.to)) return
-    const src = m.src ? v3(m.src) : null
+    let src = null
+    if (Array.isArray(m.src) && m.src.length >= 3) {
+      const s = v3(m.src)
+      if (Number.isFinite(s.x + s.y + s.z)) src = s
+    }
     if (m.to === this.net.you) { if (this.deployed) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
     if (!bot) return
@@ -476,10 +489,10 @@ export class Match {
   }
 
   /** The room's seed moved on (settings, or a round that brings them): rebuild. */
-  _arenaCheck() {
+  _arenaCheck(respawn = true) {
     if (this.net.seed === this.built) return
     this.built = this.net.seed
-    this.ui.arena()
+    this.ui.arena(respawn)
   }
 
   /**
@@ -487,7 +500,7 @@ export class Match {
    * into it. Bots respawn on its rocks; an avatar is hidden until its owner's
    * next snapshot says where it is now.
    */
-  setWorld(world) {
+  setWorld(world, respawn = true) {
     this.world = world
     for (const a of this.avatars.values()) {
       a.player.world = world
@@ -497,7 +510,7 @@ export class Match {
     }
     for (const b of this.bots.values()) {
       b.world = b.player.world = world
-      b.spawn()
+      if (respawn) b.spawn()
     }
   }
 
@@ -559,9 +572,10 @@ export class Match {
   _round(m) {
     // A round that brings the host's pending change (or voted/random next map)
     // brings the arena with it, and its roster: rebuilt and re-sided before
-    // anybody respawns into it.
-    if (m.seed != null) { this._arenaCheck(); this._sync() }
+    // anybody respawns into it. Skip spawning inside setArena when a live round
+    // is about to spawn everyone right below.
     const r = m.round
+    if (m.seed != null) { this._arenaCheck(!!r.over); this._sync() }
     if (r.over) {
       const { head, sub, team } = this._result(r)
       this._imResult = { head, sub, team: head === 'VICTORY' ? team : null, kind: head.toLowerCase() }

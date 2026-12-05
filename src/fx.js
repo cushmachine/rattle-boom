@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { armTint } from './model.js'
 
 // What a hit and a kill LOOK like on a body (2026-10-08).
 //
@@ -226,6 +227,23 @@ export class Fx {
   /** One of the corpse copies warm() holds on to. */
   isWarmCorpse(o) { return [...(this.warmed?.values() ?? [])].some(w => w.m === o) }
 
+  /** Free warmed corpse clones on arena switch so old envMaps aren't retained. */
+  disposeWarm() {
+    if (!this.warmed) return
+    for (const w of this.warmed.values()) {
+      for (const mt of w.mats) mt.dispose()
+      w.m.traverse(o => o.skeleton?.dispose())
+    }
+    this.warmed.clear()
+  }
+
+  /** Replace a retiring arena's envMap on any live tumbling corpses. */
+  swapEnv(oldEnv, newEnv) {
+    for (const c of this.corpses) {
+      for (const mt of c.mats) if (mt.envMap === oldEnv) mt.envMap = newEnv
+    }
+  }
+
   /** The body's copy, posed as it is, with materials of its own, transparent. */
   _clone(player, own = true) {
     const src = player.mesh
@@ -244,6 +262,9 @@ export class Fx {
     const drop = []
     m.traverse(o => {
       if (o.isSprite || o.isLight) { drop.push(o); return }
+      // Reset SELF layer so a corpse cloned from the local player during ADS
+      // stays visible on the default camera layer.
+      o.layers.set(0)
       // Visibility is left exactly as cloned. The body still carries the old
       // block figure, hidden once the rig loads; forcing every part visible
       // here brought it back on every corpse (playtest, 2026-10-08). Only the
@@ -251,8 +272,9 @@ export class Fx {
       if (o.material && own) {
         o.material = [o.material].flat().map(mt => {
           const c = mt.clone()
-          // clone() drops onBeforeCompile: carry the side's armour colour over.
-          if (mt.userData.tint) { c.onBeforeCompile = mt.onBeforeCompile; c.customProgramCacheKey = mt.customProgramCacheKey }
+          // clone() drops onBeforeCompile: give the corpse its own uniform copy
+          // so a team swap on the live player never recolours a flying corpse.
+          if (mt.userData.tint) armTint(c, { value: mt.userData.tint.value.clone() })
           mats.push(c)
           return c
         })

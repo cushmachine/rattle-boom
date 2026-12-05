@@ -302,13 +302,10 @@ export class Combat {
     this._fadePops(dt)
 
     if (player) {
-      sfx.tick()   // listener rides the camera; master follows the sliders live
       const m = player.mode
       if (this._mode !== m) {
-        // vel is set once at launch and never changes, so it reads the same at
-        // both ends of the jump — which is what gives the landing its weight.
         if (m === 'flying') { sfx.launch(player.vel.length()); sfx.hup?.() }
-        else if (this._mode === 'flying' && m === 'attached') sfx.land(player.vel.length())
+        else if (this._mode === 'flying' && m === 'attached' && player.impactSpeed > 0) sfx.land(player.impactSpeed)
         this._mode = m
       }
       this._health(dt)
@@ -334,7 +331,7 @@ export class Combat {
 
   /** Take a hit. `from` is where it came from, for the direction indicator. */
   hurt(amount, from, by = null, head = false) {
-    if (this.down) return
+    if (this.down || !Number.isFinite(amount) || amount <= 0) return
     this.lastBy = by
     this.lastHead = head // was the killing blow a headshot? (the corpse loses its head)
     this.lastFrom = from ? from.clone() : null // which way a corpse is thrown
@@ -946,11 +943,13 @@ function chestHit(origin, dir, body) {
 /** Distance along the ray to the near surface of a sphere, or null. */
 function raySphere(origin, dir, centre, radius) {
   _oc.copy(centre).sub(origin)
+  const r2 = radius * radius
+  const oc2 = _oc.lengthSq()
+  if (oc2 <= r2) return 0 // inside the sphere: hit at zero range
   const tca = _oc.dot(dir)
   if (tca < 0) return null
-  const d2 = _oc.lengthSq() - tca * tca
-  const r2 = radius * radius
+  const d2 = oc2 - tca * tca
   if (d2 > r2) return null
   const t = tca - Math.sqrt(r2 - d2)
-  return t < 0 ? tca : t // inside the sphere: it's a hit at zero range
+  return t < 0 ? 0 : t
 }

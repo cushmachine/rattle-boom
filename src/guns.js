@@ -331,33 +331,12 @@ export const GUN_MODELS = {
 const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
 const LOADS = {}
 
-/**
- * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL, SHOTGUN }) onto its model,
- * once the file has loaded. A missing file leaves the primitive in place.
- * Materials are cloned per body: main.js fades your own body's materials when
- * the camera closes in, and a shared material would fade everyone's gun.
- */
-export async function dressGuns(guns) {
-  const jobs = Object.entries(guns).map(async ([kind, g]) => {
-    const spec = GUN_MODELS[kind]
-    if (!spec || g.dressed) return
-    let gltf
-    try {
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
-      gltf = await (LOADS[kind] ??= new GLTFLoader().loadAsync(MODEL_DIR + spec.file))
-    } catch {
-      console.info(`[guns] no ${spec.file}: keeping the primitive ${kind}`)
-      return
-    }
-    if (g.dressed) return
-    const model = gltf.scene.clone(true)
-    model.traverse(o => {
-      if (o.isMesh) {
-        o.material = [o.material].flat().map(m => m.clone())
-        if (o.material.length === 1) o.material = o.material[0]
-        o.castShadow = o.receiveShadow = false
-      }
-    })
+function loadTemplate(kind, spec) {
+  return (LOADS[kind] ??= (async () => {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    const gltf = await new GLTFLoader().loadAsync(MODEL_DIR + spec.file)
+    const model = gltf.scene
+    model.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = false })
     const holder = new THREE.Group()
     holder.name = `${kind.toLowerCase()}-model`
     model.rotation.set(...spec.euler.map(d => d * Math.PI / 180))
@@ -372,14 +351,69 @@ export async function dressGuns(guns) {
       box.min.x + f[0] * (box.max.x - box.min.x),
       box.min.y + f[1] * (box.max.y - box.min.y),
       box.min.z + f[2] * (box.max.z - box.min.z))
-    model.position.sub(at(spec.grip))
-    for (const c of g.root.children) if (c !== g.tip && c !== g.support && c !== g.butt) c.visible = false
-    g.root.add(holder)
     const grip = at(spec.grip)
-    g.tip.position.copy(at(spec.muzzle).sub(grip))
+    model.position.sub(grip)
+    return {
+      holder,
+      muzzle: at(spec.muzzle).sub(grip),
+      support: at(spec.support).sub(grip),
+      butt: spec.butt ? at(spec.butt).sub(grip) : null,
+    }
+  })())
+}
+
+/** Dispose primitive geometries and materials of a fallback gun subtree. */
+function disposePrimitiveChildren(g) {
+  const mats = new Set()
+  const drop = []
+  for (const c of g.root.children) {
+    if (c === g.tip || c === g.support || c === g.butt) continue
+    drop.push(c)
+  }
+  for (const c of drop) {
+    c.traverse(o => {
+      if (o.geometry) o.geometry.dispose()
+      if (o.material) for (const m of [o.material].flat()) mats.add(m)
+    })
+    g.root.remove(c)
+  }
+  for (const m of mats) m.dispose()
+}
+
+/**
+ * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL, SHOTGUN }) onto its model,
+ * once the file has loaded. A missing file leaves the primitive in place.
+ * Only the local player clones gun materials (for main.js fadeBody); remote
+ * avatars and bots never fade, so they share the cached template materials.
+ */
+export async function dressGuns(guns, player = null) {
+  const cloneMats = player ? player.local !== false : true
+  const jobs = Object.entries(guns).map(async ([kind, g]) => {
+    const spec = GUN_MODELS[kind]
+    if (!spec || g.dressed || player?.disposed) return
+    let tpl
+    try {
+      tpl = await loadTemplate(kind, spec)
+    } catch {
+      console.info(`[guns] no ${spec.file}: keeping the primitive ${kind}`)
+      return
+    }
+    if (g.dressed || player?.disposed) return
+    const holder = tpl.holder.clone(true)
+    if (cloneMats) {
+      g.ownMats ??= []
+      holder.traverse(o => {
+        if (!o.isMesh || !o.material) return
+        const mats = [o.material].flat().map(m => { const c = m.clone(); g.ownMats.push(c); return c })
+        o.material = mats.length === 1 ? mats[0] : mats
+      })
+    }
+    disposePrimitiveChildren(g)
+    g.root.add(holder)
+    g.tip.position.copy(tpl.muzzle)
     g.tip.visible = false
-    g.support.position.copy(at(spec.support).sub(grip))
-    if (spec.butt && g.butt) g.butt.position.copy(at(spec.butt).sub(grip))
+    g.support.position.copy(tpl.support)
+    if (tpl.butt && g.butt) g.butt.position.copy(tpl.butt)
     g.dressed = true
   })
   await Promise.all(jobs)
