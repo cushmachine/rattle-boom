@@ -326,6 +326,31 @@ for (const map of maps) {
       else if (W.inside(P.pos)) out.bad.push(`a jump off the fringe was still inside after ${t.toFixed(1)} s`)
       if (W.inside(new V(0, 0, 0)) !== true || W.inside(new V(0, 0, az + CFG.deepMargin + 1))) out.bad.push('inside() has the egg wrong')
       out.sight = `${S.length} rocks, longest hop ${widest.toFixed(1)} m, off the fringe lost in ${t.toFixed(1)} s`
+    } else if (CFG.room === 'airlock') {
+      const S = W.stars, near = (a, b) => a.distanceTo(b) < 1e-6
+      if (out.gates !== 2) out.bad.push(`airlock built ${out.gates} gates`)
+      const want = 2 + 2 * Math.round(CFG.starCount / 2)
+      if (S.length !== want) out.bad.push(`airlock dealt ${S.length} cubes of ${want}`)
+      for (const s of S) {
+        const t = new V(s.position.x, -s.position.y, -s.position.z)
+        if (!S.some(o => near(o.position, t) && Math.abs(o.userData.radius - s.userData.radius) < 1e-9)) {
+          out.bad.push(`the cube at ${s.position.toArray().map(v => v.toFixed(1))} has no twin`)
+        }
+        if (!W.inside(s.position, s.userData.radius + 1)) out.bad.push(`a cube too close to a wall at ${s.position.toArray().map(v => v.toFixed(1))}`)
+      }
+      // Every one of the 5 passages (center bore + 4 corner ducts) must be open
+      // straight through the bulkhead, walls only, while a bulkhead pillar blocks.
+      const all = W.surfaces
+      W.surfaces = walls
+      const A = CFG.airVentAt, z0 = -CFG.airBulk - 6, len = (CFG.airBulk + 6) * 2
+      const holes = [[0, 0], [-A, -A], [A, -A], [-A, A], [A, A]]
+      let open = 0
+      for (const [x, y] of holes) if (!W.sweep(new V(x, y, z0), new V(0, 0, 1), len)) open++
+      const pillarBlocked = !!W.sweep(new V(0, 22, z0), new V(0, 0, 1), len)
+      W.surfaces = all
+      if (open !== 5) out.bad.push(`only ${open}/5 airlock passages are open`)
+      if (!pillarBlocked) out.bad.push('the bulkhead pillar failed to block a ray')
+      out.sight = `${S.length} cubes, ${open}/5 passages open, bulkhead solid`
     } else if (out.walls !== 6 || out.neon !== 12 || out.gates !== 2) {
       out.bad.push(`cube built ${out.walls} walls, ${out.neon} neon bars, ${out.gates} gates`)
     }

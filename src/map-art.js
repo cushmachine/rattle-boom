@@ -180,32 +180,6 @@ function drawBlocks() {
   return wrapSvg(room.back + farGate + renderSolids(cam, cubes) + room.front + nearGate)
 }
 
-/** COMPACT: wider cube room with smaller tumbled/tilted cubes. */
-function drawCompact() {
-  const cam = makeCam(52, 23, 0.44, 80, 48)
-  const H = 66
-  const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
-  const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 54, 34, CYAN)
-  const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 54, 34, AMBER, { fillOp: 0.12 })
-  const cubes = [
-    { c: [-36, -24, -32], h: 5.8, r: [0.5, 0.7, 0.2] },
-    { c: [20, 30, -34], h: 6.2, r: [0.3, 0.9, 0.6] },
-    { c: [36, -16, -24], h: 5.4, r: [0.8, 0.3, 0.5] },
-    { c: [-24, 28, -12], h: 5.8, r: [0.6, 0.4, 0.9] },
-    { c: [4, -30, -16], h: 5.8, r: [0.2, 0.8, 0.4] },
-    { c: [-4, 4, -28], h: 5.0, r: [0.9, 0.5, 0.2] },
-    { c: [-38, 6, 12], h: 6.2, r: [0.4, 0.6, 0.8] },
-    { c: [28, 16, 4], h: 5.8, r: [0.7, 0.2, 0.6] },
-    { c: [-10, -14, 4], h: 5.4, r: [0.5, 0.9, 0.3] },
-    { c: [8, 24, 22], h: 5.4, r: [0.3, 0.5, 0.7] },
-    { c: [-26, -28, 26], h: 5.8, r: [0.8, 0.6, 0.1] },
-    { c: [34, -22, 28], h: 5.4, r: [0.4, 0.8, 0.5] },
-    { c: [-4, 2, 32], h: 5.8, r: [0.6, 0.3, 0.7] },
-    { c: [16, -4, 18], h: 5.0, r: [0.9, 0.4, 0.5] },
-  ]
-  return wrapSvg(room.back + farGate + renderSolids(cam, cubes) + room.front + nearGate)
-}
-
 /** BIG STAR: one giant tilted star dead center between the gates, ringed by small ones. */
 function drawBigStar() {
   const cam = makeCam(52, 23, 0.44, 80, 48)
@@ -418,24 +392,79 @@ function drawTorus() {
   )
 }
 
+/** AIRLOCK: two docking bays joined through a thick bulkhead by 1 center bore + 4 corner ducts. */
+function drawAirlock() {
+  const cam = makeCam(62, 22, 0.70, 80, 48)
+  const W = 42, L = 68, B = 8, C = 12, V = 6, A = 28
+
+  const bay0 = roomBoxParts(cam, [-W, -W, -L], [W, W, -B], { skipFaces: new Set(['+z']), wallOp: 0.44 })
+  const bay1 = roomBoxParts(cam, [-W, -W, B], [W, W, L], { skipFaces: new Set(['-z']), wallOp: 0.44 })
+
+  const farGate = gateSvg(cam, [0, 0, -L + 0.5], [1, 0, 0], [0, 1, 0], 34, 22, CYAN, { fillOp: 0.32 })
+  const nearGate = gateSvg(cam, [0, 0, L - 0.5], [1, 0, 0], [0, 1, 0], 34, 22, AMBER, { fillOp: 0.2 })
+
+  // Bulkhead slab in the middle (z = -B..+B) with 5 square tunnel cutouts
+  const rectPts = (cx, cy, h, z) => [
+    [cx - h, cy - h, z], [cx + h, cy - h, z], [cx + h, cy + h, z], [cx - h, cy + h, z],
+  ].map(cam.proj)
+  const holePath = (cx, cy, h, z) => `M ${pts([...rectPts(cx, cy, h, z)].reverse())} Z`
+  const holes = [[0, 0, C], [-A, -A, V], [A, -A, V], [-A, A, V], [A, A, V]]
+
+  const bulkheadFace = (z, fill, op, stroke) => {
+    const outer = `M ${pts(rectPts(0, 0, W, z))} Z`
+    const cutouts = holes.map(([cx, cy, h]) => holePath(cx, cy, h, z)).join(' ')
+    return `<path d="${outer} ${cutouts}" fill="${fill}" fill-opacity="${op}" fill-rule="evenodd" stroke="${stroke}" stroke-width="0.85" stroke-linejoin="round"/>`
+  }
+
+  // Tunnel walls & glowing rims for the 5 passages connecting z = -B and z = +B
+  const ducts = holes.map(([cx, cy, h]) => {
+    const a = rectPts(cx, cy, h, -B), b = rectPts(cx, cy, h, B)
+    const rails = a.map((p, i) => `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(b[i][0])}" y2="${f1(b[i][1])}" stroke="${CYAN}" stroke-opacity="0.55" stroke-width="0.75"/>`).join('')
+    const rim0 = `<polygon points="${pts(a)}" fill="#060b14" fill-opacity="0.35" stroke="${CYAN}" stroke-opacity="0.72" stroke-width="0.85"/>`
+    const rim1 = `<polygon points="${pts(b)}" fill="none" stroke="${CYAN}" stroke-opacity="0.85" stroke-width="0.9"/>`
+    return rim0 + rails + rim1
+  }).join('')
+
+  // Outer perimeter rails of the 16 m thick bulkhead
+  const b0 = rectPts(0, 0, W, -B), b1 = rectPts(0, 0, W, B)
+  const bulkSides = b0.map((p, i) => `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(b1[i][0])}" y2="${f1(b1[i][1])}" stroke="#3a638c" stroke-width="0.8"/>`).join('')
+
+  const bay0Cubes = [
+    { c: [0, 0, -46], h: 5.5 },
+    { c: [-22, 18, -32], h: 4.5 },
+    { c: [22, -16, -26], h: 4.8 },
+    { c: [-18, -20, -48], h: 4.2 },
+    { c: [20, 20, -44], h: 4.5 },
+  ]
+  const bay1Cubes = bay0Cubes.map(k => ({ c: [k.c[0], -k.c[1], -k.c[2]], h: k.h }))
+
+  return wrapSvg(
+    bay0.back + farGate + renderSolids(cam, bay0Cubes) + bay0.front +
+    bulkheadFace(-B, '#18304a', 0.62, '#3b648c') +
+    bulkSides + ducts +
+    bulkheadFace(B, '#1d3957', 0.56, CYAN) +
+    bay1.back + renderSolids(cam, bay1Cubes) + bay1.front + nearGate
+  )
+}
+
 const BUILDERS = {
   blocks: drawBlocks,
-  compact: drawCompact,
   bigstar: drawBigStar,
   corner: drawCorner,
   lane: drawLane,
   deep: drawDeep,
   torus: drawTorus,
+  airlock: drawAirlock,
 }
 
 export const MAP_HINTS = {
   blocks: 'aligned cubes',
-  compact: 'tilted cubes',
   bigstar: 'giant centre block',
   corner: '3-arm corner tube',
   lane: 'long sniper lane',
   deep: 'open space void',
   torus: 'ring & spokes',
+  airlock: '2 bays · 5 ducts',
 }
 
 const cache = new Map()

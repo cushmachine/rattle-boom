@@ -83,11 +83,6 @@ export const MAPS = {
     roomHalf: 58, fieldRadius: 40, starCount: 14,
     rockMin: 4, rockMax: 8, rockGap: 6,
   },
-  compact: {
-    label: 'COMPACT',
-    roomHalf: 66, fieldRadius: 48, starCount: 18, rockTilt: true,
-    rockMin: 3, rockMax: 6, rockGap: 7,     // 6-12 m; under 6 m a turned cube reads as a die
-  },
   // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
   // between the gates and a few more big ones round it, so the straight line
   // from gate to gate is never open. Fewer and smaller field stars than
@@ -152,10 +147,20 @@ export const MAPS = {
     roomHalf: 69,             // the bounding half-extent, wheelRadius + wheelWidth / 2
     starCount: 16, rockTilt: true, rockMin: 2.2, rockMax: 3.5, rockGap: 5,
   },
+  // AIRLOCK (2026-12-04): two 84 m square docking bays separated by a 16 m
+  // armored bulkhead pierced by one wide 24 m center bore and four 12 m corner
+  // flank ducts. Symmetric mirrored cubes in each bay, with a guard cube in
+  // front of each gate so neither side can spawn-snipe straight down the bore.
+  airlock: {
+    label: 'AIRLOCK',
+    room: 'airlock', airHalfW: 42, airBayL: 60, airBulk: 8, airCore: 12, airVent: 6, airVentAt: 28,
+    roomHalf: 68,             // the bounding half-extent, airBayL + airBulk
+    starCount: 12, rockMin: 3.5, rockMax: 5.5, rockGap: 6,
+  },
 }
 export const DEFAULT_MAP = 'blocks'
 
-const pref = choice('rattleboom.map', MAPS, DEFAULT_MAP, { classic: 'bigstar' })
+const pref = choice('rattleboom.map', MAPS, DEFAULT_MAP, { classic: 'bigstar', compact: 'blocks' })
 
 // What CFG says for every number ANY map sets, before a map has touched it.
 // A room can change map in place now (main.js setArena), and a key only some

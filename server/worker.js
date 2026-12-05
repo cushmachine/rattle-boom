@@ -78,7 +78,7 @@ const MODES = ['dm', 'team']
 // The maps (src/maps.js MAPS). Kept as a plain list here so the worker does
 // not pull in config.js; used to validate picks, tally votes and advance to a
 // random next map when nobody votes.
-const MAPS = ['blocks', 'compact', 'bigstar', 'corner', 'lane', 'deep', 'torus']
+const MAPS = ['blocks', 'bigstar', 'corner', 'lane', 'deep', 'torus', 'airlock']
 const validMap = m => typeof m === 'string' && MAPS.includes(m)
 
 // Messages only the room sends. A client sending one is dropped, not relayed.

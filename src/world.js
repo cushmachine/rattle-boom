@@ -233,18 +233,19 @@ export class World {
     // (_seatInRoom). Not one per PLANE: two arms' side walls share one, and a
     // sweep that skips the wall you are on must still find the other.
     const { walls, outline } = roomBoundary(this.cells)
-    const corner = CFG.room === 'corner', lane = CFG.room === 'lane'
+    const corner = CFG.room === 'corner', lane = CFG.room === 'lane', airlock = CFG.room === 'airlock'
     const H = CFG.roomHalf
     // Five plating panels across a cube wall, as ever. Corner's are measured
     // from the origin, two to an arm's width, so a panel seam runs down the
     // middle of every arm wall and the rims land on seams. LANE's are five
-    // across its width too, from its side walls.
-    const panel = corner ? CFG.armHalf : lane ? CFG.laneHalfW * 2 / 5 : H * 2 / 5
+    // across its width too, from its side walls. AIRLOCK's 84 m bay divides
+    // cleanly into six 14 m panels.
+    const panel = corner ? CFG.armHalf : lane ? CFG.laneHalfW * 2 / 5 : airlock ? CFG.airHalfW * 2 / 6 : H * 2 / 5
     // Every quad, with the mesh it belongs to, is what a crawl is seated on:
     // the walls are one surface to crawl over, not one per mesh (_seatInRoom).
     this.roomQuads = []
     for (const piece of walls) {
-      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : lane ? -CFG.laneHalfW : -H), mat)
+      const wall = new THREE.Mesh(wallGeometry(piece, panel, corner ? 0 : lane ? -CFG.laneHalfW : airlock ? -CFG.airHalfW : -H), mat)
       wall.userData.convex = false // seated by _seatInRoom, never projectOnHull
       this.scene.add(wall)
       this.surfaces.push(wall)
@@ -270,12 +271,12 @@ export class World {
     } else {
       // LANE's end walls are 60 m, and a keep's two back stones stand 12 m
       // either side of the gate: a smaller gate, between them.
-      const E = lane ? CFG.laneHalfL : H
+      const E = lane ? CFG.laneHalfL : airlock ? CFG.airBayL + CFG.airBulk : H
       this.gates = [-1, 1].map(face => ({
         pos: new THREE.Vector3(0, 0, face * (E - 0.8)),
         normal: new THREE.Vector3(0, 0, -face), // into the room
         color: face < 0 ? CYAN : AMBER,
-        w: lane ? 18 : 58, h: lane ? 12 : 36,
+        w: lane ? 18 : airlock ? 36 : 58, h: lane ? 12 : airlock ? 24 : 36,
       }))
     }
     this._gates(this.gates)
@@ -290,7 +291,7 @@ export class World {
    * rim bar its end stuck out past the rim as a tick.
    */
   _neon(edges) {
-    const T = CFG.room === 'corner' ? 0.7 : 1.4
+    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : 1.4
     const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
     for (const [a, b] of edges) {
       const size = b.clone().sub(a)
@@ -327,7 +328,7 @@ export class World {
 
       // A point light casts no shadow, so the cube's 300 m reach lit Corner's
       // other arms through their walls. There it stops at about an arm.
-      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : CFG.room === 'torus' ? 90 : 300, 2)
+      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : CFG.room === 'torus' ? 90 : CFG.room === 'airlock' ? 160 : 300, 2)
       lamp.position.set(0, 0, 30)
       g.add(lamp)
 
@@ -669,6 +670,33 @@ export class World {
         const p = new THREE.Vector3(u.x * ax, u.y * ay, u.z * az), q = twin(p)
         if (p.distanceTo(q) < 2 * reach(r) + CFG.rockGap) continue
         if (placed.some(o => overlaps(p, r, o) || overlaps(q, r, o))) continue
+        pair(p, r)
+        made++
+      }
+      return
+    }
+
+    // AIRLOCK (2026-12-04): one aligned guard cube in front of each gate
+    // (stops spawn snipes straight through the center bore), plus mirrored
+    // pairs of aligned cubes in the two bays, kept clear of the bulkhead's
+    // five airlock mouths.
+    if (CFG.room === 'airlock') {
+      const W = CFG.airHalfW, L = CFG.airBayL + CFG.airBulk, B = CFG.airBulk
+      const twin = p => new THREE.Vector3(p.x, -p.y, -p.z)
+      const pair = (p, r) => {
+        const tint = TINTS[(rng() * TINTS.length) | 0]
+        place(p, r, tint)
+        place(twin(p), r, tint)
+      }
+      pair(new THREE.Vector3(0, 0, -(L - 22)), 5.5)
+      const want = Math.round(CFG.starCount / 2)
+      for (let made = 0, guard = 0; made < want && guard < want * 200; guard++) {
+        const r = CFG.rockMin + (CFG.rockMax - CFG.rockMin) * rng()
+        const x = (rng() * 2 - 1) * (W - r - 4)
+        const y = (rng() * 2 - 1) * (W - r - 4)
+        const z = -(B + r + 8 + rng() * (L - B - 2 * r - 15))
+        const p = new THREE.Vector3(x, y, z)
+        if (placed.some(o => overlaps(p, r, o))) continue
         pair(p, r)
         made++
       }
@@ -1346,6 +1374,25 @@ function roomCells() {
       z0 = z + T
     }
     out.push(box(-W, -W, z0, W, W, L))
+    return out
+  }
+  if (CFG.room === 'airlock') {
+    // Two docking bays joined through a thick central bulkhead by one wide
+    // main bore and four tight corner flank ducts. Each passage extends O m
+    // into both bays so a body crossing a doorway stays strictly inside a cell
+    // while bay cover cubes (z beyond B + 8) remain strictly in their own bay.
+    const W = CFG.airHalfW, L = CFG.airBayL + CFG.airBulk, B = CFG.airBulk
+    const C = CFG.airCore, V = CFG.airVent, A = CFG.airVentAt, O = 4
+    const out = [
+      box(-W, -W, -L, W, W, -B),
+      box(-W, -W, B, W, W, L),
+      box(-C, -C, -B - O, C, C, B + O),
+    ]
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        out.push(box(sx * A - V, sy * A - V, -B - O, sx * A + V, sy * A + V, B + O))
+      }
+    }
     return out
   }
   const H = CFG.roomHalf

@@ -201,6 +201,16 @@ export const CFG = {
   wheelPanels: 0,
   wheelSpokeH: 0,
   wheelGate: 0,
+  // AIRLOCK's two bays (room: 'airlock'): two square bays of half-width
+  // airHalfW and depth airBayL separated by a bulkhead 2*airBulk thick at z=0,
+  // pierced by a central bore (±airCore) and four corner flank ducts (±airVent
+  // around (±airVentAt, ±airVentAt)).
+  airHalfW: 0,
+  airBayL: 0,
+  airBulk: 0,
+  airCore: 0,
+  airVent: 0,
+  airVentAt: 0,
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
