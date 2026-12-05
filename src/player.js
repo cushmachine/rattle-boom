@@ -97,6 +97,8 @@ export class Player {
     // Seconds the rifle stays shouldered after the trigger comes up. Held at
     // full while you fire, so a burst can't pump the shoulder between rounds.
     this.aimHold = 0
+    this.recoil = 0
+    this.impactSpeed = 0
     this.crawlPhase = 0
     this.crawling = false
     this.running = false       // shift, and actually getting somewhere with it
@@ -139,6 +141,11 @@ export class Player {
     this.mesh.userData.support = guns[name].support
     this.mesh.userData.butt = guns[name].butt // only a gun held in the shoulder has one
     this.weaponName = name
+  }
+
+  /** Subtle third-person weapon kickback on shot (decayed in _pose). */
+  kick(amount = 1) {
+    this.recoil = Math.min(1.5, this.recoil + amount)
   }
 
   /** World position of the gun's tip — where a bolt should appear to come from. */
@@ -764,6 +771,14 @@ export class Player {
 
     // Blocks and bones ride the same weights, so the tuck eases in at launch
     // and out on landing either way.
+    if (this.recoil > 0) {
+      this.recoil = Math.max(0, this.recoil * Math.exp(-22 * dt) - 0.01 * dt)
+      const g = this.mesh.userData.guns?.[this.weaponName]
+      if (g?.root) {
+        if (g.baseZ === undefined) g.baseZ = g.root.position.z
+        g.root.position.z = g.baseZ + this.recoil * 0.065
+      }
+    }
     if (this.model) return this._poseModel(dt)
 
     const { pose, legs, armL, armR } = this.mesh.userData

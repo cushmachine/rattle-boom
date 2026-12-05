@@ -74,7 +74,10 @@ for (const map of maps) {
     const walls = W.surfaces.filter(s => !s.userData.convex)
     const out = { walls: walls.length, gates: W.gates.length, bad: [] }
     let neon = 0
-    BR.scene.traverse(o => { if (o.isMesh && o.geometry.type === 'BoxGeometry' && o.parent === BR.scene && o.material.color?.getHex() === BR.CYAN) neon++ })
+    BR.scene.traverse(o => {
+      if (o.userData?.neon) { neon += o.isInstancedMesh ? o.count : 1; return }
+      if (o.isMesh && o.geometry.type === 'BoxGeometry' && o.parent === BR.scene && o.material.color?.getHex() === BR.CYAN) neon++
+    })
     out.neon = neon
 
     // --- walls

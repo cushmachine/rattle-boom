@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CFG, TUNABLES } from './config.js'
-import { World, CYAN, AMBER } from './world.js'
+import { World, CYAN, AMBER, contactTexture } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES, passiveOf } from './combat.js'
@@ -118,9 +118,47 @@ applySky()
 const lamp = new THREE.PointLight(0xdce8ff, 12, 20, 2)
 const LAMP_AT = new THREE.Vector3(0, 1.2, 1.4)
 scene.add(lamp)
+
+// Cold separation rim light & soft contact shadow under the feet (formerly
+// world.js _bodyRig's separate rAF loop). Always visible in the scene; rim
+// modulates intensity rather than .visible so the light count never changes.
+const rimLamp = new THREE.PointLight(0x5fd5ff, 0, 13, 2)
+scene.add(rimLamp)
+const contactShadow = new THREE.Mesh(
+  new THREE.CircleGeometry(1.15, 20),
+  new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    opacity: 0.62,
+    alphaMap: contactTexture(),
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  })
+)
+contactShadow.visible = false
+scene.add(contactShadow)
+const _rimBeyond = new THREE.Vector3()
+const _Z = new THREE.Vector3(0, 0, 1)
+
 function followLamp() {
+  const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
-  lamp.intensity = player.mesh.visible ? 12 : 0
+  lamp.intensity = vis ? 12 : 0
+  _rimBeyond.copy(player.pos).sub(camera.position)
+  const hasRim = vis && _rimBeyond.lengthSq() > 1e-6
+  rimLamp.intensity = hasRim ? 32 : 0
+  if (hasRim) {
+    _rimBeyond.normalize()
+    rimLamp.position.copy(player.pos).addScaledVector(_rimBeyond, 2.2).addScaledVector(player.normal, 1.3)
+  }
+  contactShadow.visible = vis && player.grounded
+  if (contactShadow.visible) {
+    contactShadow.position.copy(player.pos).addScaledVector(player.normal, -(CFG.playerRadius - 0.04))
+    contactShadow.quaternion.setFromUnitVectors(_Z, player.normal)
+  }
 }
 
 // --- your own death ------------------------------------------------------------
@@ -154,19 +192,23 @@ const plumeTex = (() => {
   r.addColorStop(0.25, 'rgba(140,235,255,0.8)')
   r.addColorStop(1, 'rgba(60,170,255,0)')
   g.fillStyle = r; g.fillRect(0, 0, 64, 64)
-  return new THREE.CanvasTexture(c)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
 })()
 // Two of them, one each side of the body on the screen. A or D burns the one
 // on the far side from the push, as it always has; W or S burns both
 // (Charles, 2026-11-24: "the same as a or d but both sides are lit up"),
 // since a flare above or below the body is hidden by it from behind. A
 // diagonal burns both, the far side brighter.
+const SELF = 1
+camera.layers.enable(SELF)
 const plumes = [-1, 1].map(side => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
     map: plumeTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
   }))
   s.visible = false
-  s.layers.set(1) // SELF, below
+  s.layers.set(SELF)
   scene.add(s)
   return { s, side, level: 0 }
 })
@@ -198,6 +240,7 @@ function updatePlume(dt) {
 // Neon without bloom is just flat bright paint. Loaded dynamically so a CDN
 // hiccup costs the glow, not the game.
 let composer = null
+let bloomPass = null
 try {
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
@@ -205,13 +248,21 @@ try {
     import('three/addons/postprocessing/UnrealBloomPass.js'),
     import('three/addons/postprocessing/OutputPass.js'),
   ])
-  composer = new EffectComposer(renderer)
+  const pr = renderer.getPixelRatio()
+  const rt = new THREE.WebGLRenderTarget(Math.max(1, innerWidth * pr), Math.max(1, innerHeight * pr), {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  })
+  composer = new EffectComposer(renderer, rt)
   composer.addPass(new RenderPass(scene, camera))
-  composer.addPass(new UnrealBloomPass(
-    new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.65, 0.82
-  ))
+  // Threshold 0.95 lets HDR emissives (neon bars, gates, seams, lasers > 1.0)
+  // bloom crisply without bleeding onto lit stone faces; capped to 1x CSS res
+  // so 2x Retina displays skip ~75% of Gaussian blur fill-rate.
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.65, 0.95)
+  composer.addPass(bloomPass)
   composer.addPass(new OutputPass())
   composer.setSize(innerWidth, innerHeight)
+  bloomPass.setSize(innerWidth, innerHeight)
 } catch (err) {
   console.warn('bloom unavailable, rendering direct:', err.message)
 }
@@ -326,8 +377,29 @@ function warmDraw(objs) {
   // draw. Their skeletons (and the bone textures behind them) go now.
   for (const o of objs) if (!fx.isWarmCorpse?.(o)) o.traverse(c => c.skeleton?.dispose())
 }
-bodyReady.add(warmUp)
-if (player.gunsDone) warmUp(player) // dressed before this was listening
+/**
+ * Give every StandardMaterial on `p` (suit AND loaded PBR guns) the arena's
+ * reflection cube map, keeping walls un-envMapped for speed. Also tag the
+ * local player's subtree onto SELF once so hideSelf() never traverses per frame.
+ */
+function dressBodyEnv(p) {
+  if (!p?.mesh || p.disposed) return
+  const env = world.envMap
+  const isLocal = p === player
+  p.mesh.traverse(o => {
+    if (isLocal && !o.isLight && o !== p.mesh) o.layers.set(SELF)
+    if (!o.material) return
+    for (const m of [o.material].flat()) {
+      if (m.isMeshStandardMaterial && m.envMap !== env) {
+        m.envMap = env
+        m.envMapIntensity = 0.9
+        m.needsUpdate = true
+      }
+    }
+  })
+}
+bodyReady.add(p => { dressBodyEnv(p); warmUp(p) })
+if (player.gunsDone) { dressBodyEnv(player); warmUp(player) } // dressed before this was listening
 combat.fx = fx
 
 // Combat owns the health pool but not the body: it asks for a respawn and
@@ -711,6 +783,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix()
   renderer.setSize(innerWidth, innerHeight)
   composer?.setSize(innerWidth, innerHeight)
+  bloomPass?.setSize(innerWidth, innerHeight)
   viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
 
@@ -827,9 +900,9 @@ function disposeArena(objects) {
   collect([scene], keepG, keepM, keepT)
   const geos = new Set(), mats = new Set(), texs = new Set()
   collect(objects, geos, mats, texs)
-  for (const g of geos) if (!keepG.has(g)) g.dispose()
-  for (const m of mats) if (!keepM.has(m)) m.dispose()
-  for (const t of texs) if (!keepT.has(t)) t.dispose()
+  for (const g of geos) if (!keepG.has(g) && !g.userData?.shared) g.dispose()
+  for (const m of mats) if (!keepM.has(m) && !m.userData?.shared) m.dispose()
+  for (const t of texs) if (!keepT.has(t) && !t.userData?.shared) t.dispose()
 }
 
 // --- the backdrop -----------------------------------------------------------
@@ -1015,13 +1088,14 @@ function bodyMaterials() {
 // button goes down. A fade would leave the head in view for the first frames
 // of the zoom, which is when the lens is still behind it. The lamp stays on
 // the default layer: a hidden light is a light that stops lighting.
-const SELF = 1
-camera.layers.enable(SELF)
+let selfHidden = false
+function tagSelf() {
+  player.mesh.traverse(o => { if (!o.isLight && o !== player.mesh) o.layers.set(SELF) })
+}
+tagSelf()
 function hideSelf(hidden) {
-  // Re-tagged every zoomed frame, not once: attachModel() swaps the rig in
-  // asynchronously, and anything else parented to the body later must not
-  // turn up in the eye either. It is a few dozen objects.
-  if (hidden) player.mesh.traverse(o => { if (!o.isLight && o !== player.mesh) o.layers.set(SELF) })
+  if (hidden === selfHidden) return
+  selfHidden = hidden
   if (hidden) camera.layers.disable(SELF)
   else camera.layers.enable(SELF)
 }

@@ -52,7 +52,6 @@ export class World {
     this._environment() // after _room: it paints the gates
     this._stars()
     this._stones()
-    this._bodyRig()
     // Raycasts read matrixWorld, and three only fills that in when it renders.
     // Without this the FIRST spawn sweeps rocks that are all still sitting at
     // the origin as far as the raycaster knows, lands 3 m off the real hull,
@@ -126,87 +125,6 @@ export class World {
     env.colorSpace = THREE.SRGBColorSpace
     env.needsUpdate = true
     this.envMap = env
-  }
-
-  /**
-   * The two things that stop the figure reading as a sticker: a cold lamp
-   * parked just past it on the view axis, which separates the suit from the
-   * rock behind it, and a soft dark patch under the feet, which is the only
-   * contact cue in a scene with no shadow maps.
-   *
-   * Both have to follow the body, and the render loop is in main.js, which is
-   * not ours to edit this pass — hence its own rAF. It does NOT take
-   * BR.onFrame: that is the dev hook the harness scripts claim, and stealing
-   * it would silently break every measurement script in the repo.
-   */
-  _bodyRig() {
-    const rim = new THREE.PointLight(0x5fd5ff, 32, 13, 2)
-    rim.visible = false
-    this.scene.add(rim)
-
-    const contact = new THREE.Mesh(
-      new THREE.CircleGeometry(1.15, 20),
-      new THREE.MeshBasicMaterial({
-        color: 0x000000,
-        opacity: 0.62,
-        alphaMap: contactTexture(),
-        transparent: true,
-        depthWrite: false,
-        fog: false,
-        // It lies flat ON a facet, so without this it z-fights the rock.
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
-      })
-    )
-    contact.visible = false
-    this.scene.add(contact)
-
-    const Z = new THREE.Vector3(0, 0, 1)
-    const beyond = new THREE.Vector3()
-    const env = this.envMap
-    let dressed = false
-
-    const tick = () => {
-      // This world was swapped out (main.js setArena took its objects out of
-      // the scene): its rig goes with it, and so does this loop.
-      if (!rim.parent) return
-      requestAnimationFrame(tick)
-      const BR = globalThis.BR
-      const p = BR && BR.player
-      if (!p) return
-
-      // The suit wants the same room reflection the rock has — it is most of
-      // what stops the figure reading as a cut-out. It has to be hung on the
-      // model's own materials from out here because the .glb is loaded in
-      // player.js, and scene.environment would hand it to the walls too.
-      if (!dressed && p.model) {
-        dressed = true
-        p.mesh.traverse(o => {
-          const m = o.material
-          if (m && m.isMeshStandardMaterial) {
-            m.envMap = env
-            m.envMapIntensity = 0.9
-            m.needsUpdate = true
-          }
-        })
-      }
-
-      beyond.copy(p.pos).sub(BR.camera.position)
-      rim.visible = beyond.lengthSq() > 1e-6
-      if (rim.visible) {
-        beyond.normalize()
-        rim.position.copy(p.pos).addScaledVector(beyond, 2.2).addScaledVector(p.normal, 1.3)
-      }
-
-      contact.visible = p.grounded
-      if (p.grounded) {
-        // pos floats playerRadius off the face; drop to the face and lift 4 cm.
-        contact.position.copy(p.pos).addScaledVector(p.normal, -(CFG.playerRadius - 0.04))
-        contact.quaternion.setFromUnitVectors(Z, p.normal)
-      }
-    }
-    requestAnimationFrame(tick)
   }
 
   // ---------------------------------------------------------------- the room
@@ -293,11 +211,12 @@ export class World {
    */
   _neon(edges) {
     const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
-    const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
+    const mat = neonMaterial(CYAN)
     for (const [a, b] of edges) {
       const size = b.clone().sub(a)
       const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x || T, size.y || T, size.z || T), mat)
       bar.position.copy(a).add(b).multiplyScalar(0.5)
+      bar.userData.neon = true
       this.scene.add(bar)
     }
   }
@@ -319,7 +238,7 @@ export class World {
       ))
 
       // Four bars, so it reads as a doorway rather than a poster.
-      const bar = new THREE.MeshBasicMaterial({ color, fog: false })
+      const bar = neonMaterial(color)
       for (const [w, h, x, y] of [[W, 2.4, 0, T / 2], [W, 2.4, 0, -T / 2],
                                   [2.4, T, W / 2, 0], [2.4, T, -W / 2, 0]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bar)
@@ -434,7 +353,8 @@ export class World {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, fog: false })))
+    const pr = Math.min(globalThis.devicePixelRatio || 1, 2)
+    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ size: 1.6 * pr, sizeAttenuation: false, vertexColors: true, fog: false })))
     return rng
   }
 
@@ -565,7 +485,7 @@ export class World {
       const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
       const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
       const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
-      const mat = new THREE.MeshBasicMaterial({ color, fog: false })
+      const mat = neonMaterial(color, 1.55)
       const flat = () => [0, 0]
       const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
       this.scene.add(tread)
@@ -578,13 +498,14 @@ export class World {
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
   _bars(edges, T) {
-    const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
+    const mat = neonMaterial(CYAN)
     const Z = new THREE.Vector3(0, 0, 1), d = new THREE.Vector3()
     for (const [a, b] of edges) {
       d.copy(b).sub(a)
       const bar = new THREE.Mesh(new THREE.BoxGeometry(T, T, d.length() + T), mat)
       bar.position.copy(a).add(b).multiplyScalar(0.5)
       bar.quaternion.setFromUnitVectors(Z, d.normalize())
+      bar.userData.neon = true
       this.scene.add(bar)
     }
   }
@@ -1916,13 +1837,20 @@ function inWheel(p, m) {
   return (Math.abs(p.z) <= c - m && Math.abs(p.x) <= Rc) || (Math.abs(p.x) <= c - m && Math.abs(p.z) <= Rc)
 }
 
+/** HDR unlit neon material: linear luminance > 1.0 so UnrealBloomPass blooms it cleanly. */
+function neonMaterial(hex, boost = 1.75) {
+  const c = new THREE.Color(hex)
+  c.multiplyScalar(boost)
+  return new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false })
+}
+
 /** The rooms' plating: navy panels whose seams glow. */
 function roomMaterial() {
   return new THREE.MeshStandardMaterial({
     map: panelTexture(),
     emissiveMap: seamTexture(),
     emissive: new THREE.Color(CYAN),
-    emissiveIntensity: 0.7,
+    emissiveIntensity: 1.55,
     roughness: 0.75,
     metalness: 0.25,
     // No envMap: the walls ARE the light source. Reflecting the room back
@@ -1930,20 +1858,24 @@ function roomMaterial() {
   })
 }
 
-
-/** A soft round glow, white: DEEP's sun. */
+let _glowTex = null
+/** A soft round glow, white: DEEP's sun. Cached across map switches. */
 function glowTexture() {
+  if (_glowTex) return _glowTex
   const [c, g] = canvas2d(128)
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
   r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = r; g.fillRect(0, 0, 128, 128)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  return t
+  t.userData.shared = true
+  return (_glowTex = t)
 }
 
+let _planetTex = null
 /** DEEP's planet: bands of tan and rust, streaked so they are not ruled lines. */
 function planetTexture(rng) {
+  if (_planetTex) return _planetTex
   const c = document.createElement('canvas')
   c.width = 512; c.height = 256
   const g = c.getContext('2d')
@@ -1960,7 +1892,8 @@ function planetTexture(rng) {
   }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  return t
+  t.userData.shared = true
+  return (_planetTex = t)
 }
 
 /**
@@ -1975,11 +1908,24 @@ function spaceEnv(F, { sun, planet, nebula }) {
     g.fillRect(0, 0, F, F)
     return c
   })
-  // CubeTexture order is +X -X +Y -Y +Z -Z.
+  // CubeTexture order is +X -X +Y -Y +Z -Z. Project direction `d` onto its
+  // dominant face's actual (u, v) so specular glints align with the real sky.
   const blob = (d, color, size) => {
-    const a = AXES.reduce((m, k, i) => (Math.abs(d[k]) > Math.abs(d[AXES[m]]) ? i : m), 0)
-    const g = faces[2 * a + (d[AXES[a]] < 0 ? 1 : 0)].getContext('2d')
-    const r = g.createRadialGradient(F / 2, F / 2, 0, F / 2, F / 2, size)
+    const ax = Math.abs(d.x), ay = Math.abs(d.y), az = Math.abs(d.z)
+    let face, u, v
+    if (ax >= ay && ax >= az) {
+      if (d.x > 0) { face = 0; u = -d.z / ax; v = -d.y / ax }
+      else { face = 1; u = d.z / ax; v = -d.y / ax }
+    } else if (ay >= ax && ay >= az) {
+      if (d.y > 0) { face = 2; u = d.x / ay; v = d.z / ay }
+      else { face = 3; u = d.x / ay; v = -d.z / ay }
+    } else {
+      if (d.z > 0) { face = 4; u = d.x / az; v = -d.y / az }
+      else { face = 5; u = -d.x / az; v = -d.y / az }
+    }
+    const cx = (u * 0.5 + 0.5) * F, cy = (v * 0.5 + 0.5) * F
+    const g = faces[face].getContext('2d')
+    const r = g.createRadialGradient(cx, cy, 0, cx, cy, size)
     r.addColorStop(0, color); r.addColorStop(1, 'rgba(0,0,0,0)')
     g.fillStyle = r
     g.fillRect(0, 0, F, F)
@@ -1994,14 +1940,17 @@ function spaceEnv(F, { sun, planet, nebula }) {
 }
 
 /** Tiling texture whose repeat is baked into the UVs instead of the sampler. */
-function wrapped(canvas) {
+function wrapped(canvas, srgb = false) {
   const tex = new THREE.CanvasTexture(canvas)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
 
+let _panelTex = null
 /** Wall plating: dark panels, riveted, with a recessed border. */
 function panelTexture() {
+  if (_panelTex) return _panelTex
   const N = 256
   const [c, ctx] = canvas2d(N)
   ctx.fillStyle = '#0d1420'
@@ -2019,11 +1968,15 @@ function panelTexture() {
     ctx.arc(x, y, 3.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  return wrapped(c)
+  const t = wrapped(c, true)
+  t.userData.shared = true
+  return (_panelTex = t)
 }
 
+let _seamTex = null
 /** The glowing part of the plating — only the channel between panels lights. */
 function seamTexture() {
+  if (_seamTex) return _seamTex
   const N = 256
   const [c, ctx] = canvas2d(N)
   ctx.fillStyle = '#000'
@@ -2035,7 +1988,9 @@ function seamTexture() {
   ctx.lineWidth = 5
   ctx.strokeRect(0, 0, N, N)
 
-  return wrapped(c)
+  const t = wrapped(c, true)
+  t.userData.shared = true
+  return (_seamTex = t)
 }
 
 /**
@@ -2138,8 +2093,10 @@ function rockTextures(rng) {
   return { albedo, normal: wrapped(nc), rough: wrapped(rc) }
 }
 
+let _contactTex = null
 /** The soft dark pool under the feet. Alpha only — the colour is on the material. */
-function contactTexture() {
+export function contactTexture() {
+  if (_contactTex) return _contactTex
   const N = 64
   const [c, ctx] = canvas2d(N)
   const g = ctx.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
@@ -2150,5 +2107,7 @@ function contactTexture() {
   g.addColorStop(1, '#000000')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, N, N)
-  return new THREE.CanvasTexture(c)
+  const t = new THREE.CanvasTexture(c)
+  t.userData.shared = true
+  return (_contactTex = t)
 }

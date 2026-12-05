@@ -229,6 +229,7 @@ export class Combat {
     this._buildBeams()
     this._buildPops()
     this._buildRounds()
+    this._buildFlashes()
   }
 
   // ---------------------------------------------------------------- weapons
@@ -300,6 +301,7 @@ export class Combat {
     this._fadeBeams(dt)
     this._flyRounds(dt)
     this._fadePops(dt)
+    this._fadeFlashes(dt)
 
     if (player) {
       const m = player.mode
@@ -486,6 +488,7 @@ export class Combat {
     // runs, and the sniper's streak came in from the top left. main.js hands
     // over a fixed point low and right of the lens instead.
     this.shoot(origin, dir, this.drawFrom ?? player.muzzle(), w, this.localId, false)
+    player.kick(w.pellets ? 1.4 : w.hitscan ? 1.2 : w.name === 'PISTOL' ? 0.65 : 0.45)
     this.onFire?.(w, origin, dir)
     return true
   }
@@ -498,6 +501,7 @@ export class Combat {
    */
   shoot(origin, dir, muzzle, w, owner, cosmetic) {
     const mine = owner === this.localId
+    if (muzzle && !(mine && this.drawFrom)) this._flash(muzzle, w)
     if (w.pellets) {
       if (mine) sfx.shotgun()
       else sfx.shotAt?.('SHOTGUN', origin)
@@ -880,6 +884,58 @@ export class Combat {
       p.mesh.scale.setScalar(0.03 + 0.14 * p.size * k)
       p.mesh.material.opacity = k * k
       if (p.life <= 0) p.mesh.visible = false
+    }
+  }
+
+  _buildFlashes() {
+    const N = 64
+    const c = document.createElement('canvas')
+    c.width = c.height = N
+    const g = c.getContext('2d')
+    const r = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2)
+    r.addColorStop(0, 'rgba(255,255,255,1)')
+    r.addColorStop(0.22, 'rgba(255,245,220,0.85)')
+    r.addColorStop(0.55, 'rgba(130,220,255,0.28)')
+    r.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, N, N)
+    const tex = new THREE.CanvasTexture(c)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.userData.shared = true
+    this.flashes = []
+    for (let i = 0; i < 12; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: tex, color: 0xffffff, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+      }))
+      sp.visible = false
+      this.scene.add(sp)
+      this.flashes.push({ sp, life: 0, max: 0.045, size: 0.5 })
+    }
+    this.nextFlash = 0
+  }
+
+  _flash(at, w) {
+    const f = this.flashes[this.nextFlash = (this.nextFlash + 1) % this.flashes.length]
+    f.sp.position.copy(at)
+    f.sp.visible = true
+    f.sp.material.rotation = Math.random() * Math.PI * 2
+    const warm = w.pellets || w.name === 'PISTOL'
+    f.sp.material.color.setHex(warm ? 0xffdfa8 : 0xbcf6ff).multiplyScalar(1.8)
+    f.size = w.pellets ? 0.85 : w.hitscan ? 0.72 : w.name === 'PISTOL' ? 0.38 : 0.48
+    f.life = f.max = w.pellets ? 0.055 : 0.042
+    f.sp.scale.setScalar(f.size)
+    f.sp.material.opacity = 1
+  }
+
+  _fadeFlashes(dt) {
+    for (const f of this.flashes) {
+      if (f.life <= 0) continue
+      f.life -= dt
+      const k = Math.max(0, f.life / f.max)
+      f.sp.material.opacity = k * k
+      f.sp.scale.setScalar(f.size * (0.45 + 0.55 * k))
+      if (f.life <= 0) f.sp.visible = false
     }
   }
 
