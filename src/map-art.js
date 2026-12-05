@@ -3,8 +3,11 @@
 // every map plays like at a glance — both in the room picker and the next-map
 // vote screen.
 
+import { MAPS } from './maps.js'
+
 const CYAN = '#2fd8ff'
 const AMBER = '#ffa42e'
+let svgUid = 0
 
 // ----------------------------------------------------------------- 3D helpers
 
@@ -160,7 +163,7 @@ function wrapSvg(body, defs = '') {
 /** BLOCKS: cube room filled with neat axis-aligned blocks. */
 function drawBlocks() {
   const cam = makeCam(52, 23, 0.50, 80, 48)
-  const H = 58
+  const H = MAPS.blocks.roomHalf
   const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
   const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 50, 32, CYAN)
   const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 50, 32, AMBER, { fillOp: 0.12 })
@@ -183,13 +186,13 @@ function drawBlocks() {
 /** BIG STAR: one giant tilted star dead center between the gates, ringed by small ones. */
 function drawBigStar() {
   const cam = makeCam(52, 23, 0.44, 80, 48)
-  const H = 66
+  const H = MAPS.bigstar.roomHalf
   const room = roomBoxParts(cam, [-H, -H, -H], [H, H, H])
   const farGate = gateSvg(cam, [0, 0, -H + 0.5], [1, 0, 0], [0, 1, 0], 54, 34, CYAN)
   const nearGate = gateSvg(cam, [0, 0, H - 0.5], [1, 0, 0], [0, 1, 0], 54, 34, AMBER, { fillOp: 0.12 })
   const cubes = [
-    // Massive central blocker (half-side 23, tilted cleanly)
-    { c: [0, 0, 0], h: 23, r: [0.42, 0.68, 0.28], opt: { palette: ['#355578', '#5c85b0', '#96c0e8'], strokeOp: 0.52, sw: 0.9 } },
+    // Massive central blocker (from MAPS.bigstar.bigCentre)
+    { c: [0, 0, 0], h: MAPS.bigstar.bigCentre, r: [0.42, 0.68, 0.28], opt: { palette: ['#355578', '#5c85b0', '#96c0e8'], strokeOp: 0.52, sw: 0.9 } },
     // Orbiting medium & small stars
     { c: [-40, 24, -30], h: 5.4, r: [0.5, 0.4, 0.7] },
     { c: [40, -24, -28], h: 5.4, r: [0.3, 0.8, 0.4] },
@@ -205,8 +208,8 @@ function drawBigStar() {
 
 /** CORNER: 3-arm isometric tube (+X cyan, +Z amber, +Y open top arm) meeting at a junction. */
 function drawCorner() {
-  const cam = makeCam(45, 24, 0.60, 80, 62)
-  const J = 22, A = 14, E = J + 76
+  const cam = makeCam(45, 24, 0.58, 80, 62)
+  const J = MAPS.corner.junctionHalf, A = MAPS.corner.armHalf, E = J + MAPS.corner.armLen
   // Draw the 3 arms + central junction, omitting shared mouth faces
   const junc = roomBoxParts(cam, [-J, -J, -J], [J, J, J], { wallOp: 0.5 })
   const armY = roomBoxParts(cam, [-A, J, -A], [A, E, A], { skipFaces: new Set(['-y']), wallOp: 0.48 })
@@ -236,17 +239,16 @@ function drawCorner() {
 /** LANE: long ribbed sniper corridor with keeps at each end and a center nest. */
 function drawLane() {
   const cam = makeCam(68, 20, 0.58, 80, 48)
-  const W = 30, L = 125
+  const W = MAPS.lane.laneHalfW, L = MAPS.lane.laneHalfL
   const room = roomBoxParts(cam, [-W, -W, -L], [W, W, L], { wallOp: 0.45 })
   const farGate = gateSvg(cam, [0, 0, -L + 0.5], [1, 0, 0], [0, 1, 0], 22, 14, CYAN, { fillOp: 0.34 })
   const nearGate = gateSvg(cam, [0, 0, L - 0.5], [1, 0, 0], [0, 1, 0], 22, 14, AMBER, { fillOp: 0.22 })
 
-  // 4 signature ribs ringing the walls at z = -70, -35, 35, 70
   const ribRing = z => {
     const p = [[-W, -W, z], [W, -W, z], [W, W, z], [-W, W, z]].map(cam.proj)
     return `<polygon points="${pts(p)}" fill="none" stroke="${CYAN}" stroke-opacity="0.45" stroke-width="0.9"/>`
   }
-  const ribs = [-70, -35, 35, 70].map(ribRing).join('')
+  const ribs = MAPS.lane.laneRibs.map(ribRing).join('')
 
   // End sniper keeps (rings of slabs), double-faced center slab, and stepping cubes
   const solids = [
@@ -325,7 +327,9 @@ function drawDeep() {
 /** TORUS: 24-panel circular ring station with two crossing spokes through the center. */
 function drawTorus() {
   const cam = makeCam(24, 48, 0.71, 80, 49)
-  const N = 24, Ri = 45, Ro = 69, Y = 9, S = 5.5, sw = 6.5
+  const t = MAPS.torus
+  const N = t.wheelPanels, Ri = t.wheelRadius - t.wheelWidth / 2, Ro = t.wheelRadius + t.wheelWidth / 2
+  const Y = t.wheelHeight / 2, S = t.wheelSpokeH / 2, sw = 6.5
 
   const ringPts = (R, y) => Array.from({ length: N }, (_, k) => {
     const a = (2 * Math.PI * k) / N
@@ -395,7 +399,8 @@ function drawTorus() {
 /** AIRLOCK: two docking bays joined through a thick bulkhead by 1 center bore + 4 corner ducts. */
 function drawAirlock() {
   const cam = makeCam(62, 22, 0.70, 80, 48)
-  const W = 42, L = 68, B = 8, C = 12, V = 6, A = 28
+  const a = MAPS.airlock
+  const W = a.airHalfW, L = a.airBayL + a.airBulk, B = a.airBulk, C = a.airCore, V = a.airVent, A = a.airVentAt
 
   const bay0 = roomBoxParts(cam, [-W, -W, -L], [W, W, -B], { skipFaces: new Set(['+z']), wallOp: 0.44 })
   const bay1 = roomBoxParts(cam, [-W, -W, B], [W, W, L], { skipFaces: new Set(['-z']), wallOp: 0.44 })
@@ -469,7 +474,7 @@ function drawLattice() {
     stars +
     `<ellipse cx="80" cy="128" rx="92" ry="42" fill="url(#lt-pln)" stroke="#d8a274" stroke-opacity="0.28" stroke-width="0.85"/>`
 
-  const S = 44, B = 3.6, span = (S - B * 2) / 2
+  const S = MAPS.lattice.latStep, B = MAPS.lattice.latBeam, span = (S - B * 2) / 2
   const beamOpt = { palette: ['#1b334e', '#2f537a', '#4d7aa8'], stroke: CYAN, strokeOp: 0.52, sw: 0.55 }
   const nodeOpt = { palette: ['#213e5e', '#3a6591', '#6395c4'], stroke: CYAN, strokeOp: 0.65, sw: 0.6 }
   const cubeOpt = { palette: ['#355578', '#5c85b0', '#96c0e8'], stroke: '#cce6ff', strokeOp: 0.45, sw: 0.6 }
@@ -524,8 +529,11 @@ export const MAP_HINTS = {
 
 const cache = new Map()
 
-/** Cached inline SVG schematic for a map key. */
+/** Cached inline SVG schematic for a map key, with unique <defs> IDs per instance. */
 export function mapSvg(key) {
   if (!cache.has(key)) cache.set(key, (BUILDERS[key] ?? drawBlocks)())
-  return cache.get(key)
+  const raw = cache.get(key)
+  if (!raw.includes('<defs>')) return raw
+  const tag = ++svgUid
+  return raw.replace(/\b(dp|lt)-(neb|pln)\b/g, `$1-$2-${tag}`)
 }

@@ -57,6 +57,7 @@ export class World {
     // the origin as far as the raycaster knows, lands 3 m off the real hull,
     // and you float there until the first crawl step re-seats you.
     scene.updateMatrixWorld(true)
+    this._indexSurfaces()
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
     // so let it throw instead of quietly shifting the next arena.
@@ -210,15 +211,23 @@ export class World {
    * rim bar its end stuck out past the rim as a tick.
    */
   _neon(edges) {
+    if (!edges.length) return
     const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
+    const geo = new THREE.BoxGeometry(1, 1, 1)
     const mat = neonMaterial(CYAN)
-    for (const [a, b] of edges) {
-      const size = b.clone().sub(a)
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(size.x || T, size.y || T, size.z || T), mat)
-      bar.position.copy(a).add(b).multiplyScalar(0.5)
-      bar.userData.neon = true
-      this.scene.add(bar)
+    const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
+    const pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
+    for (let i = 0; i < edges.length; i++) {
+      const [a, b] = edges[i]
+      pos.copy(a).add(b).multiplyScalar(0.5)
+      scl.set(Math.abs(b.x - a.x) || T, Math.abs(b.y - a.y) || T, Math.abs(b.z - a.z) || T)
+      m.compose(pos, q, scl)
+      mesh.setMatrixAt(i, m)
     }
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.frustumCulled = false
+    mesh.userData.neon = true
+    this.scene.add(mesh)
   }
 
   /**
@@ -498,16 +507,25 @@ export class World {
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
   _bars(edges, T) {
+    if (!edges.length) return
+    const geo = new THREE.BoxGeometry(1, 1, 1)
     const mat = neonMaterial(CYAN)
-    const Z = new THREE.Vector3(0, 0, 1), d = new THREE.Vector3()
-    for (const [a, b] of edges) {
+    const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
+    const Z = new THREE.Vector3(0, 0, 1), d = new THREE.Vector3(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
+    for (let i = 0; i < edges.length; i++) {
+      const [a, b] = edges[i]
       d.copy(b).sub(a)
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(T, T, d.length() + T), mat)
-      bar.position.copy(a).add(b).multiplyScalar(0.5)
-      bar.quaternion.setFromUnitVectors(Z, d.normalize())
-      bar.userData.neon = true
-      this.scene.add(bar)
+      const L = d.length()
+      pos.copy(a).add(b).multiplyScalar(0.5)
+      if (L > 1e-6) q.setFromUnitVectors(Z, d.divideScalar(L)); else q.identity()
+      scl.set(T, T, L + T)
+      m.compose(pos, q, scl)
+      mesh.setMatrixAt(i, m)
     }
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.frustumCulled = false
+    mesh.userData.neon = true
+    this.scene.add(mesh)
   }
 
 
@@ -892,16 +910,55 @@ export class World {
 
   // ------------------------------------------------------------------ queries
 
+  /** Precompute world-space bounding spheres for fast raycast broadphase. */
+  _indexSurfaces() {
+    const box = new THREE.Box3()
+    for (const s of this.surfaces) {
+      if (s.userData.bSphere) continue
+      const bs = new THREE.Sphere()
+      box.setFromObject(s).getBoundingSphere(bs)
+      bs.radius += 0.05 // epsilon margin
+      s.userData.bSphere = bs
+    }
+  }
+
   /** First surface hit along a ray. Returns { object, point, normal } or null. */
   sweep(origin, dir, dist, ignore = null) {
-    this.ray.set(origin, dir)
-    this.ray.near = 0
-    this.ray.far = dist
-    for (const h of this.ray.intersectObjects(this.surfaces, false)) {
-      if (h.object === ignore) continue
-      return { object: h.object, point: h.point.clone(), normal: worldNormal(h) }
+    if (dist <= 0) return null
+    const ray = this.ray
+    ray.set(origin, dir)
+    ray.near = 0
+    ray.far = dist
+    let best = null
+    let bestDist = dist
+    const hits = this._sweepHits ?? (this._sweepHits = [])
+    for (let i = 0, n = this.surfaces.length; i < n; i++) {
+      const s = this.surfaces[i]
+      if (s === ignore) continue
+      let bs = s.userData.bSphere
+      if (!bs) {
+        bs = new THREE.Sphere()
+        new THREE.Box3().setFromObject(s).getBoundingSphere(bs)
+        bs.radius += 0.05
+        s.userData.bSphere = bs
+      }
+      // Fast sphere broadphase + distance rejection before triangle intersection
+      const ocX = bs.center.x - origin.x, ocY = bs.center.y - origin.y, ocZ = bs.center.z - origin.z
+      const tca = ocX * dir.x + ocY * dir.y + ocZ * dir.z
+      if (tca + bs.radius < 0 || tca - bs.radius > bestDist) continue
+      const d2 = ocX * ocX + ocY * ocY + ocZ * ocZ - tca * tca
+      if (d2 > bs.radius * bs.radius) continue
+      hits.length = 0
+      ray.far = bestDist
+      ray.intersectObject(s, false, hits)
+      for (let j = 0; j < hits.length; j++) {
+        if (hits[j].distance < bestDist) {
+          best = hits[j]
+          bestDist = best.distance
+        }
+      }
     }
-    return null
+    return best ? { object: best.object, point: best.point.clone(), normal: worldNormal(best) } : null
   }
 
   /** What the crosshair is pointing at. */

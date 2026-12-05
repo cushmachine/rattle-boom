@@ -86,6 +86,8 @@ export class Fx {
     scene.add(this.sparkPts)
     this.sparks = Array.from({ length: SPARKS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1 }))
     this.nextSpark = 0
+    this._sparksActive = 0
+    this._sparksDirty = false
 
     // Droplets (2026-11-16, restrained): small, matte and dark, each one
     // stretched along its own flight so it reads as a fleck of spray and not a
@@ -98,9 +100,11 @@ export class Fx {
     )
     this.drops.frustumCulled = false
     for (let i = 0; i < DROPS; i++) this.drops.setMatrixAt(i, _hide)
+    this.drops.instanceMatrix.needsUpdate = true
     scene.add(this.drops)
     this.dropState = Array.from({ length: DROPS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1, r: 0.05 }))
     this.nextDrop = 0
+    this._dropsActive = 0
 
     // Mist: the main thing a hit shows now. A dark red puff on the exit side
     // that swells and is gone in a third of a second. Normal blending, not
@@ -154,9 +158,11 @@ export class Fx {
 
   _spark(at, dir, speed, life) {
     const s = this.sparks[this.nextSpark = (this.nextSpark + 1) % SPARKS]
+    if (s.life <= 0) this._sparksActive++
     s.p.copy(at)
     s.v.copy(dir).multiplyScalar(speed)
     s.life = s.max = life
+    this._sparksDirty = true
   }
 
   /** A puff of mist at `at`, drifting along `dir` at `speed`, from r0 to r1 m wide over `life`. */
@@ -171,6 +177,7 @@ export class Fx {
 
   _drop(at, dir, speed, life, r) {
     const d = this.dropState[this.nextDrop = (this.nextDrop + 1) % DROPS]
+    if (d.life <= 0) this._dropsActive++
     d.p.copy(at)
     d.v.copy(dir).multiplyScalar(speed)
     d.life = d.max = life
@@ -313,41 +320,60 @@ export class Fx {
   }
 
   update(dt) {
-    // sparks
-    for (let n = 0; n < SPARKS; n++) {
-      const s = this.sparks[n]
-      const i = n * 6
-      if (s.life <= 0) { this.sCol.fill(0, i, i + 6); continue }
-      s.life -= dt
-      s.p.addScaledVector(s.v, dt)
-      s.v.multiplyScalar(Math.exp(-3 * dt))
-      const k = Math.max(0, s.life / s.max)
-      // Head where it is, tail where it was 40 ms ago: length is speed.
-      this.sPos[i] = s.p.x; this.sPos[i + 1] = s.p.y; this.sPos[i + 2] = s.p.z
-      this.sPos[i + 3] = s.p.x - s.v.x * 0.04; this.sPos[i + 4] = s.p.y - s.v.y * 0.04; this.sPos[i + 5] = s.p.z - s.v.z * 0.04
-      // White hot, cooling through amber to nothing; the tail a step cooler.
-      const r = k * 2, g = k * k * 1.6, b = k * k * k * 1.1
-      this.sCol[i] = r; this.sCol[i + 1] = g; this.sCol[i + 2] = b
-      this.sCol[i + 3] = r * 0.5; this.sCol[i + 4] = g * 0.3; this.sCol[i + 5] = b * 0.2
+    // sparks (skip loop + 36 KB GPU upload when completely idle)
+    if (this._sparksActive > 0 || this._sparksDirty) {
+      let alive = 0
+      for (let n = 0; n < SPARKS; n++) {
+        const s = this.sparks[n]
+        if (s.life <= 0) continue
+        const i = n * 6
+        s.life -= dt
+        if (s.life <= 0) {
+          this.sCol.fill(0, i, i + 6)
+          continue
+        }
+        alive++
+        s.p.addScaledVector(s.v, dt)
+        s.v.multiplyScalar(Math.exp(-3 * dt))
+        const k = s.life / s.max
+        // Head where it is, tail where it was 40 ms ago: length is speed.
+        this.sPos[i] = s.p.x; this.sPos[i + 1] = s.p.y; this.sPos[i + 2] = s.p.z
+        this.sPos[i + 3] = s.p.x - s.v.x * 0.04; this.sPos[i + 4] = s.p.y - s.v.y * 0.04; this.sPos[i + 5] = s.p.z - s.v.z * 0.04
+        // White hot, cooling through amber to nothing; the tail a step cooler.
+        const r = k * 2, g = k * k * 1.6, b = k * k * k * 1.1
+        this.sCol[i] = r; this.sCol[i + 1] = g; this.sCol[i + 2] = b
+        this.sCol[i + 3] = r * 0.5; this.sCol[i + 4] = g * 0.3; this.sCol[i + 5] = b * 0.2
+      }
+      this._sparksActive = alive
+      this._sparksDirty = false
+      this.sparkPts.geometry.attributes.position.needsUpdate = true
+      this.sparkPts.geometry.attributes.color.needsUpdate = true
     }
-    this.sparkPts.geometry.attributes.position.needsUpdate = true
-    this.sparkPts.geometry.attributes.color.needsUpdate = true
 
     // droplets: straight lines, no gravity, shrinking away, each drawn long
-    // along its own velocity
-    for (let n = 0; n < DROPS; n++) {
-      const d = this.dropState[n]
-      if (d.life <= 0) continue
-      d.life -= dt
-      d.p.addScaledVector(d.v, dt)
-      d.v.multiplyScalar(Math.exp(-1.2 * dt))
-      const k = d.life > 0 ? Math.min(1, (d.life / d.max) * 2) : 0
-      const sp = d.v.length()
-      if (sp > 1e-3) _q.setFromUnitVectors(_Y, _a.copy(d.v).divideScalar(sp)); else _q.identity()
-      _m.compose(d.p, _q, _s.set(d.r * k, d.r * k * Math.min(4, 1 + sp * 0.35), d.r * k))
-      this.drops.setMatrixAt(n, k > 0 ? _m : _hide)
+    // along its own velocity (skip loop + 20 KB GPU upload when idle)
+    if (this._dropsActive > 0) {
+      let alive = 0
+      for (let n = 0; n < DROPS; n++) {
+        const d = this.dropState[n]
+        if (d.life <= 0) continue
+        d.life -= dt
+        if (d.life <= 0) {
+          this.drops.setMatrixAt(n, _hide)
+          continue
+        }
+        alive++
+        d.p.addScaledVector(d.v, dt)
+        d.v.multiplyScalar(Math.exp(-1.2 * dt))
+        const k = Math.min(1, (d.life / d.max) * 2)
+        const sp = d.v.length()
+        if (sp > 1e-3) _q.setFromUnitVectors(_Y, _a.copy(d.v).divideScalar(sp)); else _q.identity()
+        _m.compose(d.p, _q, _s.set(d.r * k, d.r * k * Math.min(4, 1 + sp * 0.35), d.r * k))
+        this.drops.setMatrixAt(n, _m)
+      }
+      this._dropsActive = alive
+      this.drops.instanceMatrix.needsUpdate = true
     }
-    this.drops.instanceMatrix.needsUpdate = true
 
     // mist: swells, drifts, slows, thins out
     for (const m of this.mists) {

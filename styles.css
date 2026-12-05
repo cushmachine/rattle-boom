@@ -1,0 +1,784 @@
+/* The title's two faces (2026-11-17: the monospace title "lacked any
+   character or gravitas"). Tektur for RATTLE BOOM, Chakra Petch for the line
+   under it; menus and HUD stay monospace, the ship's computer. Both SIL OFL,
+   self-hosted in assets/fonts with their licences, the latin subset only. */
+@font-face { font-family: 'Tektur'; font-weight: 800; font-display: swap; src: url(assets/fonts/tektur-800.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-weight: 500; font-display: swap; src: url(assets/fonts/chakra-petch-500.woff2) format('woff2'); }
+:root {
+  --ink: #e8eef6;
+  --dim: #7e8da0;
+  --accent: #ffb347;
+  --panel: rgba(10, 16, 26, 0.82);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #05070c; }
+body { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+canvas { display: block; }
+
+/* --- crosshair ---
+   Counter-Strike style: four short arms round a gap, pinned to the middle of
+   the screen and always the same size in pixels. The shotgun's is a circle
+   the size of its cone, no arms. Shots and jumps both go to
+   whatever is under it (resolveAim in main.js), and zoom changes the lens,
+   never the crosshair. A dark outline (drop-shadow, so it follows the arms
+   and not the box) keeps it readable over a lit suit or a bright wall. */
+#reticle {
+  position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none;
+  --xh: #5dff8f; --len: 7px; --gap: 4px; --w: 2px;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 0 1px rgba(0, 0, 0, .6));
+}
+#reticle .arm { position: absolute; background: var(--xh); }
+#reticle .arm.n, #reticle .arm.s { width: var(--w); height: var(--len); left: calc(var(--w) / -2); }
+#reticle .arm.e, #reticle .arm.w { height: var(--w); width: var(--len); top: calc(var(--w) / -2); }
+#reticle .arm.n { bottom: var(--gap); }
+#reticle .arm.s { top: var(--gap); }
+#reticle .arm.e { left: var(--gap); }
+#reticle .arm.w { right: var(--gap); }
+/* The shotgun's circle: the size of its cone, set by updateReticle (--ring). */
+#reticle .ring { position: absolute; left: calc(var(--ring, 28px) * -1); top: calc(var(--ring, 28px) * -1); width: calc(var(--ring, 28px) * 2); height: calc(var(--ring, 28px) * 2); box-sizing: border-box; border: 1.5px solid var(--xh); border-radius: 50%; display: none; }
+#reticle.ring .arm { display: none; }
+#reticle.ring .ring { display: block; }
+/* Gripping a rock with another rock under the crosshair: SPACE goes straight
+   there, and the centre dot says so. */
+#reticle .dot {
+  position: absolute; width: var(--w); height: var(--w); left: calc(var(--w) / -2); top: calc(var(--w) / -2);
+  background: var(--xh); opacity: 0;
+}
+#reticle.jump .dot { opacity: 1; }
+/* DEEP: nothing under the crosshair but space, and nothing past it to stop
+   you. SPACE would launch you into it: the dot lights red. */
+#reticle.void .dot { opacity: 1; background: #ff5478; }
+/* The round would stop short of what is under the crosshair — your own rock,
+   mostly — so the arms go grey and see-through: the trigger will do nothing
+   useful. Quiet on purpose; you pass through it every time you look down. */
+#reticle.blocked { --xh: #8b97ab; }
+#reticle.blocked .arm { opacity: .55; }
+#reticle.hit { --xh: #fff; }
+#reticle.hit .arm { box-shadow: 0 0 6px #ff3d6e; }
+/* A connecting round and a kill are two results. Listed after .hit
+   because it only ever rides on top of it. */
+#reticle.killed .arm { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
+#reticle.blocked .ring { opacity: .55; }
+#reticle.hit .ring { box-shadow: 0 0 6px #ff3d6e; }
+#reticle.killed .ring { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
+
+/* --- hit marker ---
+   The X that snaps out round the crosshair when a round CONNECTS. The cross
+   glow above says the same thing, but a colour change on a 1 px line is a
+   thing you notice only if you were already looking for it; four ticks that
+   jump outward and fade are read in peripheral vision, which is where your
+   attention is while tracking something. White for a chip, red and bigger
+   for a kill, and each hit restarts the animation (main.js reflows it) so a
+   burst of AR rounds reads as a burst rather than one long flash. */
+#hitmark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
+#hitmark i {
+  position: absolute; left: -1px; top: -9px; width: 2px; height: 7px;
+  background: #fff; border-radius: 1px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, .8), 0 0 6px rgba(255, 255, 255, .5);
+  transform-origin: 1px 9px;
+}
+#hitmark i:nth-child(1) { transform: rotate(45deg) translateY(-6px); }
+#hitmark i:nth-child(2) { transform: rotate(135deg) translateY(-6px); }
+#hitmark i:nth-child(3) { transform: rotate(225deg) translateY(-6px); }
+#hitmark i:nth-child(4) { transform: rotate(315deg) translateY(-6px); }
+#hitmark.go { animation: hitmark .22s ease-out forwards; }
+#hitmark.kill { animation: hitkill .5s ease-out forwards; }
+#hitmark.kill i { background: #ff3d5a; height: 10px; top: -12px; transform-origin: 1px 12px;
+  box-shadow: 0 0 4px rgba(0, 0, 0, .8), 0 0 10px #ff3d6e; }
+@keyframes hitmark {
+  0%   { opacity: 1; transform: scale(.7); }
+  30%  { opacity: 1; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+@keyframes hitkill {
+  0%   { opacity: 1; transform: scale(.6) rotate(0deg); }
+  20%  { opacity: 1; transform: scale(1.5) rotate(0deg); }
+  60%  { opacity: 1; transform: scale(1.35); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+/* --- controls ---
+   One list, in the #controls dialog: opened from the menus, and in the
+   game brought up by CAPS LOCK (body.peek). The corner keeps only the key
+   that brings it up. */
+:is(#keyhint, #controls) kbd {
+  font: inherit; font-size: 10px; letter-spacing: .06em; color: var(--ink);
+  min-width: 17px; height: 17px; padding: 0 5px; box-sizing: border-box;
+  display: grid; place-items: center;
+  border: 1px solid #2a4060; border-radius: 2px; background: rgba(7, 12, 20, .72);
+}
+#keyhint {
+  position: fixed; right: 16px; bottom: 16px; pointer-events: none;
+  display: flex; align-items: center; gap: 8px; opacity: .75;
+  font-size: 11px; letter-spacing: .14em; color: var(--dim); text-shadow: 0 1px 3px #000;
+}
+body.peek #keyhint { opacity: 0; }
+
+/* --- vitals --- */
+/* Bottom-left, because that corner is where you look for state. The bar is
+   wide and short rather than tall: 14 hp of chip damage has to be visible as
+   a step, not a nudge. */
+#vitals {
+  position: fixed; left: 16px; bottom: 16px; width: 232px;
+  pointer-events: none; text-shadow: 0 1px 3px #000;
+}
+#vitals .cap {
+  display: flex; justify-content: space-between; font-size: 11px;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
+  margin-bottom: 4px;
+}
+#vitals .cap b { color: var(--ink); font-weight: 600; letter-spacing: .06em; }
+/* The glow has to live on the TRACK, not the fill: the track clips its
+   children so the sheen can't spill, and that clips an inner glow too. */
+#hpbar {
+  position: relative; height: 12px; border: 1px solid #24364c; border-radius: 2px;
+  background: #070c14; overflow: hidden;
+  box-shadow: inset 0 0 10px #000, 0 0 16px rgba(55, 221, 119, .3);
+}
+#hpbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; display: block; transform-origin: left; will-change: transform; }
+/* The ghost is the level you were at a moment ago, draining to meet the fill.
+   Without it a hit is a bar that is simply shorter and you never saw it move. */
+#hpghost { background: #6d1b2e; box-shadow: inset 0 0 6px rgba(255, 90, 130, .5); }
+#hpfill { background: linear-gradient(180deg, #bdffd3, #37dd77); }
+#thrustwrap { margin-top: 6px; }
+#thrustwrap .cap { margin-bottom: 3px; }
+/* Half the height of vitals: it is a resource you spend, not a thing that
+   kills you, and it should not compete with hp for the same glance. */
+#thrustbar {
+  position: relative; height: 6px; border: 1px solid #24364c; border-radius: 2px;
+  background: #070c14; overflow: hidden;
+}
+#thrustfill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%; display: block; transform-origin: left; transform: scaleX(0); will-change: transform;
+  background: linear-gradient(180deg, #cfefff, #4fc8ff);
+}
+#thrustbar.burning { box-shadow: 0 0 12px rgba(79, 200, 255, .55); }
+
+/* --- weapon and heat --- */
+/* The same 6 px bar as thrust, for the same reason: a resource you spend, not
+   a thing that kills you. What it has to do that thrust does not is SHOUT when
+   it tops out — a trigger that has quietly stopped working is indistinguishable
+   from a bug, and you will be holding it down when that happens. */
+#weapwrap { margin-top: 6px; position: relative; }
+/* A class change waiting for your next spawn (C, or the menu's class row).
+   Out to the RIGHT of the strip, beside the guns it is going to replace, and
+   not on a line of its own: the vitals stack is anchored at the bottom, so a
+   line that comes and goes inside it walks the hp bar up and down. */
+#nextcls {
+  position: absolute; left: calc(100% + 10px); top: 0; height: 26px; display: flex; align-items: center;
+  padding: 0 9px; border: 1px dashed var(--accent); border-radius: 2px; white-space: nowrap;
+  color: var(--accent); font-size: 11px; letter-spacing: .14em; background: rgba(7, 12, 20, .72);
+}
+#nextcls[hidden] { display: none; }
+/* Both guns, always, the held one lit (2026-10-23). It replaced one dim
+   word in a caption, and the complaint that retired it was that nothing on
+   screen said which gun was out. The held slot is inverted — accent block,
+   dark text, bigger — and takes the wider share of the row, so the answer is
+   a shape you see in peripheral vision, not a word you have to read. The
+   other slot stays on screen, dim, so 1 and 2 are a map and not a memory. */
+#weapslots { display: flex; gap: 4px; margin-bottom: 4px; }
+#weapslots span {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 7px;
+  height: 26px; padding: 0 8px; border: 1px solid #24364c; border-radius: 2px;
+  background: rgba(7, 12, 20, .72); color: var(--dim);
+  font-size: 11px; letter-spacing: .14em; white-space: nowrap;
+  transition: flex-grow .12s ease-out, background-color .2s, box-shadow .2s;
+}
+#weapslots kbd {
+  font: inherit; font-size: 10px; letter-spacing: 0; flex: none;
+  width: 15px; height: 15px; display: grid; place-items: center;
+  border: 1px solid #2a4060; border-radius: 2px;
+}
+#weapslots b { font-weight: 600; }
+#weapslots span.held {
+  flex-grow: 1.7; color: #05070c; border-color: var(--accent);
+  /* The same top-lit gradient as the hp fill, in the accent. */
+  background: linear-gradient(180deg, #ffe0b0, var(--accent) 55%, #f39a2a);
+  font-size: 15px; font-weight: 700; text-shadow: none;
+  box-shadow: 0 0 16px rgba(255, 179, 71, .45);
+}
+#weapslots span.held b { font-weight: 800; }
+#weapslots span.held kbd { border-color: rgba(5, 7, 12, .45); font-weight: 700; }
+/* The swap: the new slot lands white-hot and cools to amber over .2 s. */
+#weapwrap.swap #weapslots span.held { background: #fff6e6; box-shadow: 0 0 24px rgba(255, 214, 150, .85); transition: none; }
+/* Listed after .swap so a lockout beats the swap flash where both land in the
+   same 0.35 s — which they do constantly, since swapping out of a locked gun
+   is exactly what the lockout is for. Blinks with the heat bar. */
+#weapwrap.locked #weapslots span.held {
+  background: linear-gradient(180deg, #ffc2d2, #ff3d6e 55%); border-color: #ff3d6e;
+  box-shadow: 0 0 16px rgba(255, 61, 110, .6);
+  animation: overheat .28s steps(1) infinite alternate;
+}
+#heatbar {
+  position: relative; height: 6px; border: 1px solid #24364c; border-radius: 2px;
+  background: #070c14; overflow: hidden;
+}
+#heatfill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%; display: block; transform-origin: left; transform: scaleX(0); will-change: transform;
+  background: linear-gradient(180deg, #ffe6b0, #ffa42e);
+}
+#heatbar.hot #heatfill { background: linear-gradient(180deg, #ffd0d8, #ff5478); }
+/* Locked out. Two channels at once — the bar blinks AND the slot goes red —
+   because this is the one state in which the gun is not the gun. steps(1), not
+   a fade: a blink is read as an alarm and a pulse is read as decoration. */
+#heatbar.locked {
+  border-color: #6a2038; box-shadow: 0 0 14px rgba(255, 61, 110, .6);
+  animation: overheat .28s steps(1) infinite alternate;
+}
+#heatbar.locked #heatfill { background: linear-gradient(180deg, #fff, #ff3d6e); }
+@keyframes overheat { from { opacity: 1; } to { opacity: .4; } }
+
+#hpbar.warn { box-shadow: inset 0 0 10px #000, 0 0 16px rgba(255, 164, 46, .34); }
+#hpbar.warn #hpfill { background: linear-gradient(180deg, #ffe0b0, #ffa42e); }
+#hpbar.crit {
+  border-color: #6a2038;
+  box-shadow: inset 0 0 10px #000, 0 0 22px rgba(255, 61, 110, .5);
+}
+#hpbar.crit #hpfill { background: linear-gradient(180deg, #ffc2d2, #ff3d6e); }
+/* Regen reads as a bar creeping up, which is quiet. This puts a moving sheen
+   on it so you can tell "healing" from "stopped losing". */
+#hpfill::after {
+  content: ''; position: absolute; inset: 0; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent);
+}
+#hpbar.regen #hpfill::after { opacity: 1; animation: sheen 1.1s linear infinite; }
+@keyframes sheen { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* --- taking fire --- */
+/* DOM only, no camera shake: the boom was just tuned to keep the body on
+   screen and a damage kick would walk straight back into that. */
+#hurt {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at 50% 50%,
+    rgba(255, 40, 80, 0) 30%, rgba(255, 34, 74, .35) 72%, rgba(255, 20, 60, .8) 100%);
+}
+/* Where it came from. A compass ring centred on the screen — bearing only,
+   ignoring up/down, which is what a player can actually read in a glance. */
+#threats { position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+#threats svg {
+  position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; opacity: 0;
+}
+#threats path {
+  fill: none; stroke: #ff5478; stroke-width: 6.5; stroke-linecap: round;
+  filter: drop-shadow(0 0 5px #ff3d6e);
+}
+
+/* --- down --- */
+#down {
+  position: fixed; inset: 0; display: none; place-content: center;
+  text-align: center; background: radial-gradient(ellipse at 50% 50%,
+    rgba(90, 6, 24, .35), rgba(20, 2, 8, .8));
+  pointer-events: none;
+}
+#down.on { display: grid; }
+#down b { display: block; font-size: 40px; letter-spacing: .38em; color: #ff5478;
+          font-weight: 400; text-shadow: 0 0 18px #ff3d6e, 0 2px 6px #000; }
+#down span { display: block; margin-top: 10px; color: var(--dim); letter-spacing: .2em; }
+/* The one moment a class change costs nothing: a small three-way pill with
+   next life's class lit, and C under it. Quiet on purpose — the big choice
+   was the loadout screen; this is the "or switch" beside the respawn. */
+#downcls {
+  display: inline-flex; margin-top: 22px; border: 1px solid rgba(255, 179, 71, .35); border-radius: 3px;
+  font-size: 11px; letter-spacing: .16em; overflow: hidden;
+}
+#downcls i { font-style: normal; padding: 4px 10px; color: var(--dim); }
+#downcls i.on { color: #05070c; background: var(--accent); }
+#down #downhint { margin-top: 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
+
+/* --- tuning panel --- */
+#tune {
+  position: fixed; right: 16px; top: 16px; width: 260px; padding: 14px 16px;
+  background: var(--panel); border: 1px solid #1e2b3d; border-radius: 8px;
+  backdrop-filter: blur(6px); display: none;
+  /* Its own scroll: the page never scrolls (body is overflow hidden), and
+     with eighty-odd sliders the bottom of the panel was simply off-screen. */
+  max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain;
+}
+#tune h2 {
+  margin: 0 0 12px; font-size: 11px; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--dim); font-weight: 600;
+}
+#tune label { display: block; margin-bottom: 9px; }
+#tune .row { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; }
+#tune .row b { color: var(--ink); font-weight: 600; }
+#tune input { width: 100%; margin: 2px 0 0; accent-color: var(--accent); }
+#tune .note { margin-top: 10px; color: var(--dim); font-size: 11px; line-height: 1.5; }
+
+/* --- start screen ---
+   One column, read top to bottom in the order you decide things: who you
+   are, what game, where, as what, then go (2026-10-23, Charles: "this whole
+   menu is pretty disordered"). Every row is a label in a fixed gutter and a
+   control, so all the controls share one left edge and one width.
+
+   On a wide window the column sits left and the arena is framed off to the
+   right of it (main.js offsets the view), so the place you are about to drop
+   into is the backdrop, not something buried under a card. Narrow, it
+   centres over a flat scrim.
+
+   Not place-content: center. That centres a column TALLER than the window
+   too, by pushing its top off the screen where nothing can scroll to it —
+   the title was cut off at 500 px. margin: auto inside a scrolling flexbox
+   centres when there is room and scrolls from the top when there is not. */
+#gate {
+  position: fixed; inset: 0; display: flex; overflow-y: auto; overscroll-behavior: contain;
+  padding: 28px clamp(16px, 7vw, 112px);
+  background: linear-gradient(90deg, rgba(5, 7, 12, .95) 0, rgba(5, 7, 12, .88) 520px,
+    rgba(5, 7, 12, .3) 72%, rgba(5, 7, 12, .12));
+}
+/* Hidden while you play. main.js keeps body.menu in step with the pointer
+   lock, and with the tuner, which frees the cursor without being the menu. */
+body:not(.menu) #gate { display: none; }
+body.menu :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #banner, #roomstat) { display: none; }
+#gate .sheet { margin: auto 0; width: min(452px, 100%); display: grid; gap: 20px; }
+@media (max-width: 760px) {
+  #gate { background: rgba(5, 7, 12, .88); }
+  #gate .sheet { margin: auto; }
+}
+
+/* The title, and under it the room's two gates: cyan at one end, amber at
+   the other, facing each other down the bar the way they face each other
+   down the arena. It is the one loud thing on the screen. */
+#gate h1 {
+  margin: 0; font-size: clamp(32px, 5vw, 52px); line-height: 1;
+  font-family: 'Tektur', ui-monospace, monospace; font-weight: 800;
+  letter-spacing: .05em; white-space: nowrap;
+  text-shadow: 0 0 22px rgba(140, 210, 255, .28), 0 2px 8px #000;
+}
+#gate .gatebar {
+  height: 3px; margin-top: 16px; border-radius: 2px;
+  background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
+  box-shadow: -12px 0 18px -6px rgba(47, 216, 255, .6), 12px 0 18px -6px rgba(255, 164, 46, .6);
+}
+#gate .tag { margin: 12px 0 0; color: var(--dim); font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: 14px; letter-spacing: .04em; }
+#gate :is(.tag, .note, .foot) { text-wrap: balance; }
+
+#gate .panel {
+  padding: 16px; border: 1px solid #1d2c40; border-radius: 4px; background: var(--panel);
+  display: grid; gap: 10px; backdrop-filter: blur(4px);
+}
+#gate [hidden] { display: none !important; }
+#gate .rows { display: grid; gap: 10px; }
+/* The gutter is wide enough for the longest label ("callsign") and no wider. */
+#gate .row { display: grid; grid-template-columns: 8.5ch minmax(0, 1fr); column-gap: 12px; align-items: center; }
+#gate .row > .lab { color: var(--dim); font-size: 12px; }
+#gate .row > .note { grid-column: 2; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
+#gate .row > .note b { color: var(--accent); font-weight: 400; }
+#gate .row > .note:empty { display: none; }
+/* Where the choosing stops and the going starts. */
+#gate .acts { margin-top: 4px; padding-top: 14px; border-top: 1px solid #1d2c40; }
+@media (max-width: 480px) {
+  #gate .row { grid-template-columns: minmax(0, 1fr); row-gap: 5px; }
+  #gate .row > .note { grid-column: 1; }
+  #gate .acts .row > .lab:empty { display: none; }
+}
+
+#gate input, #gate button {
+  font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #2a4060;
+  border-radius: 3px; padding: 7px 10px; min-width: 0; height: 34px;
+}
+#gate input::placeholder { color: #4d5d72; }
+#gate button { cursor: pointer; letter-spacing: .12em; white-space: nowrap; }
+#gate button:hover { background: #16263e; }
+#gate button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+#gate button.primary:hover { background: #ffc66e; }
+#gate :is(input, button):focus-visible { outline: 1px solid var(--ink); outline-offset: 2px; }
+#gate .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#gate .pair.wide { grid-template-columns: minmax(0, 1fr) auto; }
+
+/* A segmented picker. ONE border, drawn by the track, and 1 px gaps between
+   the buttons for the dividers: the buttons themselves have none. It used to
+   be a row of bordered buttons with the left border knocked off each one
+   after the first, which took the left edge off the lit one and let the
+   rounded corners notch into their neighbours. The lit button's outline is
+   an inset shadow, so it is drawn inside its own box and nothing can cut it. */
+#gate .seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px;
+  background: #24364c; border: 1px solid #24364c; border-radius: 3px; overflow: hidden;
+}
+/* Seven maps in a 4-col grid of compact schematic cards so each arena's
+   layout is clear before you click it. */
+#gate #roommaps {
+  grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+  background: none; border: 0; padding: 0; overflow: visible;
+}
+#gate #roommaps button {
+  display: grid; gap: 3px; justify-items: center; align-content: start;
+  height: auto; padding: 4px; border: 1px solid #24364c; border-radius: 3px;
+}
+#gate #roommaps button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#gate #roommaps button .mart { display: block; width: 100%; background: #060b14; border: 1px solid #18273b; border-radius: 2px; overflow: hidden; }
+#gate #roommaps button .mapsvg { display: block; width: 100%; height: auto; }
+#gate #roommaps button b { font-size: 10px; font-weight: 600; letter-spacing: .08em; line-height: 1.2; }
+#gate .seg button {
+  border: 0; border-radius: 0; height: 30px; padding: 0 4px;
+  font-size: 11px; letter-spacing: .1em; color: var(--dim); background: #0b1422;
+}
+#gate .seg button:hover { color: var(--ink); background: #122036; }
+#gate .seg button.on { color: var(--accent); background: #18273d; box-shadow: inset 0 0 0 1px var(--accent); }
+#gate .seg button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ink); }
+#gate .seg button small { font-size: 10px; letter-spacing: .06em; opacity: .65; margin-left: .7em; }
+
+#menuerr, #gatestatus { font-size: 12px; }
+#menuerr { color: #ff7a8a; }
+#gatestatus { color: var(--accent); letter-spacing: .12em; }
+#menuerr:empty, #gatestatus:empty { display: none; }
+
+#gate .code { color: var(--accent); font-size: 18px; letter-spacing: .16em; line-height: 1; }
+#gate .count { margin-left: 12px; color: var(--dim); font-size: 11px; }
+#gate .link { color: var(--dim); font-size: 11px; }
+#gate .who { display: flex; flex-wrap: wrap; gap: 6px; }
+#gate .who span { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
+#gate .who span.me { border-color: var(--accent); color: var(--accent); }
+#gate .who span.bot { color: var(--dim); border-style: dashed; }
+#gate .bots > div { display: flex; align-items: center; gap: 8px; }
+#gate .bots button { height: 26px; padding: 0 10px; }
+#gate .bots b { min-width: 2ch; text-align: center; font-weight: 400; }
+#gate .leave { justify-self: start; height: auto; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; letter-spacing: .06em; }
+#gate .leave:hover { background: none; color: var(--ink); }
+
+/* The same buttons say different things once you have been in: START comes
+   back as Back to the fight. body.started is main.js's, set on the first
+   spawn. */
+body.started #gate .pre, body:not(.started) #gate .post { display: none; }
+/* Under the panel: what to do next, until you have been in. */
+#gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
+#gate .aboutline { margin: 10px 0 0; display: flex; gap: 18px; }
+#gate .aboutline button { height: auto; padding: 0; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .12em; text-decoration: underline; text-underline-offset: 3px; }
+#gate .aboutline button:hover { color: var(--ink); background: none; }
+#about, #controls {
+  width: min(560px, calc(100vw - 32px)); padding: 22px 24px 20px; box-sizing: border-box;
+  color: var(--ink); background: #0a111c; border: 1px solid #1d2c40; border-radius: 4px;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+:is(#about, #controls)::backdrop { background: rgba(3, 5, 9, .72); backdrop-filter: blur(3px); }
+:is(#about, #controls) h2 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 28px; font-weight: 800; letter-spacing: .05em; }
+:is(#about, #controls) .gatebar {
+  height: 3px; margin: 12px 0 16px; border-radius: 2px;
+  background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
+}
+#about .by { margin: 0 0 14px; }
+#about dl { display: grid; grid-template-columns: 8.5ch 1fr; gap: 10px 12px; margin: 0 0 18px; }
+#about dt { color: var(--dim); font-size: 12px; }
+#about dd { margin: 0; font-size: 12px; color: #c9d4e2; }
+#about a { color: var(--ink); text-underline-offset: 2px; }
+#about a:hover { color: var(--accent); }
+:is(#about, #controls) form { display: flex; justify-content: flex-end; margin: 0; }
+:is(#about, #controls) form button { font: inherit; padding: 6px 14px; letter-spacing: .12em; border: 1px solid var(--accent); border-radius: 3px; color: #05070c; background: var(--accent); font-weight: 700; cursor: pointer; }
+/* Three groups side by side, each a column of keycap then action. */
+#controls { width: min(640px, calc(100vw - 32px)); }
+#controls .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 22px; margin: 0 0 18px; }
+#controls h3 { margin: 0 0 8px; color: var(--dim); font-size: 11px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; }
+#controls dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; margin: 0; }
+#controls dt { justify-self: end; display: flex; gap: 3px; }
+#controls dd { margin: 0; font-size: 11px; letter-spacing: .14em; color: #c9d4e2; white-space: nowrap; }
+/* In the game: the same panel, not modal and not clickable, over a light
+   dim (the fight is still on behind it) for as long as CAPS LOCK is on. */
+body.peek:not(.menu) #controls {
+  display: block; position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 5;
+  pointer-events: none; box-shadow: 0 0 0 100vmax rgba(3, 5, 9, .4);
+}
+body.peek:not(.menu) #controls:not([open]) form { display: none; }
+body.peek:not(.menu) #controls:not([open]) .groups { margin-bottom: 0; }
+
+/* Room settings a guest cannot touch: the same picker, read-only, with the
+   host's choice still lit so everybody can see what is coming. */
+#gate .seg button:disabled { cursor: default; }
+#gate .seg button:disabled:hover { color: var(--dim); background: #0b1422; }
+#gate .seg button.on:disabled, #gate .seg button.on:disabled:hover { color: var(--accent); background: #18273d; }
+#gate button.primary:disabled { cursor: default; color: var(--dim); background: #0b1422; border-color: #2a4060; font-weight: 400; }
+
+/* --- in-game menu ---
+   ESC in a room you have been in. It cannot pause, so RESUME leads and a
+   quiet LIVE tag with a breathing dot says the room is still going, in place
+   of the red box that used to shout it. Two panels side by side: this room
+   on the left, changing it (game and map for the host, another room, out)
+   on the right. Same panels, rows, labels and type as the setup screen. */
+body.room.started #front, body:not(.room.started) #ingame { display: none; }
+body.loadout #ingame { display: none; }
+#gate #ingame { width: min(920px, 100%); }
+#ingame .resume { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+#ingame #resume { width: 220px; height: 40px; font-size: 14px; letter-spacing: .24em; }
+#ingame .live { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+#ingame .live i { width: 7px; height: 7px; border-radius: 50%; background: #ff5478; box-shadow: 0 0 8px #ff5478; animation: live 1.6s ease-in-out infinite; }
+#ingame .live.paused i { background: var(--accent); box-shadow: 0 0 8px rgba(255, 179, 71, .6); animation: none; }
+#ingame #igclock:not(:empty)::before { content: '·'; margin: 0 8px; }
+@keyframes live { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #ingame .live i { animation: none; } }
+#ingame .igcols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 980px) { #ingame .igcols { grid-template-columns: 1fr; } #gate #ingame { width: min(452px, 100%); } }
+#ingame .panel { gap: 7px; }
+body:not(.host) #ingame .hostonly { display: none; }
+#ingame .bots .note { display: none; } /* the explainer is for the setup screen */
+@media (max-height: 640px) {
+  #ingame h1 { font-size: 26px; }
+  #ingame .gatebar { margin-top: 8px; }
+  #ingame #resume { height: 34px; }
+}
+#gate button.quiet { color: var(--dim); background: none; }
+#gate button.quiet:hover { color: var(--ink); background: #0f1a2b; }
+#gate .err { color: #ff7a8a; font-size: 12px; }
+#gate .err:empty { display: none; }
+#gate .pair > button:disabled { cursor: default; color: #4d5d72; background: #0b1422; border-color: #1d2c40; font-weight: 400; }
+
+/* --- the round clock ---
+   Top middle, small, for the whole of a timed round; in the last 30 s it
+   grows, goes amber and ticks, so the end of a round is never a surprise. */
+#clock {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%); pointer-events: none;
+  font-size: 15px; letter-spacing: .18em; color: var(--ink); text-shadow: 0 1px 3px #000; opacity: .8;
+}
+#clock:empty, body.menu #clock { display: none; }
+#clock.low { top: 10px; font-size: 26px; color: var(--accent); opacity: 1; text-shadow: 0 0 14px rgba(255, 179, 71, .55), 0 1px 3px #000; }
+#banner { text-align: center; }
+#banner.victory, #banner.defeat, #banner.draw { font-size: 30px; letter-spacing: .3em; font-weight: 700; }
+#banner.defeat { color: #ff5478; text-shadow: 0 0 16px rgba(255, 61, 110, .55), 0 1px 3px #000; }
+#banner.draw { color: var(--ink); text-shadow: 0 0 14px rgba(140, 210, 255, .35), 0 1px 3px #000; }
+#banner small { display: block; margin-top: 8px; font-size: 12px; letter-spacing: .16em; color: var(--ink); text-shadow: 0 1px 3px #000; font-weight: 400; }
+
+/* --- loadout ---
+   The last screen before your first spawn, and the one moment the menu is
+   allowed to be big. Same column, same bar, same type: the title's tracked
+   caps at card size. Each card is a whole button; the lit one is your last
+   pick, so Enter or a click on it is the quick way through. */
+body.loadout #front, body:not(.loadout) #loadout { display: none; }
+#loadout h2 {
+  margin: 0; font-size: clamp(24px, 3.4vw, 34px); line-height: 1; font-weight: 400; letter-spacing: .3em;
+  text-shadow: 0 0 22px rgba(140, 210, 255, .28), 0 2px 8px #000;
+}
+#loadout .cards { display: grid; gap: 12px; }
+#gate .card {
+  position: relative; display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; row-gap: 8px;
+  height: auto; padding: 18px 20px; text-align: left; letter-spacing: normal; white-space: normal;
+  background: var(--panel); border: 1px solid #1d2c40; border-radius: 4px; backdrop-filter: blur(4px);
+  transition: border-color .15s, box-shadow .15s;
+}
+#gate .card:hover, #gate .card:focus-visible { background: rgba(16, 26, 42, .9); border-color: #3b5778; outline: none; }
+#gate .card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), 0 0 26px rgba(255, 179, 71, .18); }
+#gate .card b { font-size: 24px; font-weight: 400; letter-spacing: .26em; line-height: 1; color: var(--ink); }
+#gate .card i { font-style: normal; font-size: 12px; letter-spacing: .2em; color: var(--accent); }
+#gate .card span { grid-column: 1 / -1; color: var(--dim); font-size: 12px; line-height: 1.5; max-width: 46ch; }
+#gate .card em { grid-column: 1 / -1; font-style: normal; font-size: 11px; letter-spacing: .14em; color: var(--accent); }
+#gate .card kbd {
+  position: absolute; right: 14px; top: 14px; font: inherit; font-size: 10px; width: 18px; height: 18px;
+  display: grid; place-items: center; border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
+}
+#loadout .back { height: auto; padding: 0; margin-left: 6px; border: 0; background: none; color: var(--dim); font-size: 11px; letter-spacing: .06em; text-decoration: underline; }
+#loadout .back:hover { background: none; color: var(--ink); }
+@media (max-height: 640px) {
+  #loadout h2 { font-size: 24px; }
+  #gate .card { padding: 12px 16px; row-gap: 5px; }
+  #gate .card b { font-size: 20px; }
+}
+#gate .warn { margin: 0; padding-left: 10px; border-left: 2px solid #ff5478; color: #ff8aa6; font-size: 12px; line-height: 1.45; }
+
+/* A short window (a laptop with the dock and a tab strip, or a phone on its
+   side): everything a notch tighter, so 500 px holds the whole column
+   without a scroll. The scroll is still there below that. */
+@media (max-height: 640px) {
+  #gate { padding-block: 16px; }
+  #gate .sheet { gap: 12px; }
+  #gate h1 { font-size: 32px; }
+  #gate .gatebar { margin-top: 10px; }
+  #gate .tag { margin-top: 8px; }
+  #gate .panel { padding: 12px 14px; gap: 7px; }
+  #gate .rows { gap: 7px; }
+  #gate :is(input, button) { height: 30px; padding-block: 0; }
+  #gate .seg button { height: 26px; }
+  #gate #roommaps button { height: auto; padding: 3px; }
+  #gate .row > .note { margin-top: 4px; }
+  #gate .acts { margin-top: 2px; padding-top: 10px; }
+  /* A room's setup is the tallest panel: the tagline and the AI pilots'
+     explainer go before anything you would have to scroll to. */
+  body.room #front .tag, #gate .bots .note { display: none; }
+}
+
+/* --- match --- */
+#feed { position: fixed; right: 16px; top: 16px; pointer-events: none; text-align: right;
+  text-shadow: 0 1px 3px #000; display: grid; gap: 2px; font-size: 12px; }
+#feed div { color: var(--dim); }
+#feed div b { color: var(--ink); font-weight: 600; }
+#feed div span { color: #ff8aa6; }
+#feed div.mine { color: var(--accent); }
+#board {
+  position: fixed; left: 50%; top: 18%; transform: translateX(-50%); min-width: min(440px, calc(100vw - 32px));
+  padding: 14px 18px; background: var(--panel); border: 1px solid #24364c; border-radius: 4px;
+  pointer-events: none; display: none;
+}
+#board.on { display: block; }
+:is(#board, #imboard) h3 { margin: 0 0 10px; font-weight: 400; letter-spacing: .2em; display: flex; justify-content: space-between; }
+:is(#board, #imboard) h3 span { color: var(--dim); font-size: 11px; }
+:is(#board, #imboard) table { width: 100%; border-collapse: collapse; }
+:is(#board, #imboard) th { color: var(--dim); font-weight: 400; font-size: 11px; text-align: right; letter-spacing: .12em; }
+:is(#board, #imboard) td { padding: 3px 0; text-align: right; }
+:is(#board, #imboard) td:first-child { text-align: left; }
+:is(#board, #imboard) td i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .1em; margin-left: 4px; }
+:is(#board, #imboard) td i.cls { color: #8fb8d8; }
+:is(#board, #imboard) tr.me td { color: var(--accent); }
+#board p { margin: 10px 0 0; color: var(--dim); font-size: 11px; }
+#banner { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); pointer-events: none;
+  font-size: 20px; letter-spacing: .25em; color: var(--accent); text-shadow: 0 0 12px rgba(255,179,71,.5), 0 1px 3px #000;
+  opacity: 0; transition: opacity .3s; white-space: nowrap; }
+#banner.on { opacity: 1; }
+/* Teams (2026-10-23). The two gate colours, everywhere a side is named:
+   the board, the banner, the feed, the lobby and the HUD's score line. */
+.t0 { --team: #2fd8ff; --team-glow: rgba(47, 216, 255, .45); }
+.t1 { --team: #ffa42e; --team-glow: rgba(255, 164, 46, .45); }
+#feed div .t0, #feed div .t1 { color: var(--team); }
+#gate .who span.t0, #gate .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
+#gate .who span.me.t0, #gate .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
+/* A chip you may move to the other side (team mode): it is a button, so it
+   looks like one under the pointer, and the swap glyph says what a click
+   does. A side waiting for your next life shows where you are going. */
+#gate .who span.can { cursor: pointer; transition: background-color .12s, box-shadow .12s; }
+#gate .who span.can::after { content: ' ⇄'; opacity: 0; transition: opacity .12s; }
+#gate .who span.can:hover, #gate .who span.can:focus-visible {
+  outline: none; background: color-mix(in srgb, var(--team, var(--accent)) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--team, var(--accent));
+}
+#gate .who span.can:hover::after, #gate .who span.can:focus-visible::after { opacity: .85; }
+#gate .who span.pend { border-style: dashed; }
+#gate .who span.pend::after { content: ' → ' attr(data-to); opacity: .9; }
+/* The loadout's side picker, in the gate colours; only in a team room. */
+body:not(.teamroom) #loside { display: none; }
+#loside .seg button.on.t0, #loside .seg button.on.t1 { color: var(--team); box-shadow: inset 0 0 0 1px var(--team); background: color-mix(in srgb, var(--team) 14%, #0b1422); }
+/* A side on the board: a rule down its edge in the colour, its name and its
+   total big on the header line. The total is the score; the rows are who
+   got it. The leading side's total glows. */
+:is(#board, #imboard) .side { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--team); }
+:is(#board, #imboard) .side header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+:is(#board, #imboard) .side header b { color: var(--team); letter-spacing: .24em; font-weight: 700; font-size: 15px; }
+:is(#board, #imboard) .side header i { color: var(--dim); font-style: normal; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+:is(#board, #imboard) .side header em { margin-left: auto; font-style: normal; font-size: 26px; font-weight: 700; line-height: 1; color: var(--team); }
+:is(#board, #imboard) .side.lead header em { text-shadow: 0 0 14px var(--team-glow); }
+:is(#board, #imboard) .side.mine { background: linear-gradient(90deg, color-mix(in srgb, var(--team) 9%, transparent), transparent 70%); }
+:is(#board, #imboard) .side td:first-child { color: color-mix(in srgb, var(--team) 70%, var(--ink)); }
+:is(#board, #imboard) .side tr.me td { color: var(--accent); }
+#banner.t0, #banner.t1 { color: var(--team); text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; font-weight: 700; }
+/* "YOU ARE CYAN": a flash at every spawn in a team room. Re-triggered by
+   removing and re-adding .on; sits above the crosshair, below the banner. */
+#side { position: fixed; left: 50%; top: 20%; transform: translateX(-50%); pointer-events: none; opacity: 0;
+  font-size: 26px; letter-spacing: .3em; font-weight: 700; white-space: nowrap; color: var(--team);
+  text-shadow: 0 0 16px var(--team-glow), 0 0 2px var(--team-glow), 0 1px 3px #000; }
+#side.on { animation: sideflash 1.5s ease-out; }
+@keyframes sideflash { 0%, 70% { opacity: 1 } 100% { opacity: 0 } }
+body.menu #side { display: none; }
+#roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
+  pointer-events: none; text-shadow: 0 1px 3px #000; }
+
+/* --- end-of-round pause & next-map vote ---
+   Shown while net.round.over is true and the player has deployed. Pointer
+   lock is released so every pilot can click (or press 1-7) to vote on the
+   next map while the arena pauses behind it. */
+body:not(.intermission) #intermission { display: none; }
+body.intermission :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock, #banner, #board) { display: none; }
+#intermission {
+  position: fixed; inset: 0; display: flex; overflow-y: auto; overscroll-behavior: contain;
+  padding: 24px 16px;
+  background: radial-gradient(ellipse at 50% 45%, rgba(5, 7, 12, .62), rgba(5, 7, 12, .88));
+}
+#intermission .isheet { margin: auto; width: min(680px, 100%); display: grid; gap: 14px; }
+#intermission .ires { text-align: center; }
+#intermission #imhead {
+  margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 4.8vw, 44px);
+  line-height: 1; font-weight: 800; letter-spacing: .16em; color: var(--accent);
+  text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
+}
+#intermission #imhead.defeat { color: #ff5478; text-shadow: 0 0 18px rgba(255, 61, 110, .55), 0 2px 8px #000; }
+#intermission #imhead.draw { color: var(--ink); text-shadow: 0 0 16px rgba(140, 210, 255, .35), 0 2px 8px #000; }
+#intermission #imhead.t0, #intermission #imhead.t1 { color: var(--team); text-shadow: 0 0 18px var(--team-glow), 0 2px 8px #000; }
+#intermission #imsub { margin: 8px 0 0; font-size: 12px; letter-spacing: .16em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+#intermission .gatebar {
+  height: 3px; margin-top: 12px; border-radius: 2px;
+  background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
+  box-shadow: -12px 0 18px -6px rgba(47, 216, 255, .5), 12px 0 18px -6px rgba(255, 164, 46, .5);
+}
+#intermission .ipanel {
+  padding: 14px 18px; background: var(--panel); border: 1px solid #24364c; border-radius: 4px;
+  backdrop-filter: blur(6px);
+}
+#intermission .ivhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+#intermission .ivhead .lab { font-size: 11px; letter-spacing: .2em; color: var(--dim); text-transform: uppercase; }
+#intermission #imtimer { font-size: 16px; letter-spacing: .12em; color: var(--ink); font-weight: 700; display: flex; align-items: baseline; gap: 7px; }
+#intermission #imtimer span { font-size: 11px; letter-spacing: .16em; color: var(--dim); font-weight: 400; }
+#intermission #imtimer.low { color: var(--accent); text-shadow: 0 0 10px rgba(255, 179, 71, .5); }
+#intermission #immaps {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+}
+#intermission #immaps[hidden] { display: none; }
+@media (max-width: 560px) { #intermission #immaps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#intermission #immaps button {
+  position: relative; display: grid; gap: 5px; align-content: start; justify-items: stretch;
+  padding: 7px; text-align: left; cursor: pointer;
+  font: inherit; color: var(--ink); background: #0b1422; border: 1px solid #24364c; border-radius: 4px;
+  transition: border-color .12s, background-color .12s, box-shadow .12s;
+}
+#intermission #immaps button:hover, #intermission #immaps button:focus-visible {
+  background: #14243b; border-color: #3b5778; outline: none;
+}
+#intermission #immaps button.lead { border-color: rgba(47, 216, 255, .55); background: #102033; }
+#intermission #immaps button.on {
+  border-color: var(--accent); background: #1a283d;
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 16px rgba(255, 179, 71, .2);
+}
+#intermission #immaps button .mtop { width: 100%; display: flex; align-items: center; gap: 5px; }
+#intermission #immaps button kbd {
+  font: inherit; font-size: 10px; width: 16px; height: 16px; display: grid; place-items: center; flex: none;
+  border: 1px solid #2a4060; border-radius: 2px; color: var(--dim);
+}
+#intermission #immaps button.on kbd { border-color: var(--accent); color: var(--accent); }
+#intermission #immaps button .cur {
+  font-style: normal; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+}
+#intermission #immaps button .vc {
+  margin-left: auto; font-style: normal; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 8px;
+  background: rgba(47, 216, 255, .18); color: #2fd8ff; letter-spacing: .04em;
+}
+#intermission #immaps button.on .vc { background: var(--accent); color: #05070c; }
+#intermission #immaps button .vc:empty { display: none; }
+#intermission #immaps button .mart {
+  display: block; width: 100%; background: #060b14; border: 1px solid #18273b; border-radius: 3px; overflow: hidden;
+}
+#intermission #immaps button .mapsvg { display: block; width: 100%; height: auto; }
+#intermission #immaps button .mlbl { display: grid; gap: 1px; }
+#intermission #immaps button b { font-size: 12px; letter-spacing: .12em; font-weight: 600; color: var(--ink); line-height: 1.25; }
+#intermission #immaps button.on b { color: var(--accent); }
+#intermission #immaps button small { font-size: 10px; letter-spacing: .05em; color: var(--dim); line-height: 1.2; }
+#intermission #imstatus { margin: 10px 0 0; font-size: 11px; letter-spacing: .1em; color: var(--dim); }
+#intermission #imstatus b { color: var(--ink); font-weight: 600; }
+#intermission .imacts { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#intermission .imacts button {
+  font: inherit; height: 34px; padding: 0 14px; border-radius: 3px; cursor: pointer; letter-spacing: .14em;
+  border: 1px solid #2a4060; color: var(--dim); background: rgba(11, 20, 34, .82);
+}
+#intermission .imacts button:hover { color: var(--ink); background: #16263e; }
+#intermission .imacts button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+#intermission .imacts button.primary:hover { background: #ffc66e; }
+body:not(.host) #intermission .hostonly { display: none; }
+@media (max-height: 640px) {
+  #intermission { padding-block: 14px; }
+  #intermission .isheet { gap: 10px; }
+  #intermission .ipanel { padding: 10px 14px; }
+  #intermission #immaps button { padding: 5px; gap: 3px; }
+}
+
+/* --- drop-in prompt after intermission ---
+   Pointer lock requires a click gesture after the intermission releases it.
+   One click anywhere drops you straight back into the new round. */
+body:not(.dropin) #dropin { display: none; }
+body.dropin :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock) { display: none; }
+#dropin {
+  position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
+  cursor: pointer; background: rgba(5, 7, 12, .52); user-select: none;
+}
+#dropin h2 {
+  margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 5vw, 44px);
+  letter-spacing: .14em; color: var(--accent); text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
+}
+#dropin p { margin: 8px 0 0; font-size: 13px; letter-spacing: .2em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+#dropin .dibtn {
+  display: inline-block; margin-top: 22px; padding: 10px 24px; border-radius: 3px;
+  background: var(--accent); color: #05070c; font-weight: 700; letter-spacing: .2em;
+  box-shadow: 0 0 22px rgba(255, 179, 71, .35);
+}
+#dropin:hover .dibtn { background: #ffc66e; }
+#dropin small { display: block; margin-top: 12px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }

@@ -1152,6 +1152,8 @@ const _toBody = new THREE.Vector3()
 const _gun = new THREE.Vector3()
 const _eyeShot = new THREE.Vector3()
 const _drawFrom = new THREE.Vector3()
+const _aimOut = { point: new THREE.Vector3(), shot: null, shotBlocked: false, normal: null, blocked: false, open: false, ownWall: false, reason: undefined }
+const _toward = new THREE.Vector3()
 function resolveAim() {
   camera.getWorldDirection(_fwd)
   // Zoomed in (the camera is at the eye from ads 0.4 on), shots leave from the
@@ -1202,32 +1204,29 @@ function resolveAim() {
 
   const hit = world.sweep(_from, _fwd, 2000, player.host)
   if (!hit) {
-    return { point: _from.clone().addScaledVector(_fwd, 220), shot, shotBlocked, normal: null, blocked: false, open: true }
+    _aimOut.point.copy(_from).addScaledVector(_fwd, 220)
+    _aimOut.shot = shot; _aimOut.shotBlocked = shotBlocked; _aimOut.normal = null
+    _aimOut.object = null; _aimOut.blocked = false; _aimOut.open = true; _aimOut.ownWall = false
+    _aimOut.reason = undefined
+    return _aimOut
   }
-  // A straight line to it through your own rock or wall: SPACE crawls you to
-  // the edge first. Grounded only: in flight there is no rock under your feet.
-  //
-  // Behind a WALL's plane is round a corner in another arm (Corner), and that
-  // is over a horizon too now that a crawl rolls over an arm's rim
-  // (2026-10-23). It had its own rule, "round the corner, jump to a nearer
-  // wall", while the rim stopped a crawl dead and the approach sat against it
-  // for the whole approachTimeout.
-  const toward = hit.point.clone().sub(player.pos).normalize()
-  const blocked = player.grounded && toward.dot(player.normal) < -0.1
-  // Your own stone's wall is not somewhere to go, nor through: no jump, and the
-  // dot stays dark. Through matters most — at a gap the crosshair looks over
-  // the wall from the eye, but a jump leaves from the body, straight into it.
-  // (Another stone's wall is somewhere to go: the flight grabs that stone,
-  // Player._attach.)
+  _toward.copy(hit.point).sub(player.pos).normalize()
+  const blocked = player.grounded && _toward.dot(player.normal) < -0.1
   let ownWall = !!player.host && hit.object.userData.stone === player.host
   if (!ownWall && player.grounded && player.host?.userData.walls?.length) {
-    const first = world.sweep(player.pos, toward, hit.point.distanceTo(player.pos), player.host)
+    const first = world.sweep(player.pos, _toward, hit.point.distanceTo(player.pos), player.host)
     ownWall = !!first && first.object.userData.stone === player.host
   }
-  return {
-    point: hit.point, normal: hit.normal, object: hit.object, shot, shotBlocked, blocked, open: false, ownWall,
-    reason: blocked ? 'over the horizon — SPACE crawls you there' : undefined,
-  }
+  _aimOut.point.copy(hit.point)
+  _aimOut.normal = hit.normal
+  _aimOut.object = hit.object
+  _aimOut.shot = shot
+  _aimOut.shotBlocked = shotBlocked
+  _aimOut.blocked = blocked
+  _aimOut.open = false
+  _aimOut.ownWall = ownWall
+  _aimOut.reason = blocked ? 'over the horizon — SPACE crawls you there' : undefined
+  return _aimOut
 }
 
 // Held across frames rather than cloned per frame: aim.shot points AT this.
@@ -1295,6 +1294,7 @@ let hitFlash = 0
  * gets its own class and a longer flash: "I hit it" and "it is dead" are two
  * results.
  */
+let hitAnim = null
 function flashHit(killed) {
   // A blast can kill one body and wound another, reported one after the other:
   // the wound must not downgrade the kill still showing, nor tick over its sound.
@@ -1302,12 +1302,21 @@ function flashHit(killed) {
   hitFlash = killed ? 0.18 : 0.1
   reticle.classList.add('hit')
   reticle.classList.toggle('killed', !!killed)
-  // Restart the X rather than let it run on: removing the class, forcing a
-  // reflow and adding it back is the only way to replay a CSS animation, and
-  // without it an AR burst is one long flash instead of one tick per round.
-  hitMark.classList.remove('go', 'kill')
-  void hitMark.offsetWidth
-  hitMark.classList.add(killed ? 'kill' : 'go')
+  hitMark.classList.toggle('kill', !!killed)
+  // Restart via Web Animations API — zero synchronous layout reflow during firefights.
+  hitAnim?.cancel()
+  if (hitMark.animate) {
+    hitAnim = hitMark.animate(
+      killed
+        ? [{ opacity: 1, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.3)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.5)' }]
+        : [{ opacity: 1, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1.15)', offset: 0.3 }, { opacity: 0, transform: 'scale(1.3)' }],
+      { duration: killed ? 500 : 220, easing: 'ease-out', fill: 'forwards' }
+    )
+  } else {
+    hitMark.classList.remove('go', 'kill')
+    void hitMark.offsetWidth
+    hitMark.classList.add(killed ? 'kill' : 'go')
+  }
   // A kill is its own sound now, not a heavier tick (see sfx.kill).
   if (killed) sfx.kill?.()
   else sfx.hitMarker?.(false)
@@ -1323,6 +1332,7 @@ let hurtLevel = 0
 const threats = wedges.map(() => ({ life: 0, deg: 0 }))
 let nextWedge = 0
 const _rel = new THREE.Vector3()
+const _camInvQ = new THREE.Quaternion()
 
 /** Where the shot came from, as a bearing on a ring centred on the screen. */
 function markThreat(fromWorld) {
@@ -1332,7 +1342,8 @@ function markThreat(fromWorld) {
   // Camera space, then the horizontal bearing only: forward is up on the ring,
   // behind is down. Height is thrown away on purpose — pitch on a ring reads as
   // nothing, and in a room with no up it would read as worse than nothing.
-  _rel.copy(fromWorld).sub(player.pos).applyQuaternion(camera.quaternion.clone().invert())
+  _camInvQ.copy(camera.quaternion).invert()
+  _rel.copy(fromWorld).sub(player.pos).applyQuaternion(_camInvQ)
   const deg = Math.atan2(_rel.x, -_rel.z) * 180 / Math.PI
 
   // Reuse the wedge already pointing about the same way rather than stacking a
@@ -1344,6 +1355,12 @@ function markThreat(fromWorld) {
 }
 
 const angleGap = (a, b) => ((a - b + 540) % 360) - 180
+
+const hudCache = {
+  airborne: null, burning: null, held: -1,
+  heat: -1, heatHot: null, heatLocked: null, swapOn: null,
+  hp: -1, ghost: -1, hpText: -1, crit: null, warn: null, regen: null, down: null, hurt: -1,
+}
 
 function updateVitals(dt) {
   const max = Math.max(1, CFG.hpMax)
@@ -1359,42 +1376,55 @@ function updateVitals(dt) {
   // beats the dev handle it was falling back on.
   player.cam = camera
   const airborne = player.mode === 'flying'
-  thrustWrap.hidden = !airborne
+  if (airborne !== hudCache.airborne) { hudCache.airborne = airborne; thrustWrap.hidden = !airborne }
   if (airborne) {
-    // No fuel any more (config.js, thrust): the bar is a burner light, full
-    // while WASD is pushing and empty while it is not.
-    thrustFill.style.width = player.thrusting > 0 ? '100%' : '0%'
-    thrustBar.classList.toggle('burning', player.thrusting > 0)
+    const burning = player.thrusting > 0
+    if (burning !== hudCache.burning) {
+      hudCache.burning = burning
+      thrustFill.style.transform = burning ? 'scaleX(1)' : 'scaleX(0)'
+      thrustBar.classList.toggle('burning', burning)
+    }
   }
 
-  // Weapon and heat, read off combat every frame rather than pushed on a swap:
-  // one source of truth, and the heat is moving on most frames anyway. The
-  // held slot is lit from the index HERE, so a swap shows on its own frame.
+  // Weapon and heat: dirty-checked + compositor-only scaleX() transforms.
   const w = combat.weapon
-  for (let i = 0; i < weapSlots.length; i++) weapSlots[i].classList.toggle('held', i === combat.weaponIndex)
-  heatFill.style.width = `${Math.min(1, w.heat) * 100}%`
-  heatBar.classList.toggle('hot', !w.locked && w.heat > 0.6)
-  heatBar.classList.toggle('locked', w.locked)
-  // Also on the wrapper: the held SLOT goes red on a lockout, and CSS has no
-  // way to reach backwards from the bar to the strip above it.
-  weapWrap.classList.toggle('locked', w.locked)
+  if (combat.weaponIndex !== hudCache.held) {
+    hudCache.held = combat.weaponIndex
+    for (let i = 0; i < weapSlots.length; i++) weapSlots[i].classList.toggle('held', i === combat.weaponIndex)
+  }
+  const heatQ = Math.round(Math.min(1, w.heat) * 1000) / 1000
+  if (heatQ !== hudCache.heat) { hudCache.heat = heatQ; heatFill.style.transform = `scaleX(${heatQ})` }
+  const heatHot = !w.locked && w.heat > 0.6
+  if (heatHot !== hudCache.heatHot) { hudCache.heatHot = heatHot; heatBar.classList.toggle('hot', heatHot) }
+  if (w.locked !== hudCache.heatLocked) {
+    hudCache.heatLocked = w.locked
+    heatBar.classList.toggle('locked', w.locked)
+    weapWrap.classList.toggle('locked', w.locked)
+  }
   weapFlash = Math.max(0, weapFlash - dt)
-  weapWrap.classList.toggle('swap', weapFlash > 0)
+  const swapOn = weapFlash > 0
+  if (swapOn !== hudCache.swapOn) { hudCache.swapOn = swapOn; weapWrap.classList.toggle('swap', swapOn) }
 
-  hpFill.style.width = `${frac * 100}%`
-  hpGhost.style.width = `${Math.max(0, Math.min(1, hpGhostLevel / max)) * 100}%`
-  hpNum.textContent = Math.ceil(combat.hp)
-  hpBar.classList.toggle('crit', frac <= 0.3)
-  hpBar.classList.toggle('warn', frac > 0.3 && frac <= 0.6)
-  hpBar.classList.toggle('regen', !combat.down && frac < 1 && combat.sinceHit >= CFG.hpRegenDelay)
-
-  downPanel.classList.toggle('on', combat.down)
+  const hpQ = Math.round(frac * 1000) / 1000
+  if (hpQ !== hudCache.hp) { hudCache.hp = hpQ; hpFill.style.transform = `scaleX(${hpQ})` }
+  const ghostQ = Math.round(Math.max(0, Math.min(1, hpGhostLevel / max)) * 1000) / 1000
+  if (ghostQ !== hudCache.ghost) { hudCache.ghost = ghostQ; hpGhost.style.transform = `scaleX(${ghostQ})` }
+  const hpInt = Math.ceil(combat.hp)
+  if (hpInt !== hudCache.hpText) { hudCache.hpText = hpInt; hpNum.textContent = hpInt }
+  const crit = frac <= 0.3
+  const warn = frac > 0.3 && frac <= 0.6
+  const regen = !combat.down && frac < 1 && combat.sinceHit >= CFG.hpRegenDelay
+  if (crit !== hudCache.crit) { hudCache.crit = crit; hpBar.classList.toggle('crit', crit) }
+  if (warn !== hudCache.warn) { hudCache.warn = warn; hpBar.classList.toggle('warn', warn) }
+  if (regen !== hudCache.regen) { hudCache.regen = regen; hpBar.classList.toggle('regen', regen) }
+  if (combat.down !== hudCache.down) { hudCache.down = combat.down; downPanel.classList.toggle('on', combat.down) }
 
   // A held floor under 30% so "nearly dead" is a state you can feel and not
   // just a colour in the corner; the hit flash rides on top of it.
   hurtLevel = Math.max(0, hurtLevel - dt * 2.6)
   const lowFloor = combat.down ? 0 : Math.max(0, 0.3 - frac) * (0.9 + 0.35 * Math.sin(performance.now() / 260))
-  hurt.style.opacity = Math.min(1, hurtLevel * 0.85 + lowFloor)
+  const hurtOp = Math.round(Math.min(1, hurtLevel * 0.85 + lowFloor) * 1000) / 1000
+  if (hurtOp !== hudCache.hurt) { hudCache.hurt = hurtOp; hurt.style.opacity = hurtOp }
 
   for (let i = 0; i < threats.length; i++) {
     const t = threats[i]

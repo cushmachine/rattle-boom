@@ -397,9 +397,11 @@ export class Combat {
    * `team` on every body in team mode; in a deathmatch there is none, and
    * nothing is skipped.
    */
-  _hittable(owner) {
-    const side = this.bodies.find(b => b.id === owner)?.team
-    return b => b.alive && b.id !== owner && (side == null || b.team !== side)
+  _ownerSide(owner) {
+    for (let i = 0; i < this.bodies.length; i++) {
+      if (this.bodies[i].id === owner) return this.bodies[i].team
+    }
+    return undefined
   }
 
   /**
@@ -408,11 +410,12 @@ export class Combat {
    * for a gun that does not reach as far as CFG.range (the shotgun).
    */
   traceRay(origin, dir, owner, out = _stop, max = CFG.range) {
-    const hittable = this._hittable(owner)
+    const side = this._ownerSide(owner)
     // Nearest body on the line...
     let body = null, bestT = Infinity
-    for (const b of this.bodies) {
-      if (!hittable(b)) continue
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i]
+      if (!b.alive || b.id === owner || (side != null && b.team === side)) continue
       const d = raySphere(origin, dir, b.player.pos, CFG.playerHitRadius)
       if (d !== null && d < bestT && d <= max) { bestT = d; body = b }
     }
@@ -641,22 +644,22 @@ export class Combat {
     pHead.translate(0, -0.25, 0)
     const pTail = new THREE.CylinderGeometry(0.075, 0.008, 1, 8, 1, true)
     pTail.translate(0, -0.5, 0)
+    const mat = (color, opacity) => new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, fog: false,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    })
     this.roundLooks = {
-      AR: { head, tail, core: 0xe8fcff, trail: BEAM, alpha: 0.5, len: () => CFG.arTrail },
-      PISTOL: { head: pHead, tail: pTail, core: 0xffe2b8, trail: 0xff6a1e, alpha: 0.75, len: () => CFG.pistolTrail },
+      AR: { head, tail, headMat: mat(0xe8fcff, 1), tailMat: mat(BEAM, 0.5), len: () => CFG.arTrail },
+      PISTOL: { head: pHead, tail: pTail, headMat: mat(0xffe2b8, 1), tailMat: mat(0xff6a1e, 0.75), len: () => CFG.pistolTrail },
     }
     this.rounds = []
     // 96, not 28: eight shooters at ten rounds a second, each round up to half
     // a second in the air, is forty live at once before anyone is trying.
+    // Share the 4 static materials across all 96 slots instead of creating 192.
+    const arLook = this.roundLooks.AR
     for (let i = 0; i < 96; i++) {
-      const m = new THREE.Mesh(head, new THREE.MeshBasicMaterial({
-        color: 0xe8fcff, transparent: true, opacity: 1, fog: false,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }))
-      const trail = new THREE.Mesh(tail, new THREE.MeshBasicMaterial({
-        color: BEAM, transparent: true, opacity: 0.5, fog: false,
-        blending: THREE.AdditiveBlending, depthWrite: false,
-      }))
+      const m = new THREE.Mesh(head, arLook.headMat)
+      const trail = new THREE.Mesh(tail, arLook.tailMat)
       trail.frustumCulled = false // rescaled every frame; culling misjudges it
       m.add(trail)
       m.visible = false
@@ -698,9 +701,8 @@ export class Combat {
     const look = r.look = this.roundLooks[w.name] ?? this.roundLooks.AR
     r.mesh.geometry = look.head
     r.trail.geometry = look.tail
-    r.mesh.material.color.setHex(look.core)
-    r.trail.material.color.setHex(look.trail)
-    r.trail.material.opacity = look.alpha
+    r.mesh.material = look.headMat
+    r.trail.material = look.tailMat
     r.conv = 0
     if (from) {
       r.lead.copy(from).sub(origin)
@@ -728,9 +730,10 @@ export class Combat {
       if (!r.live) continue
 
       let bestT = Infinity, body = null
-      const hittable = this._hittable(r.owner)
-      for (const b of this.bodies) {
-        if (!hittable(b)) continue
+      const side = this._ownerSide(r.owner)
+      for (let i = 0; i < this.bodies.length; i++) {
+        const b = this.bodies[i]
+        if (!b.alive || b.id === r.owner || (side != null && b.team === side)) continue
         const d = raySphere(r.pos, r.dir, b.player.pos, CFG.playerHitRadius)
         if (d !== null && d <= step && d < bestT) { bestT = d; body = b }
       }

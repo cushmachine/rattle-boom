@@ -18,7 +18,7 @@ import * as THREE from 'three'
 // is about 14 texels a degree: soft, which a nebula is, and the stars on top
 // are points, not texels.
 
-const SIZE = 1024
+const SIZE = 512
 
 const vertexShader = /* glsl */ `
 varying vec3 vDir;
@@ -139,7 +139,7 @@ export function nebula(renderer, centre) {
     uniforms: { uCentre: { value: centre.clone().normalize() } },
   })
   const sky = new THREE.Scene()
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(10, 96, 48), mat)
+  const ball = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat)
   sky.add(ball)
   new THREE.CubeCamera(0.1, 100, target).update(renderer, sky)
   ball.geometry.dispose()
