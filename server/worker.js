@@ -56,6 +56,7 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { PROTOCOL } from '../src/net.js'
+import { CLASS_KEYS as CLASSES, MODE_KEYS as MODES, MAP_KEYS as MAPS } from '../src/constants.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
 // Rounds are timed (2026-10-23; shortened to 3 min 2026-12-04). There is no
@@ -69,20 +70,21 @@ const HOST_INTERMISSION = 4e3 // ...after SWITCH NOW or a host-queued NEXT ROUND
 const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see `settings`)
 const END_GAP = 2e3      // ms between two rounds a host can end early (`end`, `settings` now)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
+const MAX_FRAME = 4096    // max WebSocket JSON payload size in bytes
+const MAX_HIT_DMG = 300   // ceiling across all weapons including shotgun + headshots
 
-// The classes (src/combat.js CLASSES). Anything else from a client is Assault.
-const CLASSES = ['assault', 'marksman', 'breacher']
 const validCls = c => CLASSES.includes(c)
-// The modes (src/match.js MODES). Anything else in a first hello is Deathmatch.
-const MODES = ['dm', 'team']
-// The maps (src/maps.js MAPS). Kept as a plain list here so the worker does
-// not pull in config.js; used to validate picks, tally votes and advance to a
-// random next map when nobody votes.
-const MAPS = ['blocks', 'bigstar', 'corner', 'lane', 'deep', 'torus', 'airlock', 'lattice']
 const validMap = m => typeof m === 'string' && MAPS.includes(m)
+const RELAY_TYPES = new Set(['s', 'fire', 'hit', 'spot'])
+const ALLOWED_HOSTS = new Set(['rattleboom.com', 'www.rattleboom.com', 'localhost', '127.0.0.1'])
 
-// Messages only the room sends. A client sending one is dropped, not relayed.
-const SERVER_ONLY = new Set(['welcome', 'roster', 'round', 'left', 'reload', 'votes'])
+function allowedOrigin(req) {
+  const origin = req.headers.get('Origin')
+  if (!origin) return true // non-browser clients (e.g. CLI test harnesses)
+  try { return ALLOWED_HOSTS.has(new URL(origin).hostname) } catch { return false }
+}
+
+const finiteVec3 = a => Array.isArray(a) && a.length === 3 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2])
 
 const BOT_NAMES = ['Kestrel', 'Moth', 'Ratchet', 'Juno', 'Pike', 'Sable', 'Halcyon', 'Gizmo',
   'Wren', 'Cobalt', 'Tango', 'Vesper']
@@ -90,25 +92,58 @@ const BOT_NAMES = ['Kestrel', 'Moth', 'Ratchet', 'Juno', 'Pike', 'Sable', 'Halcy
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
+    this._meta = new Map()
+    this._rates = new WeakMap()
+    // Zero-wake hibernation keepalive: client sends 'ping', runtime replies 'pong'.
+    try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')) } catch {}
     // Everything that must survive hibernation is in storage. Loaded once, then
     // written through on every change — the rule is persist first, cache second.
     ctx.blockConcurrencyWhile(() => this._load())
   }
 
+  _getMeta(ws) {
+    let m = this._meta.get(ws)
+    if (m === undefined) {
+      m = ws.deserializeAttachment() ?? null
+      if (m) this._meta.set(ws, m)
+    }
+    return m
+  }
+
+  _setMeta(ws, m) {
+    this._meta.set(ws, m)
+    ws.serializeAttachment(m)
+  }
+
+  _rateOk(ws) {
+    const now = Date.now()
+    let b = this._rates.get(ws)
+    if (!b) { b = { tokens: 60, at: now }; this._rates.set(ws, b) }
+    b.tokens = Math.min(60, b.tokens + ((now - b.at) / 1000) * 50)
+    b.at = now
+    if (b.tokens < 1) return false
+    b.tokens -= 1
+    return true
+  }
+
   async _load() {
     const st = this.ctx.storage
-    this.seed = (await st.get('seed')) ?? ((Math.random() * 4294967296) >>> 0)
-    this.bots = (await st.get('bots')) ?? []   // [{id, name, cls}]
-    this.scores = (await st.get('scores')) ?? {} // id -> {k, d, name}
-    this.round = (await st.get('round')) ?? { n: 1, over: false, winner: null }
-    this.nextId = (await st.get('nextId')) ?? 1
-    this.map = (await st.get('map')) ?? null // set by the first hello (see there)
-    this.mode = (await st.get('mode')) ?? null // likewise
-    this.teamKills = (await st.get('teamKills')) ?? [0, 0]
-    this.started = (await st.get('started')) ?? false // the host has pressed START
-    this.pending = (await st.get('pending')) ?? null  // { map, mode } for the next round
-    this.manual = (await st.get('manual')) ?? false   // somebody has placed a side by hand
-    this.votes = (await st.get('votes')) ?? {}        // human id -> map key, during intermission
+    const got = await st.get([
+      'seed', 'bots', 'scores', 'round', 'nextId', 'map', 'mode',
+      'teamKills', 'started', 'pending', 'manual', 'votes',
+    ])
+    this.seed = got.get('seed') ?? ((Math.random() * 4294967296) >>> 0)
+    this.bots = got.get('bots') ?? []   // [{id, name, cls}]
+    this.scores = got.get('scores') ?? {} // id -> {k, d, name}
+    this.round = got.get('round') ?? { n: 1, over: false, winner: null }
+    this.nextId = got.get('nextId') ?? 1
+    this.map = got.get('map') ?? null // set by the first hello (see there)
+    this.mode = got.get('mode') ?? null // likewise
+    this.teamKills = got.get('teamKills') ?? [0, 0]
+    this.started = got.get('started') ?? false // the host has pressed START
+    this.pending = got.get('pending') ?? null  // { map, mode } for the next round
+    this.manual = got.get('manual') ?? false   // somebody has placed a side by hand
+    this.votes = got.get('votes') ?? {}        // human id -> map key, during intermission
     // A round running from before rounds had a clock (protocol 5) has no end:
     // it would run forever. Give it one from now, once, and arm it.
     if (this.started && !this.round.over && !this.round.ends) {
@@ -122,8 +157,13 @@ export class Room extends DurableObject {
     if (req.headers.get('Upgrade') !== 'websocket') {
       return new Response('expected a websocket', { status: 426 })
     }
-    const humans = this._humans()
-    if (humans.length >= CAP) return new Response('room full', { status: 409 })
+    if (!allowedOrigin(req)) {
+      return new Response('forbidden origin', { status: 403 })
+    }
+    // Count ALL open sockets (not just greeted ones) so un-greeted connections
+    // cannot bypass CAP or block room retirement.
+    const open = this.ctx.getWebSockets().filter(w => w.readyState === 1)
+    if (open.length >= CAP) return new Response('room full', { status: 409 })
 
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
@@ -134,7 +174,7 @@ export class Room extends DurableObject {
     await this.ctx.storage.put({ nextId: this.nextId, seed: this.seed })
     // No name yet: `hello` carries it. The attachment is what survives
     // hibernation, so everything we know about a socket lives on it.
-    server.serializeAttachment({ id, name: 'pilot', joined: Date.now(), ready: false })
+    this._setMeta(server, { id, name: 'pilot', joined: Date.now(), ready: false })
     this.ctx.acceptWebSocket(server)
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -142,13 +182,18 @@ export class Room extends DurableObject {
   // ------------------------------------------------------------------ sockets
 
   async webSocketMessage(ws, raw) {
+    if (typeof raw !== 'string' || raw.length > MAX_FRAME) return
+    if (!this._rateOk(ws)) return
     let msg
     try { msg = JSON.parse(raw) } catch { return }
-    const me = ws.deserializeAttachment()
-    if (!me) return
+    if (!msg || typeof msg !== 'object') return
+    const me = this._getMeta(ws)
+    if (!me || me.left) return
+    if (!me.ready && msg.t !== 'hello') return
 
     switch (msg.t) {
       case 'hello': {
+        if (me.ready) return
         // Another build, or one from before there was a number: turned away
         // rather than let in to build its own arena. Its page says reload.
         if (msg.v !== PROTOCOL) {
@@ -171,7 +216,7 @@ export class Room extends DurableObject {
         // Your side, dealt once, before you count as here. Humans never move.
         if (this.mode === 'team') me.team ??= this._joinSide()
         me.ready = true
-        ws.serializeAttachment(me)
+        this._setMeta(ws, me)
         // A human always gets in if there is a body to give up: bots make room.
         await this._fit()
         if (this._balance()) await this.ctx.storage.put('bots', this.bots)
@@ -189,7 +234,7 @@ export class Room extends DurableObject {
       case 'in': {
         if (me.in) return
         me.in = true
-        ws.serializeAttachment(me)
+        this._setMeta(ws, me)
         // Now a body: a bot makes room if the room is at the cap, and the
         // sides even up round the new arrival.
         await this._fit()
@@ -291,7 +336,7 @@ export class Room extends DurableObject {
         const team = msg.team === 0 || msg.team === 1 ? msg.team : 1 - (body.team ?? 0)
         if (body.team === team) return
         body.team = team
-        if (!isBot) ws.serializeAttachment(me)
+        if (!isBot) this._setMeta(ws, me)
         // Its kills stay with the side it left; its row starts over here.
         const sc = this.scores[id]
         if (sc) sc.k = sc.d = 0
@@ -307,7 +352,7 @@ export class Room extends DurableObject {
         // is how everyone, including the player, learns of it.
         if (!validCls(msg.c)) return
         me.cls = msg.c
-        ws.serializeAttachment(me)
+        this._setMeta(ws, me)
         this._broadcastRoster()
         return
       }
@@ -366,15 +411,32 @@ export class Room extends DurableObject {
         return
       }
 
-      default:
-        // Everything else is the clients talking to each other, except what
-        // only this object says (net.js takes those on trust), and a hit or a
-        // spot has to come from whoever owns its shooter: no crediting, or
-        // lighting up, somebody else.
-        if (SERVER_ONLY.has(msg.t)) return
-        if ((msg.t === 'hit' || msg.t === 'spot') && !this._owns(me, String(msg.by))) return
+      default: {
+        // Strict allowlist of relayed gameplay messages + ownership/shape checks.
+        if (!RELAY_TYPES.has(msg.t)) return
+        if (msg.t === 's') {
+          if (!Array.isArray(msg.b) || !msg.b.length) return
+          const owned = []
+          for (let i = 0; i < msg.b.length && owned.length < CAP; i++) {
+            const e = msg.b[i]
+            if (e && typeof e.id === 'string' && this._owns(me, e.id)) owned.push(e)
+          }
+          if (!owned.length) return
+          msg.b = owned
+        } else if (msg.t === 'fire') {
+          if (!this._owns(me, String(msg.id))) return
+          if (!finiteVec3(msg.o) || !finiteVec3(msg.d)) return
+        } else if (msg.t === 'hit') {
+          if (!this._owns(me, String(msg.by))) return
+          if (typeof msg.to !== 'string' || typeof msg.dmg !== 'number' || !Number.isFinite(msg.dmg) || msg.dmg <= 0) return
+          msg.dmg = Math.min(MAX_HIT_DMG, msg.dmg)
+          if (msg.src != null && !finiteVec3(msg.src)) delete msg.src
+        } else if (msg.t === 'spot') {
+          if (!this._owns(me, String(msg.by))) return
+        }
         msg.from = me.id
         this._send(ws, msg)
+      }
     }
   }
 
@@ -382,9 +444,20 @@ export class Room extends DurableObject {
   async webSocketError(ws) { await this._left(ws) }
 
   async _left(ws) {
-    const me = ws.deserializeAttachment()
+    const me = this._getMeta(ws)
     try { ws.close(1000, 'bye') } catch {}
-    if (!me) return
+    if (!me || me.left) return
+    me.left = true
+    this._setMeta(ws, me)
+    this._meta.delete(ws)
+    this.sideAt?.delete(me.id)
+    if (!me.ready) {
+      // Un-greeted socket: only arm retirement if no sockets remain at all.
+      if (!this.ctx.getWebSockets().some(w => w !== ws && w.readyState === 1)) {
+        await this.ctx.storage.setAlarm(Date.now() + (Number(this.env.RETIRE_MS) || RETIRE))
+      }
+      return
+    }
     delete this.scores[me.id]
     const voted = me.id in this.votes
     if (voted) delete this.votes[me.id]
@@ -551,13 +624,16 @@ export class Room extends DurableObject {
 
   /** Connected, greeted humans, oldest first. `without` is a socket on its way out. */
   _humans(without = null) {
-    return this.ctx.getWebSockets()
-      .filter(w => w !== without && w.readyState === 1)
-      .map(w => ({ ws: w, ...w.deserializeAttachment() }))
-      .filter(a => a.ready)
-      // Two joins in one tick share a timestamp; the id breaks the tie, or the
-      // host flips on every join and the bots are rebuilt each time.
-      .sort((a, b) => a.joined - b.joined || a.id.slice(1) - b.id.slice(1))
+    const out = []
+    for (const w of this.ctx.getWebSockets()) {
+      if (w === without || w.readyState !== 1) continue
+      const a = this._getMeta(w)
+      if (!a || !a.ready || a.left) continue
+      out.push({ ws: w, ...a })
+    }
+    // Two joins in one tick share a timestamp; the id breaks the tie, or the
+    // host flips on every join and the bots are rebuilt each time.
+    return out.sort((a, b) => a.joined - b.joined || a.id.slice(1) - b.id.slice(1))
   }
 
   _host(without = null) { return this._humans(without)[0] ?? null }
@@ -620,7 +696,7 @@ export class Room extends DurableObject {
   /** Write a _humans() entry back onto its socket. */
   _attach(h) {
     const { ws, ...me } = h
-    ws.serializeAttachment(me)
+    this._setMeta(ws, me)
   }
 
   /** The team totals, for a message, in team mode only. */
@@ -726,7 +802,8 @@ export class Room extends DurableObject {
     const s = JSON.stringify(msg)
     for (const w of this.ctx.getWebSockets()) {
       if (w === skip || w.readyState !== 1) continue
-      if (!w.deserializeAttachment()?.ready) continue
+      const a = this._getMeta(w)
+      if (!a?.ready || a.left) continue
       try { w.send(s) } catch {}
     }
   }

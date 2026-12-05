@@ -16,12 +16,30 @@ import { nebula } from './nebula.js'
 import { savedName } from './net.js'
 import { wireFeedback, setFeedbackVisible } from './feedback.js'
 
-const renderer = new THREE.WebGLRenderer({ antialias: true })
+let renderer
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true })
+} catch (err) {
+  wireMenu()
+  const el = document.getElementById('menuerr')
+  if (el) el.textContent = `WebGL is unavailable in this browser (${err.message}).`
+  throw err
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 1.05
 document.body.appendChild(renderer.domElement)
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault()
+  const b = document.getElementById('banner')
+  if (b) { b.textContent = 'GRAPHICS CONTEXT LOST — restoring…'; b.classList.add('on') }
+})
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  const b = document.getElementById('banner')
+  if (b) b.classList.remove('on')
+  location.reload()
+})
 
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x05070c)
@@ -298,10 +316,10 @@ input.onJump = () => {
 // Two guns, and Combat owns which one is out. main.js only forwards the key.
 input.onWeapon = i => { if (inGame() && !combat.down) combat.selectWeapon(i) }
 input.onCycleWeapon = d => { if (inGame() && !combat.down) combat.cycleWeapon(d) }
-// The tuner is a dev tool: T opens it only with ?tune in the URL. Not from the
-// start screen: an open tuner counts as in (isIn, below), so a T there would
-// have started the game.
-const tuneKey = new URLSearchParams(location.search).has('tune')
+// The tuner is a dev tool: T opens it only with ?tune in the URL, and never
+// inside a live remote multiplayer room (localhost/dev stays open for testing).
+const isLocalDev = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+const tuneKey = new URLSearchParams(location.search).has('tune') && (isLocalDev || !net)
 input.onToggleTune = () => {
   if (!tuneKey || !started) return
   tuneOpen = !tuneOpen
@@ -631,6 +649,8 @@ const makeMatch = () => new Match({
     onDisconnect: () => {
       intermissionMenu = false
       awaitLock = false
+      if (document.pointerLockElement) document.exitPointerLock()
+      input.reset()
       document.body.classList.remove('intermission', 'dropin')
     },
   },
@@ -673,7 +693,9 @@ if (match) {
     onCreate: () => switchRoom(newRoomCode()),
   })
   document.getElementById('immenu').addEventListener('click', () => { if (roundOver()) intermissionMenu = true })
-  document.getElementById('dropin').addEventListener('click', () => { if (!switching) enter() })
+  const dropBtn = document.getElementById('dropin')
+  dropBtn.addEventListener('click', () => { if (!switching) enter() })
+  dropBtn.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !switching) { e.preventDefault(); enter() } })
   addEventListener('keydown', e => {
     if (e.code !== 'Escape' || e.repeat || document.querySelector('dialog[open]')) return
     if (started && roundOver()) intermissionMenu = !intermissionMenu
@@ -787,9 +809,9 @@ addEventListener('resize', () => {
   viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
 
-// Dev handle: poke at the sim from the console, and let the tests drive it.
-// Declared above the loop because the loop calls BR.onFrame.
-const BR = globalThis.BR = {
+// Dev handle: exposed on localhost/solo so tests and local console debugging
+// work unchanged, but kept off globalThis in live public multiplayer rooms.
+const BR = {
   player, world, camera, scene, renderer, input, CFG, CYAN, AMBER,
   combat, net, match, modeKey, startStar, fx,
   composer: () => composer,
@@ -801,6 +823,7 @@ const BR = globalThis.BR = {
   onFrame: null, // set to fn(dt) to sample at the real frame rate
   preRender: null, // set to fn(dt) to move things after the sim and before the draw (tools/trailer's camera)
 }
+if (isLocalDev || !net) globalThis.BR = BR
 // A settings change that arrived while this file was still awaiting the room
 // and the bloom import: the room's seed has moved on from the one the world
 // above was built from. Here and not straight after `const match`, because a

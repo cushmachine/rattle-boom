@@ -102,11 +102,23 @@ export class Avatar {
     return left <= 0
   }
 
-  push(s, now) {
+  push(s, now, senderTs = null) {
     if (!Array.isArray(s.p) || s.p.length < 3 || !Array.isArray(s.q) || s.q.length < 4 || !Array.isArray(s.a) || s.a.length < 3) return
     if (!Number.isFinite(s.p[0]) || !Number.isFinite(s.p[1]) || !Number.isFinite(s.p[2])) return
+    // Use sender simulation timestamps mapped onto our local clock when present,
+    // so Wi-Fi packet bunching doesn't compress intervals and warp motion speed.
+    let t = now
+    if (typeof senderTs === 'number' && Number.isFinite(senderTs)) {
+      const off = now - senderTs
+      if (this._clockOff === undefined || Math.abs(off - this._clockOff) > 1000) this._clockOff = off
+      else this._clockOff = off < this._clockOff ? off : this._clockOff + (off - this._clockOff) * 0.05
+      t = senderTs + this._clockOff
+      // Keep snapshot time strictly monotonic
+      const prevT = this.buf[this.buf.length - 1]?.t
+      if (prevT != null && t <= prevT) t = prevT + 1
+    }
     const snap = {
-      t: now,
+      t,
       pos: new THREE.Vector3(s.p[0], s.p[1], s.p[2]),
       q: new THREE.Quaternion(s.q[0], s.q[1], s.q[2], s.q[3]).normalize(),
       aim: new THREE.Vector3(s.a[0], s.a[1], s.a[2]),

@@ -6,10 +6,12 @@
   "description": "Null-g third-person shooter. Crawl a star, point, jump the gap, shoot your friends.",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "dev": "wrangler dev --port 8787 --persist-to \"${TMPDIR:-/tmp}/rattle-boom-wrangler\"",
-    "deploy": "wrangler deploy"
+    "build": "node tools/build.mjs",
+    "dev": "npm run build && wrangler dev --port 8787 --persist-to \"${TMPDIR:-/tmp}/rattle-boom-wrangler\"",
+    "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "wrangler": "^4.145.0"
   }
 }

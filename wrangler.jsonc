@@ -11,9 +11,9 @@
   // same rooms under a different origin and a different saved name.
   "workers_dev": false,
   "assets": {
-    // The repo root, minus what .assetsignore keeps private (docs, tools,
-    // the server's own source).
-    "directory": ".",
+    // Built by `npm run build` (tools/build.mjs): minified, content-hashed
+    // JS/CSS, compressed MP3 SFX, runtime models/fonts, and `_headers`.
+    "directory": "dist",
     "binding": "ASSETS",
     // /room/<code> is the socket; everything else is a file.
     "run_worker_first": ["/room/*"]

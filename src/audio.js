@@ -37,6 +37,8 @@ const AC = globalThis.AudioContext || globalThis.webkitAudioContext || null
 //
 // To swap in other sounds: drop files in assets/sfx and change the names here.
 const SFX_DIR = new URL('../assets/sfx/', import.meta.url).href
+const SFX_EXT = typeof __SFX_EXT__ !== 'undefined' ? __SFX_EXT__ : null
+const sfxFile = f => SFX_EXT ? f.replace(/\.(wav|ogg)$/i, '.' + SFX_EXT) : f
 const pool = (stem, n, ext = 'wav') => Array.from({ length: n }, (_, i) => `${stem}_${i}.${ext}`)
 const BANK = {
   // The guns are ONE recording each with no jitter: variants of different
@@ -115,7 +117,7 @@ export class Sfx {
     for (const [key, spec] of Object.entries(BANK)) {
       const pool = this.bank[key] = { spec, bufs: [] }
       for (const f of spec.files) {
-        fetch(SFX_DIR + f)
+        fetch(SFX_DIR + sfxFile(f))
           .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() })
           .then(a => this.ctx.decodeAudioData(a))
           .then(buf => {

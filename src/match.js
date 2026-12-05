@@ -116,10 +116,12 @@ export class Match {
     // here would have hidden the change from _arenaCheck for good. main.js
     // runs one check once it can rebuild.
     this.built = world.seed >>> 0
-    net.on('close', () => {
+    const onClosed = () => {
       this.ui.onDisconnect?.()
       this._banner('DISCONNECTED — reload to rejoin', 1e9)
-    })
+    }
+    net.on('close', onClosed)
+    if (!net.open) onClosed()
 
     // Named, so dispose() can take them off again when you switch rooms.
     this._tabDown = e => { if (e.code === 'Tab' && !this.net.round?.over) { e.preventDefault(); this.ui.board.classList.add('on') } }
@@ -203,7 +205,8 @@ export class Match {
     }
 
     if ((this.sendT -= dt) <= 0) {
-      this.sendT = 1 / SEND_HZ
+      // Accumulate remainder instead of resetting so 20 Hz doesn't drift by refresh rate.
+      this.sendT = Math.max(-1 / SEND_HZ, this.sendT) + 1 / SEND_HZ
       // `w` names the GUN, not the slot: slot 0 is the AR for an Assault and
       // the sniper for a Marksman, so a slot index means a different gun on
       // every client that does not know your class.
@@ -214,7 +217,7 @@ export class Match {
       for (const b of this.bots.values()) {
         list.push(pack(b.id, b.player, { w: WEAPON_NAMES.indexOf(b.weapon.name), f: b.input.firing ? 1 : 0, d: b.down ? 1 : 0, h: Math.round(b.hp) }))
       }
-      if (list.length) this.net.send({ t: 's', b: list })
+      if (list.length) this.net.send({ t: 's', ts: Math.round(now), b: list })
     }
 
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) this.ui.banner.classList.remove('on')
@@ -324,7 +327,7 @@ export class Match {
       const a = this._avatar(s.id)
       if (!a) continue
       a.observeHp(s.h, now)
-      a.push(s, now)
+      a.push(s, now, m.ts)
     }
   }
 
@@ -677,7 +680,7 @@ export class Match {
     const net = this.net
     const rows = net.roster.map(r => ({ ...r, ...(net.scores[r.id] ?? { k: 0, d: 0 }) }))
       .sort((a, b) => b.k - a.k || a.d - b.d)
-    const row = r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.cls ? ` <i class="cls">${r.cls}</i>` : ''}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`
+    const row = r => `<tr class="${r.id === net.you ? 'me' : ''}"><td>${esc(r.name)}${r.cls ? ` <i class="cls">${esc(r.cls)}</i>` : ''}${r.bot ? ' <i>bot</i>' : ''}${r.id === net.host ? ' <i>host</i>' : ''}</td><td>${r.k}</td><td>${r.d}</td></tr>`
     const head = '<tr><th></th><th>kills</th><th>deaths</th></tr>'
     let body
     if (this.teamMode) {
@@ -694,7 +697,7 @@ export class Match {
       body = `<table>${head}${rows.map(row).join('')}</table>`
     }
     const meta = [MAPS[resolveMap(net.map)].label.toLowerCase(), this.teamMode ? 'team' : null, net.round?.over ? 'final' : null].filter(Boolean).join(' · ')
-    return `<h3>ROOM ${net.code} <span>${meta}</span></h3>` +
+    return `<h3>ROOM ${esc(net.code)} <span>${meta}</span></h3>` +
       body + (hint ? '<p>hold TAB for this</p>' : '')
   }
 

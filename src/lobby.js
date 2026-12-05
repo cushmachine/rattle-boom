@@ -155,7 +155,14 @@ export function wireMenu() {
  * too soon after Esc; swallow it, the button can just be pressed again.
  */
 export function enter() {
-  Promise.resolve(document.querySelector('canvas')?.requestPointerLock()).catch(() => {})
+  const canvas = document.querySelector('canvas')
+  if (!canvas?.requestPointerLock) {
+    const msg = 'Rattle Boom needs a desktop browser with mouse & keyboard.'
+    const el = $('setupnote') || $('menuerr')
+    if (el) el.textContent = msg
+    return
+  }
+  Promise.resolve(canvas.requestPointerLock()).catch(() => {})
 }
 
 /** Ask for a callsign once, the first time someone arrives through a link. */

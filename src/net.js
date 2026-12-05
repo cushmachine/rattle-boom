@@ -88,11 +88,17 @@ export class Net {
       ws.onerror = () => {}
       ws.onclose = e => {
         clearTimeout(fail)
+        clearInterval(this._pingT)
+        this._pingT = null
         this.open = false
         if (!this.you) reject(e.code === 1006 ? 'room full, or no room server here' : `closed (${e.code})`)
         this._emit('close', e)
       }
       ws.onmessage = e => {
+        if (e.data === 'pong') {
+          if (this._pingAt) this.rtt = Math.round(performance.now() - this._pingAt)
+          return
+        }
         let msg
         try { msg = JSON.parse(e.data) } catch { return }
         if (msg.t === 'reload') { clearTimeout(fail); reject('a new version is out, reload the page'); return }
@@ -102,6 +108,12 @@ export class Net {
           this._clock(msg)
           this._arena(msg)
           this.open = true
+          // Zero-wake DO auto-response keepalive & RTT measurement
+          this._pingT = setInterval(() => {
+            if (!this.open || this.ws.readyState !== 1) return
+            this._pingAt = performance.now()
+            try { this.ws.send('ping') } catch {}
+          }, 15000)
           resolve(msg)
           return
         }
@@ -153,6 +165,8 @@ export class Net {
 
   /** Leave this room: no more messages to anyone, and a clean close. */
   close() {
+    clearInterval(this._pingT)
+    this._pingT = null
     this.handlers.clear()
     this.open = false
     try { this.ws?.close(1000, 'switching room') } catch {}
