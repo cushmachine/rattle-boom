@@ -447,6 +447,59 @@ function drawAirlock() {
   )
 }
 
+/** LATTICE: open-space 3x3x3 orbital girder web over the planet, with bay cubes & floating gates. */
+function drawLattice() {
+  const cam = makeCam(65, 22, 0.51, 80, 46)
+  const defs = `
+    <radialGradient id="lt-neb" cx="80%" cy="18%" r="52%">
+      <stop offset="0%" stop-color="#9a6ad0" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#9a6ad0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lt-pln" cx="50%" cy="10%" r="80%">
+      <stop offset="0%" stop-color="#c99364" stop-opacity="0.5"/>
+      <stop offset="55%" stop-color="#6e4a34" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#1c1522" stop-opacity="0.08"/>
+    </radialGradient>`
+  const stars = [
+    [12, 12, 0.9], [28, 8, 0.7], [46, 15, 1.0], [116, 11, 0.9], [140, 14, 1.0],
+    [150, 30, 0.7], [16, 36, 0.7], [144, 52, 0.8], [20, 66, 0.8], [134, 68, 0.9],
+  ].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#dceaff" fill-opacity="0.6"/>`).join('')
+
+  const bg = `<rect width="160" height="96" fill="url(#lt-neb)"/>` +
+    stars +
+    `<ellipse cx="80" cy="128" rx="92" ry="42" fill="url(#lt-pln)" stroke="#d8a274" stroke-opacity="0.28" stroke-width="0.85"/>`
+
+  const S = 44, B = 3.6, span = (S - B * 2) / 2
+  const beamOpt = { palette: ['#1b334e', '#2f537a', '#4d7aa8'], stroke: CYAN, strokeOp: 0.52, sw: 0.55 }
+  const nodeOpt = { palette: ['#213e5e', '#3a6591', '#6395c4'], stroke: CYAN, strokeOp: 0.65, sw: 0.6 }
+  const cubeOpt = { palette: ['#355578', '#5c85b0', '#96c0e8'], stroke: '#cce6ff', strokeOp: 0.45, sw: 0.6 }
+
+  const solids = []
+  const coords = [-S, 0, S]
+  // 27 structural junction nodes
+  for (const x of coords) for (const y of coords) for (const z of coords) {
+    solids.push({ c: [x, y, z], h: B, opt: nodeOpt })
+  }
+  // 54 connecting struts between adjacent nodes
+  const mids = [-S / 2, S / 2]
+  for (const a of coords) for (const b of coords) for (const m of mids) {
+    solids.push({ c: [m, a, b], h: [span, B, B], opt: beamOpt })
+    solids.push({ c: [a, m, b], h: [B, span, B], opt: beamOpt })
+    solids.push({ c: [a, b, m], h: [B, B, span], opt: beamOpt })
+  }
+  // 8 bay cubes + 2 home anchor cubes
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+    solids.push({ c: [sx * S / 2, sy * S / 2, sz * S / 2], h: 4.5, r: [0.45, 0.65, 0.3], opt: cubeOpt })
+  }
+  solids.push({ c: [0, 0, -64], h: 5.8, opt: cubeOpt })
+  solids.push({ c: [0, 0, 64], h: 5.8, opt: cubeOpt })
+
+  const farGate = gateSvg(cam, [0, 0, -78], [1, 0, 0], [0, 1, 0], 26, 17, CYAN, { fillOp: 0.3 })
+  const nearGate = gateSvg(cam, [0, 0, 78], [1, 0, 0], [0, 1, 0], 26, 17, AMBER, { fillOp: 0.25 })
+
+  return wrapSvg(bg + farGate + renderSolids(cam, solids) + nearGate, defs)
+}
+
 const BUILDERS = {
   blocks: drawBlocks,
   bigstar: drawBigStar,
@@ -455,6 +508,7 @@ const BUILDERS = {
   deep: drawDeep,
   torus: drawTorus,
   airlock: drawAirlock,
+  lattice: drawLattice,
 }
 
 export const MAP_HINTS = {
@@ -465,6 +519,7 @@ export const MAP_HINTS = {
   deep: 'open space void',
   torus: 'ring & spokes',
   airlock: '2 bays · 5 ducts',
+  lattice: 'orbital girder web',
 }
 
 const cache = new Map()

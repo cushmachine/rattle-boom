@@ -157,6 +157,18 @@ export const MAPS = {
     roomHalf: 68,             // the bounding half-extent, airBayL + airBulk
     starCount: 12, rockMin: 3.5, rockMax: 5.5, rockGap: 6,
   },
+  // LATTICE (2026-12-05): an open-space 3x3x3 orbital girder skeleton over
+  // DEEP's planet and nebula. Every beam is 7 m square on a 44 m grid (37 m
+  // open windows), joined through roomBoundary(..., true) so you can spider-
+  // crawl seamlessly around every beam and across every 3-way junction, with a
+  // floating cube centered in each of the 8 cubic bays and a home anchor rock
+  // before each gate. Miss off the outside and you drift into the void.
+  lattice: {
+    label: 'LATTICE',
+    room: 'lattice', latStep: 44, latBeam: 3.5, latGateZ: 78, latField: [74, 74, 96],
+    roomHalf: 96,             // the bounding half-extent
+    starCount: 0,
+  },
 }
 export const DEFAULT_MAP = 'blocks'
 

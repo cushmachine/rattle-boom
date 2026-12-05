@@ -351,6 +351,23 @@ for (const map of maps) {
       if (open !== 5) out.bad.push(`only ${open}/5 airlock passages are open`)
       if (!pillarBlocked) out.bad.push('the bulkhead pillar failed to block a ray')
       out.sight = `${S.length} cubes, ${open}/5 passages open, bulkhead solid`
+    } else if (CFG.room === 'lattice') {
+      const S = W.stars, near = (a, b) => a.distanceTo(b) < 1e-6
+      if (!W.open || out.gates !== 2 || !W.roomQuads.length) {
+        out.bad.push(`lattice built open=${W.open}, ${out.gates} gates, ${W.roomQuads.length} quads`)
+      }
+      if (S.length !== 10) out.bad.push(`lattice dealt ${S.length} cubes of 10`)
+      for (const s of S) {
+        const t = new V(s.position.x, -s.position.y, -s.position.z)
+        if (!S.some(o => near(o.position, t) && Math.abs(o.userData.radius - s.userData.radius) < 1e-9)) {
+          out.bad.push(`the cube at ${s.position.toArray().map(v => v.toFixed(1))} has no twin`)
+        }
+        if (!W.inside(s.position, s.userData.radius + 1)) out.bad.push(`a cube too close to a girder at ${s.position.toArray().map(v => v.toFixed(1))}`)
+      }
+      if (W.inside(new V(0, 0, 0)) !== false) out.bad.push('origin inside center girder should not be free')
+      if (W.inside(new V(22, 22, 22)) !== true) out.bad.push('bay center should be free')
+      if (W.inside(new V(0, 0, CFG.latField[2] + 5)) !== false) out.bad.push('outside latField should be lost')
+      out.sight = `${S.length} cubes, ${out.walls} girder faces, open-space bounds ok`
     } else if (out.walls !== 6 || out.neon !== 12 || out.gates !== 2) {
       out.bad.push(`cube built ${out.walls} walls, ${out.neon} neon bars, ${out.gates} gates`)
     }

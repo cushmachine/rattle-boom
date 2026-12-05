@@ -224,6 +224,7 @@ export class World {
   _room() {
     if (CFG.room === 'deep') return this._space()
     if (CFG.room === 'torus') return this._wheel()
+    if (CFG.room === 'lattice') return this._lattice()
     const mat = roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
@@ -291,7 +292,7 @@ export class World {
    * rim bar its end stuck out past the rim as a tick.
    */
   _neon(edges) {
-    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : 1.4
+    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
     const mat = new THREE.MeshBasicMaterial({ color: CYAN, fog: false })
     for (const [a, b] of edges) {
       const size = b.clone().sub(a)
@@ -347,7 +348,49 @@ export class World {
   _space() {
     this.roomQuads = []
     this.open = true
-    const Z = CFG.deepField[2] + 14
+    this._spaceSky(CFG.deepField[2] + 14)
+  }
+
+  /**
+   * LATTICE (2026-12-05): an open-space 3x3x3 orbital girder skeleton over
+   * DEEP's planet and nebula. Built with roomBoundary(solids, true) so every
+   * beam edge and 3-way girder junction feeds directly into _seatInRoom for
+   * seamless spider-crawling across the entire structure.
+   */
+  _lattice() {
+    const S = CFG.latStep, B = CFG.latBeam, E = S + B
+    const box = (x0, y0, z0, x1, y1, z1) =>
+      new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1))
+    const coords = [-S, 0, S]
+    const solids = []
+    for (const a of coords) for (const b of coords) {
+      solids.push(box(-E, a - B, b - B, E, a + B, b + B))
+      solids.push(box(a - B, -E, b - B, a + B, E, b + B))
+      solids.push(box(a - B, b - B, -E, a + B, b + B, E))
+    }
+    this.solids = solids
+    const mat = roomMaterial()
+    const { walls, outline } = roomBoundary(solids, true)
+    this.roomQuads = []
+    for (const piece of walls) {
+      const wall = new THREE.Mesh(wallGeometry(piece, B * 2, -E), mat)
+      wall.userData.convex = false // seated continuously by _seatInRoom
+      this.scene.add(wall)
+      this.surfaces.push(wall)
+      const n = new THREE.Vector3().setComponent(piece.a, piece.sign)
+      for (const q of piece.quads) {
+        const lo = q.reduce((m, v) => m.min(v), q[0].clone())
+        const hi = q.reduce((m, v) => m.max(v), q[0].clone())
+        this.roomQuads.push({ lo, hi, n, wall })
+      }
+    }
+    this._neon(outline)
+    this.open = true
+    this._spaceSky(CFG.latGateZ)
+  }
+
+  /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
+  _spaceSky(Z) {
     this.gates = [-1, 1].map(face => ({
       pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
       color: face < 0 ? CYAN : AMBER, w: 26, h: 17,
@@ -672,6 +715,25 @@ export class World {
         if (placed.some(o => overlaps(p, r, o) || overlaps(q, r, o))) continue
         pair(p, r)
         made++
+      }
+      return
+    }
+
+    // LATTICE (2026-12-05): a home anchor cube before each floating gate plus
+    // 8 tilted cubes suspended dead center in the 8 cubic bays of the 3x3x3
+    // girder frame, mirrored (x, -y, -z) for exact symmetry.
+    if (CFG.room === 'lattice') {
+      const S = CFG.latStep, B = CFG.latBeam, E = S + B, h = S / 2
+      const twin = p => new THREE.Vector3(p.x, -p.y, -p.z)
+      const pair = (p, r, tilt = false) => {
+        const tint = TINTS[(rng() * TINTS.length) | 0]
+        const turn = tilt ? randomTurn(rng, new THREE.Quaternion()) : null
+        place(p, r, tint, turn)
+        place(twin(p), r, tint, turn ? HALF_X.clone().multiply(turn) : null)
+      }
+      pair(new THREE.Vector3(0, 0, -(E + 16.5)), 6, false)
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        pair(new THREE.Vector3(sx * h, sy * h, -h), 4.5, true)
       }
       return
     }
@@ -1094,6 +1156,11 @@ export class World {
       const [ax, ay, az] = CFG.deepField, M = CFG.deepMargin - margin
       return (p.x / (ax + M)) ** 2 + (p.y / (ay + M)) ** 2 + (p.z / (az + M)) ** 2 <= 1
     }
+    if (CFG.room === 'lattice') {
+      const [ax, ay, az] = CFG.latField
+      if (Math.abs(p.x) > ax - margin || Math.abs(p.y) > ay - margin || Math.abs(p.z) > az - margin) return false
+      return !(this.solids?.some(b => inBox(b, p, -margin)))
+    }
     return this.cells.some(c => inBox(c, p, margin))
   }
 
@@ -1360,7 +1427,7 @@ function roomCells() {
       box(-A, -A, 0, A, A, E),   // +Z: the amber gate's
     ]
   }
-  if (CFG.room === 'deep' || CFG.room === 'torus') return [] // open space, or a wheel (World.inside)
+  if (CFG.room === 'deep' || CFG.room === 'torus' || CFG.room === 'lattice') return [] // open space, or a wheel (World.inside)
   if (CFG.room === 'lane') {
     // Full cross-section between the ribs, and through each rib only the
     // middle, ribDepth in from every long wall. Not one long core box with
@@ -1423,13 +1490,14 @@ const AXES = ['x', 'y', 'z']
  *   outline  [a, b] segments along every edge of the walls — rims, seams and
  *            corners — each once, collinear pieces merged
  */
-function roomBoundary(cells) {
+function roomBoundary(cells, invert = false) {
   const B = AXES.map(k => [...new Set(cells.flatMap(c => [c.min[k], c.max[k]]))].sort((p, q) => p - q))
   const mid = new THREE.Vector3()
   const free = idx => {
-    for (let a = 0; a < 3; a++) if (idx[a] < 0 || idx[a] >= B[a].length - 1) return false
+    for (let a = 0; a < 3; a++) if (idx[a] < 0 || idx[a] >= B[a].length - 1) return invert
     mid.set(...idx.map((i, a) => (B[a][i] + B[a][i + 1]) / 2))
-    return cells.some(c => c.containsPoint(mid))
+    const hit = cells.some(c => c.containsPoint(mid))
+    return invert ? !hit : hit
   }
 
   const planes = new Map()

@@ -211,6 +211,13 @@ export const CFG = {
   airCore: 0,
   airVent: 0,
   airVentAt: 0,
+  // LATTICE's orbital girder web (room: 'lattice'): an open-space 3x3x3 frame
+  // of square girders (half-width latBeam) spaced latStep apart, with floating
+  // gates at ±latGateZ and open-space drift bounds latField [x, y, z].
+  latStep: 0,
+  latBeam: 0,
+  latGateZ: 0,
+  latField: [0, 0, 0],
   // (Every map in src/maps.js overwrites these, and a
   // key a map leaves out keeps the value here, which for the newer keys means
   // "off". The numbers above are the 264 m Classic cube, retired 2026-10-23.)
