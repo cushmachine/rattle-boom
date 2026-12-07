@@ -5,6 +5,50 @@ const UP = new THREE.Vector3(0, 1, 0)
 const FWD = new THREE.Vector3(0, 0, -1)
 const RIGHT = new THREE.Vector3(1, 0, 0)
 
+// Joints are turned about the BODY's own axes — +X right, -Z the way you are
+// pointed — never about each bone's own. A Mixamo pelvis sits yawed inside the
+// rig, so per-bone axes swing the two legs to different places. Shared axes
+// keep the knees parallel and put them where the camera is looking.
+const TUCK_RIGHT = new THREE.Vector3(1, 0, 0)
+export const TUCK_FWD = new THREE.Vector3(0, 0, -1)
+export const TUCK_UP = new THREE.Vector3(0, 1, 0)
+const _chain = new THREE.Quaternion()
+const _axis = new THREE.Vector3()
+const _delta = new THREE.Quaternion()
+
+/** `o`'s rotation in `root`'s space: every local rotation from `o` up to, not including, `root`. */
+export function rotIn(o, root, out) {
+  out.identity()
+  for (let x = o; x && x !== root; x = x.parent) out.premultiply(x.quaternion)
+  return out
+}
+
+/**
+ * How far `bone` is turned about the body's up, judged by a lateral axis of its
+ * own (hip joint to hip joint, shoulder to shoulder). Zero means square to the
+ * way you are pointed. Returns the angle that cancels it.
+ */
+export function yawOf(bone, lateral, root) {
+  if (!bone || !lateral) return 0
+  _axis.copy(lateral).applyQuaternion(rotIn(bone, root, _chain))
+  return Math.atan2(-_axis.z, -_axis.x) // the rig's left sits on -X when square
+}
+
+/**
+ * Turn `bone` by `angle` about a body axis, on top of the rotation it already
+ * has. The axis has to be expressed in the bone's PARENT space, so undo every
+ * rotation between the model root and it — including the armature node, which
+ * on a Mixamo export carries the whole Z-up-to-Y-up conversion. Doing the same
+ * thing through world space gives an identical answer (the body's own rotation
+ * cancels out of both ends) at the cost of a matrix update nobody needs.
+ * Also lays the corpse's afloat posture (fx.js).
+ */
+export function flex(bone, angle, root, about = TUCK_RIGHT) {
+  if (!bone || !angle) return
+  _axis.copy(about).applyQuaternion(rotIn(bone.parent, root, _chain).invert())
+  bone.quaternion.premultiply(_delta.setFromAxisAngle(_axis, angle))
+}
+
 /**
  * Procedural upper-body stance, flight tuck, gun shouldering, bracing, and
  * two-bone arm IK for rigged characters. Installed onto Player.prototype.
@@ -145,9 +189,7 @@ P._gaze = function (w) {
   _fix.multiplyScalar(Math.cos(weld)).addScaledVector(_wantDir, Math.sin(weld))
   for (let pass = 0; pass < 2; pass++) {
     // The head's up now, in the model root's space (rotations only).
-    _chain.identity()
-    for (let o = b.head; o && o !== root; o = o.parent) _chain.premultiply(o.quaternion)
-    _barrel.copy(headUp).applyQuaternion(_chain).normalize()
+    _barrel.copy(headUp).applyQuaternion(rotIn(b.head, root, _chain)).normalize()
     // Signed angle from it to the wanted up, about the body's right (+X).
     const a = Math.atan2(_barrel.y * _fix.z - _barrel.z * _fix.y, _barrel.y * _fix.y + _barrel.z * _fix.z) * w
     if (Math.abs(a) < 1e-4) break
@@ -316,16 +358,6 @@ P._support = function () {
   reach(b.armL, b.foreL, b.handL, _ikT, _pole)
 }
 
-// Joints are turned about the BODY's own axes — +X right, -Z the way you are
-// pointed — never about each bone's own. A Mixamo pelvis sits yawed inside the
-// rig, so per-bone axes swing the two legs to different places. Shared axes
-// keep the knees parallel and put them where the camera is looking.
-const TUCK_RIGHT = new THREE.Vector3(1, 0, 0)
-const TUCK_FWD = new THREE.Vector3(0, 0, -1)
-const TUCK_UP = new THREE.Vector3(0, 1, 0)
-const _chain = new THREE.Quaternion()
-const _axis = new THREE.Vector3()
-const _delta = new THREE.Quaternion()
 const _barrel = new THREE.Vector3()
 const _wantDir = new THREE.Vector3()
 const _fix = new THREE.Vector3()
@@ -486,35 +518,6 @@ P._shoulder = function (w) {
   ang = Math.min(ang, CFG.aimTurn * Math.PI / 180) * w
   turn(b.spine2, ang * AIM_CHEST_SHARE, _fix)
   turn(b.armR, ang * (1 - AIM_CHEST_SHARE), _fix)
-}
-
-/**
- * How far `bone` is turned about the body's up, judged by a lateral axis of its
- * own (hip joint to hip joint, shoulder to shoulder). Zero means square to the
- * way you are pointed. Returns the angle that cancels it.
- */
-function yawOf(bone, lateral, root) {
-  if (!bone || !lateral) return 0
-  _chain.identity()
-  for (let o = bone; o && o !== root; o = o.parent) _chain.premultiply(o.quaternion)
-  _axis.copy(lateral).applyQuaternion(_chain)
-  return Math.atan2(-_axis.z, -_axis.x) // the rig's left sits on -X when square
-}
-
-/**
- * Turn `bone` by `angle` about a body axis, on top of the rotation it already
- * has. The axis has to be expressed in the bone's PARENT space, so undo every
- * rotation between the model root and it — including the armature node, which
- * on a Mixamo export carries the whole Z-up-to-Y-up conversion. Doing the same
- * thing through world space gives an identical answer (the body's own rotation
- * cancels out of both ends) at the cost of a matrix update nobody needs.
- */
-function flex(bone, angle, root, about = TUCK_RIGHT) {
-  if (!bone || !angle) return
-  _chain.identity()
-  for (let o = bone.parent; o && o !== root; o = o.parent) _chain.premultiply(o.quaternion)
-  _axis.copy(about).applyQuaternion(_chain.invert())
-  bone.quaternion.premultiply(_delta.setFromAxisAngle(_axis, angle))
 }
 
 const _ikA = new THREE.Vector3()

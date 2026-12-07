@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { armTint } from './model.js'
+import { CFG } from './config.js'
+import { flex, yawOf, rotIn, TUCK_FWD, TUCK_UP } from './pose.js'
 
 // What a hit and a kill LOOK like on a body (2026-10-08).
 //
@@ -13,9 +15,10 @@ import { armTint } from './model.js'
 //   spray  — every round that lands on a body throws hot sparks back toward the
 //            shooter and a few dark droplets out the far side, which then
 //            drift, because nothing falls in here.
-//   corpse — a kill freezes the body exactly as it was, hands it the killing
+//   corpse — a kill copies the body exactly as it was, hands it the killing
 //            shot's momentum and lets it tumble away, flashing white, then
 //            fading out. (It burst in a big spray until the next playtest.)
+//            Since 2026-12-07 it goes limp on the way: see LIMP.
 //
 // Everything is pooled: an AR burst into a body is ten sprays a second.
 
@@ -62,6 +65,164 @@ function cone(out, axis, spread, rng = Math.random) {
 /** Every gun model under a cloned body visible (guns.js names their holders `<kind>-model`). */
 function showGuns(root) {
   root.traverse(o => { if (/-model$/.test(o.name)) { for (let p = o; p && p !== root; p = p.parent) p.visible = true } })
+}
+
+// The limp body (2026-12-07, Charles: "the stiffness of the body model makes
+// it look not that good"). The kill throws the body out of the pose it died
+// in — head and neck whipped along the shot, the spine bent with it, arms and
+// legs left behind by the shove and by the sudden spin — and then every joint
+// springs, a little past, into the posture a body takes when nothing holds it
+// up (FLOAT). One damped spring per joint, no physics library: a spring is
+// all the eye reads, and twenty of them cost nothing.
+//
+//   end   the joint the segment runs to: what the shot and the spin push on.
+//         null is the crown of the head, a hand's fingers or a foot's toes
+//   k     stiffness, times CFG.limpStiff squared; damping keeps CFG.limpDamp
+//   kick  how far the segment's end is thrown along the shove (+) or left
+//         behind by it (-), per CFG.limpKick
+//   lag   how much of the body's sudden spin the segment misses
+//   lim   degrees it may stray from its posture; for a hinge, [least, most]
+//         bend, so a knee or an elbow never bends the wrong way. Each corpse's
+//         posture strays up to a seventh of it at random, so no two hang alike
+const LIMP = [
+  // role     end       k     kick   lag   lim
+  ['spine',  'spine1',  1.6,  0.25,  0,    30],
+  ['spine1', 'spine2',  1.6,  0.25,  0,    30],
+  ['spine2', 'neck',    1.6,  0.25,  0,    30],
+  ['neck',   'head',    1,    0.6,   0,    45],
+  ['head',   null,      0.8,  0.5,   0,    45],
+  ['shldL',  'armL',    1.6, -0.2,   0.1,  20],
+  ['armL',   'foreL',   1,   -0.8,   0.3,  110],
+  ['foreL',  'handL',   0.9, -0.7,   0.1,  [2, 145]],
+  ['handL',  null,      0.9, -0.5,   0.1,  60],
+  ['shldR',  'armR',    1.6, -0.2,   0.1,  20],
+  ['armR',   'foreR',   1,   -0.8,   0.3,  110],
+  ['foreR',  'handR',   0.9, -0.7,   0.1,  [2, 145]],
+  ['handR',  null,      0.9, -0.5,   0.1,  60],
+  ['hipL',   'kneeL',   1.2, -0.5,   0.3,  70],
+  ['kneeL',  'footL',   1,   -0.5,   0.1,  [2, 150]],
+  ['footL',  null,      0.9, -0.3,   0.1,  40],
+  ['hipR',   'kneeR',   1.2, -0.5,   0.3,  70],
+  ['kneeR',  'footR',   1,   -0.5,   0.1,  [2, 150]],
+  ['footR',  null,      0.9, -0.3,   0.1,  40],
+]
+// Where it all relaxes to, in degrees: the neutral body posture astronauts
+// drift into asleep (NASA's), eased. Laid on the standing clip's first frame,
+// squared up, about the body's own axes (pose.js flex): spine curled, chin
+// down, thighs up and a little apart, toes pointed, upper arms out and up in
+// front, wrists dropped. Knee and elbow are the hinges' own bends.
+const FLOAT = { curl: 15, nod: 20, hip: 45, splay: 8, ankle: 15, armOut: 45, armUp: 30, wrist: 55, knee: 55, elbow: 80 }
+const DEG = Math.PI / 180
+const SPINE = ['spine', 'spine1', 'spine2']
+const FLOATS = new WeakMap() // clip -> { q: role -> local rotation, h: hinge role -> bend axis }
+const _qa = new THREE.Quaternion()
+const _qb = new THREE.Quaternion()
+const _w = new THREE.Vector3() // the corpse's spin, in its own frame
+const _j = new THREE.Vector3() // a bounce's shove, likewise
+const _l = new THREE.Vector3()
+const _c = new THREE.Vector3()
+const _u = new THREE.Vector3()
+
+
+/** `o`'s place in the corpse's frame. World matrices fresh; `inv` is the corpse's, inverted. */
+const posIn = (o, inv, out) => out.setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv)
+
+/**
+ * The bend at joint `k` between segment `u`→`k` and `k`→`e`, radians, and
+ * into `out` the axis it bends about (unnormalised; zero when straight) and
+ * into `seg` the segment `u`→`k`, both in the frame of `k`'s parent: the frame
+ * a rotation of `k` is made in. `m` is the corpse, `inv` as posIn.
+ */
+function bendAt(u, k, e, m, inv, out, seg) {
+  const a = posIn(u, inv, _u), b = posIn(k, inv, _l), c = posIn(e, inv, _c)
+  rotIn(k.parent, m, _qa).invert()
+  c.sub(b).applyQuaternion(_qa)
+  b.sub(a).applyQuaternion(_qa)
+  seg?.copy(b)
+  out.crossVectors(b, c)
+  return b.angleTo(c)
+}
+
+/** A hand's middle finger, a foot's toe: the far end of a bone with no joint of ours past it. */
+function tipOf(b) {
+  let mid = null, any = null
+  b.traverse(o => {
+    if (o === b || !o.isBone) return
+    if (!mid && /mid(dle)?1/i.test(o.name)) mid = o
+    any ??= o
+  })
+  return mid ?? any
+}
+
+/**
+ * The posture each joint relaxes into, as local rotations: the standing
+ * clip's first frame, squared up the way the tuck squares it (the clip stands
+ * bladed), then FLOAT laid on with pose.js's turns. Built once per clip on
+ * the first corpse and left as it found it; every body that wears the clip
+ * gets the same. Also the bend axis of each hinge as that clip bends it, for a
+ * knee or elbow that died dead straight and so has none of its own.
+ */
+function floatPose(B, byName, m, root, bones, clip) {
+  let f = FLOATS.get(clip)
+  if (f) return f
+  // Every bone the clip moves, not only ours: the pelvis and the twist bones
+  // between our joints would otherwise bring the first corpse's death into
+  // every corpse after it.
+  const first = []
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.'), o = byName.get(t.name.slice(0, dot))
+    if (o && t.name.slice(dot + 1) === 'quaternion') first.push([o, t.values])
+  }
+  // Put back afterwards: those, and every joint bent below whether the clip
+  // moves it or not, or this first corpse keeps the posture it builds.
+  const kept = [...new Set([...first.map(([o]) => o), ...Object.values(B)])].filter(Boolean).map(o => [o, o.quaternion.clone()])
+  // Each upper arm's line in its own frame, shoulder to elbow: fixed by the rig.
+  m.updateMatrixWorld(true)
+  let inv = new THREE.Matrix4().copy(m.matrixWorld).invert()
+  const line = r => B[r] && B[r.replace('arm', 'fore')] &&
+    posIn(B[r.replace('arm', 'fore')], inv, new THREE.Vector3()).sub(posIn(B[r], inv, _u)).applyQuaternion(rotIn(B[r], m, _qa).invert()).normalize()
+  const arms = [['armL', -1, line('armL')], ['armR', 1, line('armR')]]
+  for (const [o, v] of first) o.quaternion.fromArray(v)
+  flex(B.hips, yawOf(B.hips, bones.hipLat, root), root, TUCK_UP)
+  const chest = yawOf(B.spine2, bones.chestLat, root) / 3
+  for (const r of SPINE) flex(B[r], chest, root, TUCK_UP)
+
+  for (const r of SPINE) flex(B[r], -FLOAT.curl * DEG / 3, root)
+  flex(B.neck, -FLOAT.nod * DEG / 2, root); flex(B.head, -FLOAT.nod * DEG / 2, root)
+  // Out, then up, as the tuck does it and for its reason: up first and the
+  // outward turn only spins the thigh about its own length.
+  flex(B.hipL, FLOAT.splay * DEG, root, TUCK_FWD); flex(B.hipR, -FLOAT.splay * DEG, root, TUCK_FWD)
+  flex(B.hipL, FLOAT.hip * DEG, root); flex(B.hipR, FLOAT.hip * DEG, root)
+  flex(B.footL, -FLOAT.ankle * DEG, root); flex(B.footR, -FLOAT.ankle * DEG, root)
+  // The upper arms are aimed, not turned: the clip already carries them
+  // forward to its rifle, and a turn on top of that lifts them level and
+  // stands the forearms straight up. The least swing onto the line keeps the
+  // clip's twist, so the elbows still bend forward.
+  const out = FLOAT.armOut * DEG, up = FLOAT.armUp * DEG
+  for (const [r, side, a] of arms) {
+    if (!a) continue
+    const now = a.clone().applyQuaternion(rotIn(B[r], root, _qa))
+    const want = _c.set(side * Math.sin(out), -Math.cos(out) * Math.cos(up), -Math.cos(out) * Math.sin(up))
+    const axis = now.clone().cross(want)
+    if (axis.lengthSq() > 1e-12) flex(B[r], now.angleTo(want), root, axis.normalize())
+  }
+  // Wrists dropped. A hand held level on its forearm is a hand holding the gun
+  // on the aim: with the arms up in front, that read as a man still aiming.
+  flex(B.handL, -FLOAT.wrist * DEG, root); flex(B.handR, -FLOAT.wrist * DEG, root)
+
+  f = { q: new Map(), h: new Map() }
+  m.updateMatrixWorld(true)
+  inv = new THREE.Matrix4().copy(m.matrixWorld).invert()
+  LIMP.forEach(([r, end, , , , lim], n) => {
+    const b = B[r], up = B[LIMP[n - 1]?.[0]]
+    if (!b) return
+    f.q.set(r, b.quaternion.clone())
+    const h = new THREE.Vector3()
+    if (Array.isArray(lim) && up && B[end] && bendAt(up, b, B[end], m, inv, h) > 5 * DEG) f.h.set(r, h.normalize())
+  })
+  for (const [o, was] of kept) o.quaternion.copy(was)
+  FLOATS.set(clip, f)
+  return f
 }
 
 export class Fx {
@@ -312,11 +473,183 @@ export class Fx {
     // Shoved along the shot, spun about an axis square to it: hit high, turn
     // over backwards. 7 m/s is a third of a second to clear its own length.
     const axis = new THREE.Vector3().crossVectors(dir, _a.randomDirection()).normalize()
+    const spin = 6 + Math.random() * 4
     this.corpses.push({
       mesh: m, mats,
       vel: dir.clone().multiplyScalar(7),
-      axis, spin: 6 + Math.random() * 4, life: 2.4, max: 2.4, neck, leak: 0,
+      axis, spin, life: 2.4, max: 2.4, neck, leak: 0,
+      limp: this._limp(player, m, dir, axis, spin),
     })
+  }
+
+  /**
+   * The limp body's springs (LIMP), one per joint the rig has, wound from the
+   * pose it died in toward FLOAT with the kill's shove and spin already in
+   * them. Null for a body with no rig: the block figure tumbles stiff.
+   * Each joint `{ bone, ... }`: hinges carry their bend `t` and
+   * its target `tT`, the rest the target `T` and their rotation off it `r`,
+   * which comes to rest at this corpse's scatter `b`.
+   */
+  _limp(player, m, dir, axis, spin) {
+    // The same draws for every kill, rig or none: the trailer seeds the stream.
+    // Per joint: how hard the shot takes it, and which way its posture strays.
+    const luck = LIMP.map(() => [0.6 + 0.8 * Math.random(), 2 * Math.random() - 1, 2 * Math.PI * Math.random()])
+    const bones = player.model?.bones
+    if (!bones?.hips?.isBone) return null
+    const byName = new Map()
+    m.traverse(o => { if (o.isBone) byName.set(o.name, o) })
+    const B = {}
+    for (const r of ['hips', ...LIMP.map(e => e[0])]) if (bones[r]?.isBone) B[r] = byName.get(bones[r].name)
+    let root = B.hips
+    while (root.parent && root.parent !== m) root = root.parent
+    const clip = player.model.actions?.attached?.getClip()
+    const fl = clip ? floatPose(B, byName, m, root, bones, clip) : null
+    m.updateMatrixWorld(true)
+    const inv = new THREE.Matrix4().copy(m.matrixWorld).invert()
+
+    _qb.copy(m.quaternion).invert()
+    const shove = _j.copy(dir).applyQuaternion(_qb)
+    _w.copy(axis).applyQuaternion(_qb).multiplyScalar(spin)
+    const J = [], index = new Map()
+    LIMP.forEach(([role, end, k, kick, lag, lim], n) => {
+      const bone = B[role]
+      if (!bone) return
+      let pd = -1
+      for (let o = bone.parent; o && o !== m && pd < 0; o = o.parent) pd = index.get(o) ?? -1
+      const P = rotIn(bone.parent, m, new THREE.Quaternion())
+      const j = {
+        bone, pd, kick, k, sk: Math.sqrt(k), hinge: Array.isArray(lim),
+        q0: bone.quaternion.clone(), Q: rotIn(bone, m, new THREE.Quaternion()),
+        // Rotation from the driven joint above (or the corpse) down to this
+        // one's parent, and where this joint sits in that joint's frame:
+        // both fixed, as nothing between them moves.
+        C: pd < 0 ? P.clone() : P.clone().premultiply(_qa.copy(J[pd].Q).invert()),
+        p: posIn(bone, inv, new THREE.Vector3()), o: new THREE.Vector3(),
+        a: null, len: 0, f: new THREE.Vector3(),
+      }
+      if (pd >= 0) j.o.subVectors(j.p, J[pd].p).applyQuaternion(_qa)
+      // The segment the shot and the spin push on.
+      if (role === 'head' && bones.headUp) { j.a = bones.headUp.clone(); j.len = 0.22 }
+      else {
+        const e = end ? B[end] : tipOf(bone)
+        if (e) {
+          const s = posIn(e, inv, new THREE.Vector3()).sub(j.p)
+          j.len = s.length()
+          if (j.len > 1e-3) j.a = s.applyQuaternion(_qa.copy(j.Q).invert()).normalize()
+        }
+      }
+      if (j.hinge) {
+        // A hinge bends one way about one axis: its bend as it died, its
+        // own axis if it died bent, else the clip's, else the body's right.
+        const knee = role.startsWith('knee'), up = B[LIMP[n - 1][0]], u = new THREE.Vector3()
+        j.h = new THREE.Vector3()
+        let t0 = up && B[end] ? bendAt(up, bone, B[end], m, inv, j.h, u) : 0
+        const sense = fl?.h.get(role)
+        if (t0 > 10 * DEG) {
+          j.h.normalize()
+          if (sense && j.h.dot(sense) < 0) { j.h.negate(); t0 = -t0 } // died bent backwards
+        } else {
+          const cross = j.h.clone()
+          if (sense) j.h.copy(sense)
+          else j.h.set(knee ? -1 : 1, 0, 0).applyQuaternion(rotIn(bone.parent, root, _qa).invert())
+          if (u.lengthSq() > 1e-12) j.h.addScaledVector(u.normalize(), -j.h.dot(u))
+          j.h.normalize()
+          if (cross.dot(j.h) < 0) t0 = -t0
+        }
+        j.t0 = t0
+        j.lo = lim[0] * DEG; j.hi = lim[1] * DEG
+        j.t = Math.min(j.hi, Math.max(j.lo, t0))
+        j.tT = (knee ? FLOAT.knee : FLOAT.elbow) * DEG
+      } else {
+        j.T = fl?.q.get(role) ?? j.q0
+        // Off its posture, as a rotation vector in its parent's frame.
+        _qa.copy(j.T).invert().premultiply(j.q0)
+        if (_qa.w < 0) _qa.set(-_qa.x, -_qa.y, -_qa.z, -_qa.w)
+        const s = Math.hypot(_qa.x, _qa.y, _qa.z), ang = 2 * Math.atan2(s, _qa.w)
+        j.r = new THREE.Vector3(_qa.x, _qa.y, _qa.z).multiplyScalar(s > 1e-9 ? ang / s : 2)
+        j.max = Math.max(ang, lim * DEG)
+        const [, z, turn] = luck[n], across = Math.sqrt(1 - z * z)
+        j.b = new THREE.Vector3(across * Math.cos(turn), across * Math.sin(turn), z).multiplyScalar(lim * DEG / 7)
+        j.v = new THREE.Vector3()
+      }
+      // The kill: the segment's end thrown along the shot or left behind by
+      // it, and the spin the body took on all at once, which a loose limb
+      // only catches up with.
+      _c.set(0, 0, 0)
+      if (j.a) _c.crossVectors(_l.copy(j.a).applyQuaternion(j.Q), shove).multiplyScalar(kick * luck[n][0] * CFG.limpKick)
+      _c.addScaledVector(_w, -lag).applyQuaternion(P.invert())
+      if (j.hinge) j.w = _c.dot(j.h); else j.v.copy(_c)
+      index.set(bone, J.length)
+      J.push(j)
+    })
+    return J.length ? J : null
+  }
+
+  /**
+   * One frame of the limp body. `jolt`: the corpse's change of velocity off a
+   * rock this frame, world frame, or null.
+   */
+  _sway(c, dt, jolt) {
+    const J = c.limp
+    const kk = CFG.limpStiff * CFG.limpStiff, cd = 2 * CFG.limpDamp * CFG.limpStiff
+    _qb.copy(c.mesh.quaternion).invert()
+    _w.copy(c.axis).applyQuaternion(_qb).multiplyScalar(c.spin)
+    const w2 = _w.lengthSq()
+    jolt?.applyQuaternion(_qb)
+    for (const j of J) {
+      // This frame's rotation and place of each joint in the corpse's frame,
+      // parent first, so its children build on it.
+      const pj = j.pd >= 0 ? J[j.pd] : null
+      if (pj) { _qa.multiplyQuaternions(pj.Q, j.C); j.p.copy(j.o).applyQuaternion(pj.Q).add(pj.p) } else _qa.copy(j.C)
+      j.Q.multiplyQuaternions(_qa, j.bone.quaternion)
+      j.f.set(0, 0, 0)
+      if (!j.a) continue
+      _l.copy(j.a).applyQuaternion(j.Q)
+      _qa.invert()
+      // Flung out by the spin: the segment's middle pushed off the spin axis.
+      // Turned as if no shorter than a forearm: a collarbone or a hand swings
+      // the limb past it too, and judged by its own few centimetres it flaps.
+      // No spin to fling with if the axis came out zero (_throw: a random
+      // direction square to the shot, and once in a long while it is the shot).
+      if (w2 > 1e-6) {
+        _c.copy(j.p).addScaledVector(_l, j.len / 2)
+        _c.addScaledVector(_w, -_c.dot(_w) / w2)
+        j.f.crossVectors(_l, _c).multiplyScalar(w2 * CFG.limpSpin / Math.max(j.len, 0.25)).applyQuaternion(_qa)
+      }
+      // Off a rock, every limb carries on a moment after the body has turned.
+      if (jolt) {
+        _c.crossVectors(_l, jolt).multiplyScalar(-Math.abs(j.kick) * CFG.limpKick / 7).applyQuaternion(_qa)
+        if (j.hinge) j.w += _c.dot(j.h); else j.v.add(_c)
+      }
+    }
+    // Sub-stepped: main.js lets a slow frame run to 50 ms, and a spring this
+    // stiff stepped that coarsely gains energy instead of losing it.
+    const n = Math.max(1, Math.ceil(dt * 120 - 1e-9)), h = dt / n
+    for (let s = 0; s < n; s++) {
+      for (const j of J) {
+        const kj = kk * j.k, cj = cd * j.sk
+        if (j.hinge) {
+          j.w += (j.f.dot(j.h) - kj * (j.t - j.tT) - cj * j.w) * h
+          j.t += j.w * h
+          if (j.t < j.lo) { j.t = j.lo; if (j.w < 0) j.w = 0 } else if (j.t > j.hi) { j.t = j.hi; if (j.w > 0) j.w = 0 }
+          continue
+        }
+        j.v.multiplyScalar(1 - cj * h).addScaledVector(j.r, -kj * h).addScaledVector(j.b, kj * h).addScaledVector(j.f, h)
+        j.r.addScaledVector(j.v, h)
+        const a = j.r.length()
+        if (a > j.max) {
+          j.r.multiplyScalar(j.max / a)
+          const out = j.v.dot(j.r) / (j.max * j.max)
+          if (out > 0) j.v.addScaledVector(j.r, -out)
+        }
+      }
+    }
+    for (const j of J) {
+      if (j.hinge) { j.bone.quaternion.setFromAxisAngle(j.h, j.t - j.t0).multiply(j.q0); continue }
+      const a = j.r.length()
+      if (a > 1e-9) _qa.setFromAxisAngle(_l.copy(j.r).divideScalar(a), a); else _qa.identity()
+      j.bone.quaternion.multiplyQuaternions(_qa, j.T)
+    }
   }
 
   update(dt) {
@@ -395,13 +728,20 @@ export class Fx {
       const m = c.mesh
       // Off a rock rather than through it.
       const step = c.vel.length() * dt
+      let jolt = null
       if (step > 1e-4) {
         const hit = this.world.sweep(m.position, _v.copy(c.vel).normalize(), step + 0.6)
-        if (hit) c.vel.reflect(hit.normal).multiplyScalar(0.5)
+        if (hit) {
+          _j.copy(c.vel)
+          c.vel.reflect(hit.normal).multiplyScalar(0.5)
+          jolt = _j.subVectors(c.vel, _j)
+        }
       }
       m.position.addScaledVector(c.vel, dt)
       m.quaternion.premultiply(_q.setFromAxisAngle(c.axis, c.spin * dt))
       c.spin *= Math.exp(-0.5 * dt)
+      // Posed before anything below reads a bone's place (the neck's leak).
+      if (c.limp) this._sway(c, dt, jolt)
       // Headless: the neck leaks while the body is still bright, carried along
       // with the corpse and squirting out along the neck, slowing as it goes.
       if (c.neck && c.life > 0.7) {

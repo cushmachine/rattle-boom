@@ -525,6 +525,13 @@ export const CFG = {
   headshotMult: 2,
   headRadius: 0.3,        // m, round the head bone (or where a head would be)
 
+  // --- the limp corpse (fx.js LIMP) ---
+  limpStiff: 7,           // rad/s each joint springs toward the afloat posture at;
+                          // the stiff ones (spine, collarbones) faster
+  limpDamp: 0.5,          // of critical: below 1 it swings past and back once
+  limpKick: 12,           // rad/s the killing shot throws a loose limb at
+  limpSpin: 0.2,          // how hard the tumble flings the limbs outward, of the real pull
+
   // --- AI pilots ---------------------------------------------------------------
   // How far off a bot's aim sits, in radians, as a wandering error it settles
   // into rather than a per-shot roll. botAim is gripping a rock and shooting at
@@ -654,6 +661,10 @@ export const TUNABLES = [
   ['hupVerb',        0,  1.5, 0.05],
   ['headshotMult',   1,  4,   0.25],
   ['headRadius',     0.1, 0.8, 0.02],
+  ['limpStiff',      2,  20,  0.5],
+  ['limpDamp',       0.1, 1.5, 0.05],
+  ['limpKick',       0,  30,  0.5],
+  ['limpSpin',       0,  1,   0.05],
   ['adsZoomAR',      1,  8,   0.25],
   ['adsZoomSniper',  1,  16,  0.5],
   ['adsTime',        0,  0.5, 0.01],

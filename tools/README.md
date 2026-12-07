@@ -18,6 +18,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `maps-check.mjs` — Tests wall landings, seam/rim crawling, 40,000-sample seat continuity, map-specific sightlines/bounds, and ordered map-switch determinism (`ONLY=<map>` filters to one map).
 - `land.mjs` — Measures landing settle times and camera roll rates.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
+- `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies and disposal.
 - `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
 - `step.js` — Shared stepping helpers for headless checks.
