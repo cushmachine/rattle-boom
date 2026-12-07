@@ -396,11 +396,13 @@ function drawTorus() {
   )
 }
 
-/** AIRLOCK: two docking bays joined through a thick bulkhead by 1 center bore + 4 corner ducts. */
+/** AIRLOCK: two docking bays joined through a thick bulkhead by 1 center corridor + 4 wall-flush corner ducts. */
 function drawAirlock() {
-  const cam = makeCam(62, 22, 0.70, 80, 48)
+  const cam = makeCam(62, 22, 0.66, 80, 48)
   const a = MAPS.airlock
   const W = a.airHalfW, L = a.airBayL + a.airBulk, B = a.airBulk, C = a.airCore, V = a.airVent, A = a.airVentAt
+  const flush = A + V >= W
+  const I = A - V
 
   const bay0 = roomBoxParts(cam, [-W, -W, -L], [W, W, -B], { skipFaces: new Set(['+z']), wallOp: 0.44 })
   const bay1 = roomBoxParts(cam, [-W, -W, B], [W, W, L], { skipFaces: new Set(['-z']), wallOp: 0.44 })
@@ -412,12 +414,16 @@ function drawAirlock() {
   const rectPts = (cx, cy, h, z) => [
     [cx - h, cy - h, z], [cx + h, cy - h, z], [cx + h, cy + h, z], [cx - h, cy + h, z],
   ].map(cam.proj)
+  const crossPts = z => [
+    [-I, -W, z], [I, -W, z], [I, -I, z], [W, -I, z], [W, I, z], [I, I, z],
+    [I, W, z], [-I, W, z], [-I, I, z], [-W, I, z], [-W, -I, z], [-I, -I, z],
+  ].map(cam.proj)
   const holePath = (cx, cy, h, z) => `M ${pts([...rectPts(cx, cy, h, z)].reverse())} Z`
   const holes = [[0, 0, C], [-A, -A, V], [A, -A, V], [-A, A, V], [A, A, V]]
 
   const bulkheadFace = (z, fill, op, stroke) => {
-    const outer = `M ${pts(rectPts(0, 0, W, z))} Z`
-    const cutouts = holes.map(([cx, cy, h]) => holePath(cx, cy, h, z)).join(' ')
+    const outer = `M ${pts(flush ? crossPts(z) : rectPts(0, 0, W, z))} Z`
+    const cutouts = (flush ? [[0, 0, C]] : holes).map(([cx, cy, h]) => holePath(cx, cy, h, z)).join(' ')
     return `<path d="${outer} ${cutouts}" fill="${fill}" fill-opacity="${op}" fill-rule="evenodd" stroke="${stroke}" stroke-width="0.85" stroke-linejoin="round"/>`
   }
 
@@ -430,16 +436,16 @@ function drawAirlock() {
     return rim0 + rails + rim1
   }).join('')
 
-  // Outer perimeter rails of the 16 m thick bulkhead
+  // Outer perimeter rails of the bulkhead
   const b0 = rectPts(0, 0, W, -B), b1 = rectPts(0, 0, W, B)
   const bulkSides = b0.map((p, i) => `<line x1="${f1(p[0])}" y1="${f1(p[1])}" x2="${f1(b1[i][0])}" y2="${f1(b1[i][1])}" stroke="#3a638c" stroke-width="0.8"/>`).join('')
 
   const bay0Cubes = [
-    { c: [0, 0, -46], h: 5.5 },
-    { c: [-22, 18, -32], h: 4.5 },
-    { c: [22, -16, -26], h: 4.8 },
-    { c: [-18, -20, -48], h: 4.2 },
-    { c: [20, 20, -44], h: 4.5 },
+    { c: [0, 0, -(L - 22)], h: 5.5 },
+    { c: [-22, 18, -38], h: 4.5 },
+    { c: [22, -16, -32], h: 4.8 },
+    { c: [-18, -20, -54], h: 4.2 },
+    { c: [20, 20, -50], h: 4.5 },
   ]
   const bay1Cubes = bay0Cubes.map(k => ({ c: [k.c[0], -k.c[1], -k.c[2]], h: k.h }))
 
@@ -475,22 +481,23 @@ function drawLattice() {
     `<ellipse cx="80" cy="128" rx="92" ry="42" fill="url(#lt-pln)" stroke="#d8a274" stroke-opacity="0.28" stroke-width="0.85"/>`
 
   const S = MAPS.lattice.latStep, B = MAPS.lattice.latBeam, span = (S - B * 2) / 2
-  const beamOpt = { palette: ['#1b334e', '#2f537a', '#4d7aa8'], stroke: CYAN, strokeOp: 0.52, sw: 0.55 }
-  const nodeOpt = { palette: ['#213e5e', '#3a6591', '#6395c4'], stroke: CYAN, strokeOp: 0.65, sw: 0.6 }
+  const zoneStroke = z => z < -B ? CYAN : z > B ? AMBER : '#e8f6ff'
+  const beamOpt = z => ({ palette: ['#1b334e', '#2f537a', '#4d7aa8'], stroke: zoneStroke(z), strokeOp: 0.62, sw: 0.58 })
+  const nodeOpt = z => ({ palette: ['#213e5e', '#3a6591', '#6395c4'], stroke: zoneStroke(z), strokeOp: 0.72, sw: 0.62 })
   const cubeOpt = { palette: ['#355578', '#5c85b0', '#96c0e8'], stroke: '#cce6ff', strokeOp: 0.45, sw: 0.6 }
 
   const solids = []
   const coords = [-S, 0, S]
-  // 27 structural junction nodes
+  // 27 structural junction nodes, color-coded by Z zone (cyan / white equator / amber)
   for (const x of coords) for (const y of coords) for (const z of coords) {
-    solids.push({ c: [x, y, z], h: B, opt: nodeOpt })
+    solids.push({ c: [x, y, z], h: B, opt: nodeOpt(z) })
   }
   // 54 connecting struts between adjacent nodes
   const mids = [-S / 2, S / 2]
   for (const a of coords) for (const b of coords) for (const m of mids) {
-    solids.push({ c: [m, a, b], h: [span, B, B], opt: beamOpt })
-    solids.push({ c: [a, m, b], h: [B, span, B], opt: beamOpt })
-    solids.push({ c: [a, b, m], h: [B, B, span], opt: beamOpt })
+    solids.push({ c: [m, a, b], h: [span, B, B], opt: beamOpt(b) })
+    solids.push({ c: [a, m, b], h: [B, span, B], opt: beamOpt(b) })
+    solids.push({ c: [a, b, m], h: [B, B, span], opt: beamOpt(m) })
   }
   // 8 bay cubes + 2 home anchor cubes
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
@@ -499,10 +506,23 @@ function drawLattice() {
   solids.push({ c: [0, 0, -64], h: 5.8, opt: cubeOpt })
   solids.push({ c: [0, 0, 64], h: 5.8, opt: cubeOpt })
 
+  // Glowing octahedral center hub diamond at (0, 0, 0)
+  const R = 13
+  const hubPairs = []
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    hubPairs.push([[sx * R, 0, 0], [0, sy * R, 0]])
+    hubPairs.push([[sx * R, 0, 0], [0, 0, sy * R]])
+    hubPairs.push([[0, sx * R, 0], [0, 0, sy * R]])
+  }
+  const hub = hubPairs.map(([p0, p1]) => {
+    const [x0, y0] = cam.proj(p0), [x1, y1] = cam.proj(p1)
+    return `<line x1="${f1(x0)}" y1="${f1(y0)}" x2="${f1(x1)}" y2="${f1(y1)}" stroke="#fff3d6" stroke-opacity="0.9" stroke-width="0.95"/>`
+  }).join('')
+
   const farGate = gateSvg(cam, [0, 0, -78], [1, 0, 0], [0, 1, 0], 26, 17, CYAN, { fillOp: 0.3 })
   const nearGate = gateSvg(cam, [0, 0, 78], [1, 0, 0], [0, 1, 0], 26, 17, AMBER, { fillOp: 0.25 })
 
-  return wrapSvg(bg + farGate + renderSolids(cam, solids) + nearGate, defs)
+  return wrapSvg(bg + farGate + renderSolids(cam, solids) + hub + nearGate, defs)
 }
 
 const BUILDERS = {

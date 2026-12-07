@@ -47,7 +47,8 @@ const code = tag => tag + Math.random().toString(36).slice(2, 7).toUpperCase()
 const errors = []
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+// LocalNetworkAccessChecks off: a routed page counts as public and may not open a ws to localhost.
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks'] })
 const ctxs = []
 
 /** A page in its own context (own localStorage), joined to `url`. */
@@ -55,6 +56,13 @@ async function open(url, name, { room = true } = {}) {
   const ctx = await b.newContext({ viewport: { width: 320, height: 180 } })
   ctxs.push(ctx)
   await ctx.addInitScript(n => localStorage.setItem('rattleboom.name', n), name)
+  // wrangler serves the built dist/, which has no /src for the checks to import:
+  // serve the page's files from the source server and keep only the socket on WR.
+  if (room) await ctx.route(`${WR}/**`, async route => {
+    const u = new URL(route.request().url())
+    const r = await fetch(ST + u.pathname + u.search)
+    await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: Buffer.from(await r.arrayBuffer()) })
+  })
   const page = await ctx.newPage()
   page.on('pageerror', e => errors.push(`${name}: ${e.message}`))
   await page.goto(url)

@@ -10,7 +10,7 @@ const NAME_KEY = 'rattleboom.name'
 // before a deploy reads the room's map by the old table and builds another
 // arena in the same room, so the server (which imports this) turns away any
 // other number. Bump it whenever a room would build differently.
-export const PROTOCOL = 16 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS, 12: breacher, 13: class passives (fire `q`, `spot`), 14: 3m rounds, intermission pause & map vote, 15: retire compact, add airlock, 16: add lattice
+export const PROTOCOL = 17 // 4: `in`. 5: host settings, start. 6: timed rounds, `end`, `now`. 7: `side`. 8: Big Star layouts. 9: LANE. 10: DEEP. 11: TORUS, 12: breacher, 13: class passives (fire `q`, `spot`), 14: 3m rounds, intermission pause & map vote, 15: retire compact, add airlock, 16: add lattice, 17: tighter airlock corridors & flush corner ducts
 
 /** A room code: five letters nobody will misread over voice chat. */
 export function newRoomCode() {
@@ -70,8 +70,7 @@ export class Net {
   /** Resolves with the welcome, or rejects with a reason a person can read. */
   connect(name, map = null, cls = 'assault', mode = 'dm') {
     // Relative to the page like every other file, so the build finds its rooms
-    // wherever it is served, at the root (rattleboom.com, localhost) or under a
-    // path (it lived at afterschoolgames.club/rattle-boom/ for three days).
+    // wherever it is served — at the domain root or under a subpath.
     const u = new URL(`room/${this.code}`, document.baseURI)
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
     const url = u.href

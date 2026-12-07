@@ -147,14 +147,15 @@ export const MAPS = {
     roomHalf: 69,             // the bounding half-extent, wheelRadius + wheelWidth / 2
     starCount: 16, rockTilt: true, rockMin: 2.2, rockMax: 3.5, rockGap: 5,
   },
-  // AIRLOCK (2026-12-04): two 84 m square docking bays separated by a 16 m
-  // armored bulkhead pierced by one wide 24 m center bore and four 12 m corner
-  // flank ducts. Symmetric mirrored cubes in each bay, with a guard cube in
-  // front of each gate so neither side can spawn-snipe straight down the bore.
+  // AIRLOCK (2026-12-04): two 84 m square docking bays separated by a 28 m
+  // armored bulkhead pierced by five matching 12 m square corridors — one
+  // center bore and four corner flank ducts flush with the outer bay walls.
+  // Symmetric mirrored cubes in each bay, with a guard cube in front of each
+  // gate so neither side can spawn-snipe straight down the center corridor.
   airlock: {
     label: 'AIRLOCK',
-    room: 'airlock', airHalfW: 42, airBayL: 60, airBulk: 8, airCore: 12, airVent: 6, airVentAt: 28,
-    roomHalf: 68,             // the bounding half-extent, airBayL + airBulk
+    room: 'airlock', airHalfW: 42, airBayL: 60, airBulk: 14, airCore: 6, airVent: 6, airVentAt: 36,
+    roomHalf: 74,             // the bounding half-extent, airBayL + airBulk
     starCount: 12, rockMin: 3.5, rockMax: 5.5, rockGap: 6,
   },
   // LATTICE (2026-12-05): an open-space 3x3x3 orbital girder skeleton over

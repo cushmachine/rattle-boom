@@ -1,29 +1,19 @@
-// One Worker serves the game's static files AND runs the rooms, at
-// rattleboom.com. Pages cannot host a Durable Object, so multiplayer moved the
-// deploy here; the old battleroom.pages.dev project still serves solo play.
-// It lived at afterschoolgames.club/rattle-boom/ until 2026-10-09 and left:
-// that domain is a kids' games site, and this is a shooter with gore in it.
+// Self-hostable Cloudflare Worker + Durable Objects configuration.
+// `npm run deploy` deploys this straight to your *.workers.dev subdomain.
+// For the official rattleboom.com custom-domain deploy, see wrangler.production.jsonc.
 {
   "name": "rattle-boom",
   "main": "server/worker.js",
   "compatibility_date": "2026-09-01",
-  // One address to send friends to. A second, workers.dev one would be the
-  // same rooms under a different origin and a different saved name.
-  "workers_dev": false,
+  "workers_dev": true,
   "assets": {
     // Built by `npm run build` (tools/build.mjs): minified, content-hashed
     // JS/CSS, compressed MP3 SFX, runtime models/fonts, and `_headers`.
     "directory": "dist",
     "binding": "ASSETS",
-    // /room/<code> is the socket; everything else is a file.
+    // /room/<code> is the socket; everything else is a static asset.
     "run_worker_first": ["/room/*"]
   },
-  // The domain is the Worker's own: custom domains, so the apex and www belong
-  // to it outright and Cloudflare makes their DNS records on deploy.
-  "routes": [
-    { "pattern": "rattleboom.com", "custom_domain": true },
-    { "pattern": "www.rattleboom.com", "custom_domain": true }
-  ],
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },

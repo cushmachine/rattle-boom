@@ -136,7 +136,7 @@ export const CFG = {
   range: 2000,
 
   // --- optional rigged model (assets/player.glb) ---
-  modelScale: 0.93,       // the staged rig measures 1.83 units; this puts it at 1.7
+  modelScale: 0.91,       // the staged rig measures 1.87 units; this puts it at 1.7
   modelYaw: 0,            // this rig already faces -Z. One that faces +Z wants Math.PI —
                           // check the toes, not the silhouette: from behind, a back
                           // and a chest read the same at chase-cam distance
@@ -328,8 +328,8 @@ export const CFG = {
   // in body space). The clip plays at groundSpeed / this, which is what keeps a
   // planted foot planted; at a flat 1x against a 6 m/s crawl the feet skated
   // 3.3 m every step. Re-measure if the .glb or modelScale changes.
-  walkClipSpeed: 1.6,     // m/s. Mixamo Walk
-  runClipSpeed: 3.9,      // m/s. Mixamo Run. Also decides WHICH clip plays: the
+  walkClipSpeed: 0.95,    // m/s. Measured planted-foot speed of Walk clip
+  runClipSpeed: 3.9,      // m/s. Run clip when present; one-clip rigs stay on walkClipSpeed
                           // handover is the geometric mean of these two, because
                           // twice too fast and half too slow are equally wrong
   strideMin: 0.45,        // floor on the timescale, so a step short of the one you

@@ -6,8 +6,8 @@ All from Sketchfab, licensed
 (downloaded 2026-11-26). Each came as GLB with 2K textures and was re-packed for
 the web with
 `gltf-transform optimize --compress false --simplify false --texture-compress webp --texture-size 1024`:
-geometry untouched, textures cut to 1K WebP (102 MB → 2.9 MB for Frostoise's
-three, 8.3 MB → 0.3 MB for the shotgun).
+geometry untouched, textures downscaled and WebP-compressed for web delivery
+(102 MB → ~1.23 MB for Frostoise's three, 8.3 MB → ~0.18 MB for the shotgun).
 
 | File | Model | In the game |
 |---|---|---|

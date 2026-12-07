@@ -132,8 +132,8 @@ P._standTall = function () {
 P._gaze = function (w) {
   const { bones: b, root } = this.model
   if (!b?.head || !b.neck || !(w > 0.002)) return
-  const top = b.head.children[0]
-  if (!top) return
+  const headUp = b.headUp ?? b.head.children[0]?.position
+  if (!headUp) return
   _toPose.copy(this.orient).multiply(root.quaternion).invert()
   _wantDir.copy(this.shotAim ?? this.aimDir).applyQuaternion(_toPose).normalize()
   // Upright with respect to the aim: the body's up with the aim taken out of
@@ -147,7 +147,7 @@ P._gaze = function (w) {
     // The head's up now, in the model root's space (rotations only).
     _chain.identity()
     for (let o = b.head; o && o !== root; o = o.parent) _chain.premultiply(o.quaternion)
-    _barrel.copy(top.position).applyQuaternion(_chain).normalize()
+    _barrel.copy(headUp).applyQuaternion(_chain).normalize()
     // Signed angle from it to the wanted up, about the body's right (+X).
     const a = Math.atan2(_barrel.y * _fix.z - _barrel.z * _fix.y, _barrel.y * _fix.y + _barrel.z * _fix.z) * w
     if (Math.abs(a) < 1e-4) break
@@ -582,10 +582,10 @@ function curl(hand, q, open) {
   let joints = byKey.get(key)
   if (!joints) {
     joints = []
-    for (const finger of hand.children) {
-      if (!finger.isBone || open.test(finger.name)) continue
-      for (let o = finger; o; o = o.children[0]) joints.push(o)
-    }
+    hand.traverse(o => {
+      if (o === hand || !o.isBone || open.test(o.name)) return
+      joints.push(o)
+    })
     byKey.set(key, joints)
   }
   for (let i = 0; i < joints.length; i++) joints[i].quaternion.premultiply(q)

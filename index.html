@@ -18,14 +18,10 @@
 <title>Rattle Boom</title>
 
 <!-- Pin the base URL before the parser reaches anything relative.
-     A static host will serve this page at BOTH /battleroom/ and /battleroom,
-     and at the second one the browser resolves every relative URL against the
-     PARENT: src/main.js becomes /src/main.js, the import map's ./vendor/
-     becomes /vendor/. Everything 404s and the page is black — or, in the one
-     case that fails quietly, you get the block figure back. A <base> inserted
-     from a head script counts for everything parsed after it, which is the
-     import map and the module tag below. The sniff, rather than a hardcoded
-     /battleroom/, is what keeps this working at the localhost root. -->
+     A static host may serve a subpath deployment at both /game/ and /game,
+     and without a trailing slash the browser resolves relative URLs against
+     the parent directory. Inserting <base> from a head script keeps relative
+     asset and module paths working at both root and subpath deployments. -->
 <script>
   if (!/(\/|\.html?)$/i.test(location.pathname)) {
     const b = document.createElement('base')
@@ -285,11 +281,11 @@
     <p class="by">Made by Charles Cushing.</p>
     <dl>
       <dt>pilot</dt>
-      <dd>“Vanguard” soldier by T. Choonyung, from <a href="https://www.mixamo.com" target="_blank" rel="noopener noreferrer">Adobe Mixamo</a>, by way of the <a href="https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf" target="_blank" rel="noopener noreferrer">three.js examples</a> (Soldier.glb).</dd>
+      <dd><a href="https://sketchfab.com/3d-models/stylized-sci-fi-soldier-animated-9e19e517429c4077b800273890186456" target="_blank" rel="noopener noreferrer">Stylized Sci-Fi Soldier</a> by <a href="https://sketchfab.com/jungle_jim" target="_blank" rel="noopener noreferrer">Jungle Jim</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Decimated, WebP textures, trimmed loop.</dd>
       <dt>guns</dt>
       <dd><a href="https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e" target="_blank" rel="noopener noreferrer">AR-181</a>, <a href="https://sketchfab.com/3d-models/rl0n-25-c54ce41b7b854834a13ef1ed42aed6ba" target="_blank" rel="noopener noreferrer">RL0N-25</a>, <a href="https://sketchfab.com/3d-models/absolute-357-0bada928716d44a08fd70ea8323013f2" target="_blank" rel="noopener noreferrer">Absolute 357</a> by <a href="https://sketchfab.com/Frostoise" target="_blank" rel="noopener noreferrer">Frostoise</a>, and <a href="https://sketchfab.com/3d-models/sci-fi-shotgun-d56f8beecf96449e86614f62de89df5e" target="_blank" rel="noopener noreferrer">SCi-Fi Shotgun</a> by <a href="https://sketchfab.com/LesikStory" target="_blank" rel="noopener noreferrer">LesikStory</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Textures resized for the web.</dd>
       <dt>sound</dt>
-      <dd>Public-domain (CC0) recordings from <a href="https://freesound.org" target="_blank" rel="noopener noreferrer">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, Cyberios, bevibeldesign, Rudmer_Rotteveel, IdkMrGarcia, Deganoth, V-ktor and MRdeadH, and sci-fi sounds by <a href="https://kenney.nl" target="_blank" rel="noopener noreferrer">Kenney</a>. The rest is synthesised in the browser.</dd>
+      <dd>Public-domain (CC0) recordings from <a href="https://freesound.org" target="_blank" rel="noopener noreferrer">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, IdkMrGarcia, Deganoth, V-ktor, MRdeadH, hyperix6, db465 and zekybomb, and sci-fi sounds by <a href="https://kenney.nl" target="_blank" rel="noopener noreferrer">Kenney</a>. The rest is synthesised in the browser.</dd>
       <dt>type</dt>
       <dd><a href="https://fonts.google.com/specimen/Tektur" target="_blank" rel="noopener noreferrer">Tektur</a> by Adam Jagosz and <a href="https://fonts.google.com/specimen/Chakra+Petch" target="_blank" rel="noopener noreferrer">Chakra Petch</a> by Cadson Demak, SIL Open Font License.</dd>
       <dt>engine</dt>

@@ -8,8 +8,8 @@
 // get in the way of a fight.
 
 export const FEEDBACK_SCRIPT_SRC = 'https://clish.dev/pub/widget.js'
-export const FEEDBACK_PROJECT = 'RB'
-export const FEEDBACK_HOSTS = ['rattleboom.com', 'www.rattleboom.com']
+export const FEEDBACK_PROJECT = typeof __FEEDBACK_PROJECT__ !== 'undefined' ? __FEEDBACK_PROJECT__ : 'RB'
+export const FEEDBACK_HOSTS = typeof __FEEDBACK_HOSTS__ !== 'undefined' ? __FEEDBACK_HOSTS__ : ['rattleboom.com', 'www.rattleboom.com']
 const SCRIPT_ID = 'clish-feedback-widget'
 
 let visible = null

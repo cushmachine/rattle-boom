@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Syntax check JS modules
+        run: |
+          for f in src/*.js server/*.js tools/*.mjs; do
+            node --check "$f"
+          done
+
+      - name: Production build
+        run: npm run build
+
+      - name: Verify dist output & font licenses
+        run: |
+          test -f dist/index.html
+          test -f dist/_headers
+          test -f dist/assets/fonts/OFL-ChakraPetch.txt
+          test -f dist/assets/fonts/OFL-Tektur.txt
+          ls dist/app/main.*.js dist/app/styles.*.css
+
+      - name: Verify fork build without feedback widget
+        run: |
+          FEEDBACK_HOSTS="" npm run build
+          ! grep -q "clish.dev" dist/_headers

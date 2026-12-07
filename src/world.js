@@ -210,11 +210,11 @@ export class World {
    * view. One size per room, because where a thick seam bar met a thinner
    * rim bar its end stuck out past the rim as a tick.
    */
-  _neon(edges) {
+  _neon(edges, color = CYAN, boost = 1.75) {
     if (!edges.length) return
     const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
     const geo = new THREE.BoxGeometry(1, 1, 1)
-    const mat = neonMaterial(CYAN)
+    const mat = neonMaterial(color, boost)
     const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
     const pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
     for (let i = 0; i < edges.length; i++) {
@@ -284,6 +284,13 @@ export class World {
    * DEEP's planet and nebula. Built with roomBoundary(solids, true) so every
    * beam edge and 3-way girder junction feeds directly into _seatInRoom for
    * seamless spider-crawling across the entire structure.
+   *
+   * Spatial orientation landmarks:
+   *  - Z-axis neon bands: cyan on the -Z half, crisp ice-white on the z=0
+   *    midplane equator, and amber on the +Z half (splitting long Z-edges at
+   *    ±latBeam so outer corner beams transition cleanly).
+   *  - Center hub landmark at (0,0,0): a glowing octahedral containment cage
+   *    clasped to the 6 central girder arms at ±13 m, readable from anywhere.
    */
   _lattice() {
     const S = CFG.latStep, B = CFG.latBeam, E = S + B
@@ -297,7 +304,8 @@ export class World {
       solids.push(box(a - B, b - B, -E, a + B, b + B, E))
     }
     this.solids = solids
-    const mat = roomMaterial()
+    // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams.
+    const mat = roomMaterial(0x88b4d4, 0.95)
     const { walls, outline } = roomBoundary(solids, true)
     this.roomQuads = []
     for (const piece of walls) {
@@ -312,9 +320,67 @@ export class World {
         this.roomQuads.push({ lo, hi, n, wall })
       }
     }
-    this._neon(outline)
+
+    // Split Z-running edge bars at the z = ±B midplane boundaries and color by zone.
+    const cyanEdges = [], midEdges = [], amberEdges = []
+    const bucket = (a, b) => {
+      const mz = (a.z + b.z) * 0.5
+      if (mz < -B - 1e-4) cyanEdges.push([a, b])
+      else if (mz > B + 1e-4) amberEdges.push([a, b])
+      else midEdges.push([a, b])
+    }
+    for (const [a, b] of outline) {
+      if (Math.abs(a.z - b.z) > 1e-4) {
+        const z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z)
+        const pts = [z0]
+        if (z0 < -B - 1e-4 && z1 > -B + 1e-4) pts.push(-B)
+        if (z0 < B - 1e-4 && z1 > B + 1e-4) pts.push(B)
+        pts.push(z1)
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = a.clone(); p0.z = pts[i]
+          const p1 = a.clone(); p1.z = pts[i + 1]
+          bucket(p0, p1)
+        }
+      } else {
+        bucket(a, b)
+      }
+    }
+    this._neon(cyanEdges, CYAN, 1.75)
+    this._neon(midEdges, 0xe8f6ff, 1.85)
+    this._neon(amberEdges, AMBER, 1.75)
+    this._latticeHub(B)
+
     this.open = true
     this._spaceSky(CFG.latGateZ)
+  }
+
+  /**
+   * Center hub beacon at (0, 0, 0) on LATTICE: 6 square collars clasping the
+   * central girder arms at ±R linked by 12 diagonal octahedral diamond struts.
+   * Purely visual (not in surfaces/roomQuads) with > 3 m crawl clearance.
+   */
+  _latticeHub(B) {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z)
+    const R = 13, C = B + 0.25
+    const edges = []
+    // 12 octahedral diamond edges connecting (±R,0,0), (0,±R,0), (0,0,±R)
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      edges.push([V(sx * R, 0, 0), V(0, sy * R, 0)])
+      edges.push([V(sx * R, 0, 0), V(0, 0, sy * R)])
+      edges.push([V(0, sx * R, 0), V(0, 0, sy * R)])
+    }
+    // 6 glowing collars anchoring the diamond vertices onto the 3 central beams
+    const ring = (mk) => {
+      const p = [mk(-C, -C), mk(C, -C), mk(C, C), mk(-C, C)]
+      for (let i = 0; i < 4; i++) edges.push([p[i], p[(i + 1) % 4]])
+    }
+    for (const s of [-1, 1]) {
+      ring((u, v) => V(s * R, u, v))
+      ring((u, v) => V(u, s * R, v))
+      ring((u, v) => V(u, v, s * R))
+    }
+    this._bars(edges, 0.55, 0xfff3d6, 1.95)
+    this.scene.add(new THREE.PointLight(0xeef6ff, 900, 95, 2))
   }
 
   /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
@@ -506,10 +572,10 @@ export class World {
   }
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
-  _bars(edges, T) {
+  _bars(edges, T, color = CYAN, boost = 1.75) {
     if (!edges.length) return
     const geo = new THREE.BoxGeometry(1, 1, 1)
-    const mat = neonMaterial(CYAN)
+    const mat = neonMaterial(color, boost)
     const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
     const Z = new THREE.Vector3(0, 0, 1), d = new THREE.Vector3(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
     for (let i = 0; i < edges.length; i++) {
@@ -1422,10 +1488,11 @@ function roomCells() {
     return out
   }
   if (CFG.room === 'airlock') {
-    // Two docking bays joined through a thick central bulkhead by one wide
-    // main bore and four tight corner flank ducts. Each passage extends O m
-    // into both bays so a body crossing a doorway stays strictly inside a cell
-    // while bay cover cubes (z beyond B + 8) remain strictly in their own bay.
+    // Two docking bays joined through a thick central bulkhead by five tight
+    // corridors: one center bore and four corner flank ducts flush with the
+    // outer bay walls. Each passage extends O m into both bays so a body
+    // crossing a doorway stays strictly inside a cell while bay cover cubes
+    // (z beyond B + 8) remain strictly in their own bay.
     const W = CFG.airHalfW, L = CFG.airBayL + CFG.airBulk, B = CFG.airBulk
     const C = CFG.airCore, V = CFG.airVent, A = CFG.airVentAt, O = 4
     const out = [
@@ -1788,9 +1855,11 @@ const _probe = new THREE.Vector3()
  * making a room is a fresh page load at the room's own URL.
  */
 const DEV_STONE = (() => {
-  const ss = globalThis.sessionStorage, K = 'rattleboom.stone'
-  if (!ss || !globalThis.location) return false
-  const v = new URLSearchParams(globalThis.location.search).get('stone')
+  const ss = globalThis.sessionStorage, loc = globalThis.location
+  if (!ss || !loc) return false
+  if (loc.hostname !== 'localhost' && loc.hostname !== '127.0.0.1') return false
+  const K = 'rattleboom.stone'
+  const v = new URLSearchParams(loc.search).get('stone')
   if (v !== null) v === '0' ? ss.removeItem(K) : ss.setItem(K, '1')
   return ss.getItem(K) === '1'
 })()
@@ -1902,12 +1971,12 @@ function neonMaterial(hex, boost = 1.75) {
 }
 
 /** The rooms' plating: navy panels whose seams glow. */
-function roomMaterial() {
+function roomMaterial(emissive = CYAN, emissiveIntensity = 1.55) {
   return new THREE.MeshStandardMaterial({
     map: panelTexture(),
     emissiveMap: seamTexture(),
-    emissive: new THREE.Color(CYAN),
-    emissiveIntensity: 1.55,
+    emissive: new THREE.Color(emissive),
+    emissiveIntensity,
     roughness: 0.75,
     metalness: 0.25,
     // No envMap: the walls ARE the light source. Reflecting the room back

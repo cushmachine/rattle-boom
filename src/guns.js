@@ -161,7 +161,10 @@ function sniper() {
   tube(g, M.glow, 0.045, 0.045, -0.40, -0.405, SY, 12)
 
   const tip = muzzleTip(g, -1.09, BORE)
-  return { root: g, tip, support: nodeAt(g, 0, -0.06, -0.30) }
+  g.position.set(0, 0.03, -0.07)
+  const support = nodeAt(g, -0.05, -0.06, -0.30)
+  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  return { root: g, tip, support, butt: nodeAt(g, 0, 0.03, 0.46) }
 }
 
 /**
@@ -204,7 +207,10 @@ function rifle() {
   tube(g, M.black, 0.017, 0.017, -0.47, -0.53, BORE, 8)
 
   const tip = muzzleTip(g, -0.54, BORE)
-  return { root: g, tip, support: nodeAt(g, 0, -0.06, -0.17) }
+  g.position.set(0, 0.03, -0.07)
+  const support = nodeAt(g, -0.05, -0.06, -0.17)
+  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  return { root: g, tip, support, butt: nodeAt(g, 0, 0.03, 0.325) }
 }
 
 /**
@@ -323,8 +329,8 @@ function pistol() {
 // stock) — so they survive any rescale.
 export const GUN_MODELS = {
   // All four are modelled muzzle-toward +Z, top up: half a turn about Y.
-  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [0.5, 0.6, 0.35] },
-  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [0.5, 0.42, 0.3] },
+  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [-0.08, 0.50, 0.40], butt: [0.5, 0.65, 1] },
+  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [-0.08, 0.36, 0.38], butt: [0.5, 0.52, 1] },
   PISTOL: { file: 'absolute-357.glb', euler: [0, 180, 0], length: 0.30, grip: [0.5, 0.45, 0.87],  muzzle: [0.5, 0.72, 0], support: [0.3, 0.2, 0.9] },
   SHOTGUN: { file: 'sci-fi-shotgun.glb', euler: [0, 180, 0], length: 0.95, grip: [0.5, 0.36, 0.79], muzzle: [0.5, 0.72, 0], support: [-0.1, 0.32, 0.45], butt: [0.5, 0.57, 1] },
 }

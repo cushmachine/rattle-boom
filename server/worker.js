@@ -70,18 +70,36 @@ const HOST_INTERMISSION = 4e3 // ...after SWITCH NOW or a host-queued NEXT ROUND
 const SETTINGS_GAP = 250 // ms between two arena rebuilds a host can cause (see `settings`)
 const END_GAP = 2e3      // ms between two rounds a host can end early (`end`, `settings` now)
 const RETIRE = 60 * 60e3  // ms an empty room is kept before its storage is wiped
+const HELLO_TIMEOUT = 10e3 // ms an un-greeted WebSocket may hold a room slot
 const MAX_FRAME = 4096    // max WebSocket JSON payload size in bytes
 const MAX_HIT_DMG = 300   // ceiling across all weapons including shotgun + headshots
 
 const validCls = c => CLASSES.includes(c)
 const validMap = m => typeof m === 'string' && MAPS.includes(m)
 const RELAY_TYPES = new Set(['s', 'fire', 'hit', 'spot'])
-const ALLOWED_HOSTS = new Set(['rattleboom.com', 'www.rattleboom.com', 'localhost', '127.0.0.1'])
+const WEAPON_KEYS = new Set(['ar', 'sniper', 'pistol', 'shotgun'])
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-function allowedOrigin(req) {
+function allowedOrigin(req, env) {
   const origin = req.headers.get('Origin')
   if (!origin) return true // non-browser clients (e.g. CLI test harnesses)
-  try { return ALLOWED_HOSTS.has(new URL(origin).hostname) } catch { return false }
+  let oUrl, rUrl
+  try {
+    oUrl = new URL(origin)
+    rUrl = new URL(req.url)
+  } catch {
+    return false
+  }
+  if (oUrl.host === rUrl.host) return true
+  if (LOCAL_HOSTS.has(rUrl.hostname) && LOCAL_HOSTS.has(oUrl.hostname)) return true
+  if (env?.ALLOWED_ORIGINS) {
+    for (const entry of String(env.ALLOWED_ORIGINS).split(',')) {
+      const s = entry.trim()
+      if (!s) continue
+      if (s === oUrl.origin || s === oUrl.host || s === oUrl.hostname) return true
+    }
+  }
+  return false
 }
 
 const finiteVec3 = a => Array.isArray(a) && a.length === 3 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2])
@@ -157,9 +175,11 @@ export class Room extends DurableObject {
     if (req.headers.get('Upgrade') !== 'websocket') {
       return new Response('expected a websocket', { status: 426 })
     }
-    if (!allowedOrigin(req)) {
+    if (!allowedOrigin(req, this.env)) {
       return new Response('forbidden origin', { status: 403 })
     }
+    // Evict stale un-greeted sockets first so idle connections cannot squat CAP.
+    this._pruneUngreeted()
     // Count ALL open sockets (not just greeted ones) so un-greeted connections
     // cannot bypass CAP or block room retirement.
     const open = this.ctx.getWebSockets().filter(w => w.readyState === 1)
@@ -168,15 +188,31 @@ export class Room extends DurableObject {
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     const id = 'p' + this.nextId++
+    const now = Date.now()
     // The seed is written on every join, not at construction: a room that was
     // retired (see alarm) and is opened again picks a new seed in memory, and
     // this is where it becomes the room's for everyone who follows.
     await this.ctx.storage.put({ nextId: this.nextId, seed: this.seed })
     // No name yet: `hello` carries it. The attachment is what survives
     // hibernation, so everything we know about a socket lives on it.
-    this._setMeta(server, { id, name: 'pilot', joined: Date.now(), ready: false })
+    this._setMeta(server, { id, name: 'pilot', joined: now, ready: false })
     this.ctx.acceptWebSocket(server)
+    const deadline = now + HELLO_TIMEOUT
+    const curAlarm = await this.ctx.storage.getAlarm()
+    if (!curAlarm || curAlarm > deadline) await this.ctx.storage.setAlarm(deadline)
     return new Response(null, { status: 101, webSocket: client })
+  }
+
+  /** Close any open socket that has not completed `hello` within HELLO_TIMEOUT. */
+  _pruneUngreeted() {
+    const cutoff = Date.now() - HELLO_TIMEOUT
+    for (const ws of this.ctx.getWebSockets()) {
+      const m = this._getMeta(ws)
+      if (m && !m.ready && (m.joined ?? 0) <= cutoff) {
+        this._meta.delete(ws)
+        try { ws.close(4008, 'hello timeout') } catch {}
+      }
+    }
   }
 
   // ------------------------------------------------------------------ sockets
@@ -386,11 +422,13 @@ export class Room extends DurableObject {
         const victim = String(msg.id ?? me.id)
         const by = msg.by ? String(msg.by) : null
         if (!this._owns(me, victim)) return
+        const weapon = typeof msg.w === 'string' && WEAPON_KEYS.has(msg.w) ? msg.w : undefined
+        const wField = weapon ? { w: weapon } : {}
         // Before START the death still goes out — it is what throws a bot's
         // corpse and fills the feed on everybody else's backdrop — but it
         // pays and counts nothing.
         if (!this.started) {
-          this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
+          this._send(null, { t: 'died', id: victim, by, ...wField, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
           return
         }
         const sv = this.scores[victim] ??= { k: 0, d: 0 }
@@ -407,7 +445,7 @@ export class Room extends DurableObject {
         }
         // No limit to reach: the clock ends the round (alarm, _endRound).
         await this.ctx.storage.put({ scores: this.scores, teamKills: this.teamKills })
-        this._send(null, { t: 'died', id: victim, by, w: msg.w, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
+        this._send(null, { t: 'died', id: victim, by, ...wField, hs: msg.hs ? 1 : 0, scores: this.scores, ...this._teams(), from: me.id })
         return
       }
 
@@ -509,9 +547,11 @@ export class Room extends DurableObject {
    * survives hibernation because it is the stored round's `ends`/`until`, not memory.
    */
   async alarm() {
-    // Any socket at all counts, not just ones that have said hello: someone
-    // halfway through joining is not an empty room.
-    if (!this.ctx.getWebSockets().length) {
+    this._pruneUngreeted()
+    // Any remaining socket counts, not just greeted ones: someone halfway
+    // through joining within HELLO_TIMEOUT is not an empty room.
+    const live = this.ctx.getWebSockets().filter(w => w.readyState === 1)
+    if (!live.length) {
       await this.ctx.storage.deleteAll()
       await this._load()
       return
@@ -820,7 +860,16 @@ export default {
     // the assets binding serves before this handler ever runs.
     const url = new URL(req.url)
     const m = url.pathname.match(/^\/room\/([A-Za-z0-9]{3,12})$/)
-    if (m) return env.ROOMS.getByName(m[1].toUpperCase()).fetch(req)
+    if (m) {
+      // Reject non-WebSocket and disallowed origins before waking a Durable Object.
+      if (req.headers.get('Upgrade') !== 'websocket') {
+        return new Response('expected a websocket', { status: 426 })
+      }
+      if (!allowedOrigin(req, env)) {
+        return new Response('forbidden origin', { status: 403 })
+      }
+      return env.ROOMS.getByName(m[1].toUpperCase()).fetch(req)
+    }
     return env.ASSETS.fetch(req)
   },
 }

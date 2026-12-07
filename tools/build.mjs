@@ -39,6 +39,12 @@ const vendorThreePlugin = {
   },
 }
 
+// Optional feedback widget config (disabled for forks when FEEDBACK_HOSTS is empty).
+const feedbackHosts = (process.env.FEEDBACK_HOSTS ?? 'rattleboom.com,www.rattleboom.com')
+  .split(',').map(s => s.trim()).filter(Boolean)
+const feedbackProject = process.env.FEEDBACK_PROJECT ?? 'RB'
+const hasFeedback = feedbackHosts.length > 0
+
 const jsResult = await esbuild.build({
   entryPoints: [path.join(ROOT, 'src/main.js')],
   bundle: true,
@@ -51,7 +57,11 @@ const jsResult = await esbuild.build({
   entryNames: '[name].[hash]',
   chunkNames: 'chunk.[hash]',
   metafile: true,
-  define: hasFfmpeg ? { __SFX_EXT__: '"mp3"' } : {},
+  define: {
+    ...(hasFfmpeg ? { __SFX_EXT__: '"mp3"' } : {}),
+    __FEEDBACK_HOSTS__: JSON.stringify(feedbackHosts),
+    __FEEDBACK_PROJECT__: JSON.stringify(feedbackProject),
+  },
   plugins: [vendorThreePlugin],
 })
 
@@ -84,9 +94,9 @@ function copyAsset(rel) {
 }
 
 copyAsset('og.png')
-copyAsset('assets/player.glb')
+if (fs.existsSync(path.join(ROOT, 'assets/player.glb'))) copyAsset('assets/player.glb')
 for (const f of fs.readdirSync(path.join(ROOT, 'assets/fonts'))) {
-  if (f.endsWith('.woff2')) copyAsset(`assets/fonts/${f}`)
+  if (f.endsWith('.woff2') || f.startsWith('OFL-')) copyAsset(`assets/fonts/${f}`)
 }
 for (const f of fs.readdirSync(path.join(ROOT, 'assets/guns'))) {
   if (f.endsWith('.glb')) copyAsset(`assets/guns/${f}`)
@@ -113,12 +123,16 @@ for (const f of fs.readdirSync(sfxSrcDir)) {
 }
 
 // 6. Emit Cloudflare Static Assets `_headers` (security + immutable caching)
+const csp = hasFeedback
+  ? "default-src 'self'; script-src 'self' 'unsafe-inline' https://clish.dev https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://clish.dev; img-src 'self' data: blob:; connect-src 'self' blob: wss: ws: https://clish.dev https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  : "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: wss: ws:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
 const headers = `/*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://clish.dev https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://clish.dev; img-src 'self' data: blob:; connect-src 'self' wss: ws: https://clish.dev https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+  Content-Security-Policy: ${csp}
 
 /
   Cache-Control: no-cache

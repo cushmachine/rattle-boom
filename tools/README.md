@@ -1,0 +1,28 @@
+# Tools & Verification Scripts
+
+Helper scripts used to build, serve, test, and prototype Rattle Boom.
+
+## Build & Dev
+
+- `build.mjs` — Production bundler (`npm run build`): esbuild JS/CSS minification + hashing, optional `ffmpeg` MP3 SFX transcoding, asset/license copying, and Cloudflare `_headers` generation.
+- `serve.mjs` — Zero-dependency static dev server (`npm start`, binds `127.0.0.1:8123`).
+
+## Automated Checks
+
+### Worker / Protocol Tests (Node 22+, against `npm run dev`)
+- `check-classes.mjs` — Verifies class selection, `PROTOCOL` rejection, and room hello/welcome handshake.
+- `check-teams.mjs` — Verifies team balancing, host settings debounce, map switching, and round lifecycle.
+- `class-sim.mjs` — Headless weapon/class TTK and balance simulation.
+
+### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
+- `maps-check.mjs` — Tests wall landings, seam/rim crawling, 40,000-sample seat continuity, map-specific sightlines/bounds, and ordered map-switch determinism (`ONLY=<map>` filters to one map).
+- `land.mjs` — Measures landing settle times and camera roll rates.
+- `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
+- `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff.
+- `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
+- `step.js` — Shared stepping helpers for headless checks.
+
+## Prototyping Sketches & Trailer Utilities
+
+- `lane-sketch.*`, `deep-sketch.*`, `torus-sketch.*`, `fog-sketch.*`, `sketch-kit.*` — Standalone interactive Three.js sketches used while designing map geometry and fog curves.
+- `trailer/` — Deterministic virtual-clock camera capture, gun inspector (`gunview.html`), and edit/mix scripts used to shoot the game trailer.

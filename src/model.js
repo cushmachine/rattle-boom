@@ -34,26 +34,34 @@ const BARREL = new THREE.Vector3(0, 0, -1) // the gun's own muzzle axis
  * `mixamorig:Hips` depending on which converter touched it last.
  */
 const TUCK_BONES = {
-  hips:   'mixamorigHips',
-  spine:  'mixamorigSpine',      spine1: 'mixamorigSpine1',
-  spine2: 'mixamorigSpine2',     neck:   'mixamorigNeck',
-  head:   'mixamorigHead',
-  hipL:   'mixamorigLeftUpLeg',  hipR:   'mixamorigRightUpLeg',
-  kneeL:  'mixamorigLeftLeg',    kneeR:  'mixamorigRightLeg',
-  footL:  'mixamorigLeftFoot',   footR:  'mixamorigRightFoot',
-  armL:   'mixamorigLeftArm',    armR:   'mixamorigRightArm',
-  foreL:  'mixamorigLeftForeArm', foreR: 'mixamorigRightForeArm',
-  shldL:  'mixamorigLeftShoulder', shldR: 'mixamorigRightShoulder',
-  handL:  'mixamorigLeftHand',   handR:  'mixamorigRightHand',
+  hips:   ['mixamorigHips', 'CC_Base_Hip'],
+  spine:  ['mixamorigSpine', 'CC_Base_Waist'],
+  spine1: ['mixamorigSpine1', 'CC_Base_Spine01'],
+  spine2: ['mixamorigSpine2', 'CC_Base_Spine02'],
+  neck:   ['mixamorigNeck', 'CC_Base_NeckTwist01', 'CC_Base_Neck'],
+  head:   ['mixamorigHead', 'CC_Base_Head'],
+  hipL:   ['mixamorigLeftUpLeg', 'CC_Base_L_Thigh'],
+  hipR:   ['mixamorigRightUpLeg', 'CC_Base_R_Thigh'],
+  kneeL:  ['mixamorigLeftLeg', 'CC_Base_L_Calf'],
+  kneeR:  ['mixamorigRightLeg', 'CC_Base_R_Calf'],
+  footL:  ['mixamorigLeftFoot', 'CC_Base_L_Foot'],
+  footR:  ['mixamorigRightFoot', 'CC_Base_R_Foot'],
+  armL:   ['mixamorigLeftArm', 'CC_Base_L_Upperarm'],
+  armR:   ['mixamorigRightArm', 'CC_Base_R_Upperarm'],
+  foreL:  ['mixamorigLeftForeArm', 'CC_Base_L_Forearm'],
+  foreR:  ['mixamorigRightForeArm', 'CC_Base_R_Forearm'],
+  shldL:  ['mixamorigLeftShoulder', 'CC_Base_L_Clavicle'],
+  shldR:  ['mixamorigRightShoulder', 'CC_Base_R_Clavicle'],
+  handL:  ['mixamorigLeftHand', 'CC_Base_L_Hand'],
+  handR:  ['mixamorigRightHand', 'CC_Base_R_Hand'],
 }
 
 /**
  * Resolved from this module's own URL, never the page's. A page-relative
- * 'assets/player.glb' is exactly the reference that breaks at
- * afterschoolgames.club/battleroom with no trailing slash — it resolves against
- * the parent, 404s, and the only symptom is the block figure quietly coming
- * back, which looks like a config mistake rather than a broken path. index.html
- * pins a <base> that would also cover it; this makes the module not care.
+ * 'assets/player.glb' breaks on subpath deployments served without a trailing
+ * slash (resolving against the parent directory and quietly falling back to
+ * the block figure). index.html also pins a <base>, and this makes the module
+ * independent of it.
  */
 const PLAYER_GLB = new URL('../assets/player.glb', import.meta.url).href
 
@@ -145,25 +153,38 @@ export async function attachModel(player, url = PLAYER_GLB) {
     hold: upperHold(bones, actions.attached?.getClip()) }
 
   // Move the gun into the right hand if the rig has one to hold it. Undo the
-  // bone's whole world scale, not just modelScale: a Mixamo rig is authored in
-  // centimetres and scaled down at the armature, so its hand bones sit at 0.01
-  // and a gun parented straight onto one shrinks to a speck you never see.
-  const hand = findHand(root)
+  // bone's whole world scale, not just modelScale: rigs authored in
+  // centimetres are scaled down at the armature, so their hand bones sit at
+  // 0.01 and a gun parented straight onto one shrinks to a speck.
+  const hand = bones.handR ?? findHand(root)
   const gun = player.mesh.userData.gunRoot
   if (hand && gun) {
     hand.add(gun)
     root.updateWorldMatrix(true, true)
-    const s = new THREE.Vector3()
-    hand.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
+    const s = new THREE.Vector3(), hPos = new THREE.Vector3(), hQuat = new THREE.Quaternion()
+    hand.matrixWorld.decompose(hPos, hQuat, s)
     gun.position.set(0, 0, 0)
     gun.scale.set(1 / s.x, 1 / s.y, 1 / s.z)
 
     // A hand bone's axes are whatever the rigger chose, so the barrel lands
     // across the palm as often as down it. Point it along the fingers instead:
-    // a child bone's own position IS the direction the hand runs.
-    const finger = hand.children.find(o => o.isBone && /middle1$/i.test(o.name))
-      ?? hand.children.find(o => o.isBone && o.position.lengthSq() > 1e-12)
-    if (finger) gun.quaternion.setFromUnitVectors(BARREL, finger.position.clone().normalize())
+    // walk descendants (some exporters insert scaleCompensation nodes between
+    // hand and finger bones) and transform the world offset into hand space.
+    let finger = null, anyFinger = null
+    hand.traverse(o => {
+      if (o === hand || !o.isBone) return
+      if (!finger && /(middle|mid)1(_\d+)?$/i.test(o.name)) finger = o
+      if (!anyFinger) anyFinger = o
+    })
+    const target = finger ?? anyFinger
+    if (target) {
+      const dir = new THREE.Vector3()
+      target.getWorldPosition(dir).sub(hPos)
+      if (dir.lengthSq() > 1e-12) {
+        dir.normalize().applyQuaternion(hQuat.clone().invert())
+        gun.quaternion.setFromUnitVectors(BARREL, dir)
+      }
+    }
   }
 
   if (first) console.info(`[model] ${url} loaded.`,
@@ -311,29 +332,43 @@ function pick(clips, names) {
  * is a character off.
  */
 function findBones(root, log = false) {
-  const key = s => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const key = s => s.replace(/_\d+$/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const all = new Map()
   root.traverse(o => { if (o.isBone) all.set(key(o.name), o) })
 
   const bones = {}
   const missing = []
-  for (const [role, name] of Object.entries(TUCK_BONES)) {
-    const bone = all.get(key(name))
+  for (const [role, names] of Object.entries(TUCK_BONES)) {
+    const list = Array.isArray(names) ? names : [names]
+    const bone = list.map(n => all.get(key(n))).find(Boolean)
     if (bone) bones[role] = bone
-    else missing.push(name)
+    else missing.push(list[0])
   }
 
-  // Which way is "sideways" for the pelvis and the chest, in their own bone
-  // space. Read off the rig instead of assumed: a Mixamo bone's axes are
-  // whatever the FBX conversion left, and the two hip joints sitting either
-  // side of the pelvis are the one thing that says where left is for certain.
-  // Both are bind offsets — no clip animates a bone's position but the hips —
-  // so this is measured once and never goes stale.
-  if (bones.hipL && bones.hipR) {
-    bones.hipLat = bones.hipL.position.clone().sub(bones.hipR.position).normalize()
+  // Measure lateral & head-up axes in each bone's own local space using world
+  // transforms (so intermediate scaleCompensation nodes never zero out child
+  // offsets). Measured once off the bind pose.
+  root.updateWorldMatrix(true, true)
+  const localDir = (frameBone, fromBone, toBone) => {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Quaternion()
+    fromBone.getWorldPosition(a)
+    toBone.getWorldPosition(b)
+    frameBone.getWorldQuaternion(q)
+    const d = b.sub(a)
+    return d.lengthSq() > 1e-12 ? d.normalize().applyQuaternion(q.invert()) : null
   }
-  if (bones.shldL && bones.shldR) {
-    bones.chestLat = bones.shldL.position.clone().sub(bones.shldR.position).normalize()
+  if (bones.hips && bones.hipL && bones.hipR) {
+    bones.hipLat = localDir(bones.hips, bones.hipR, bones.hipL)
+  }
+  if (bones.spine2 && bones.shldL && bones.shldR) {
+    bones.chestLat = localDir(bones.spine2, bones.shldR, bones.shldL)
+  }
+  if (bones.head) {
+    // Head bone's local "crown up" axis, derived from the model root's +Y in bind pose.
+    const rQ = new THREE.Quaternion(), hQ = new THREE.Quaternion()
+    root.getWorldQuaternion(rQ)
+    bones.head.getWorldQuaternion(hQ)
+    bones.headUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rQ).applyQuaternion(hQ.invert()).normalize()
   }
 
   if (log) {
@@ -355,7 +390,11 @@ function findBones(root, log = false) {
  * spine is held in the BODY's frame, not the pelvis's: see _holdUpper.
  */
 function upperHold(bones, clip) {
-  if (!clip || !bones.spine || bones.spine.parent !== bones.hips) return null
+  if (!clip || !bones.spine || !bones.hips) return null
+  // Walk ancestors so intermediate scaleCompensation nodes between hips and spine work.
+  let p = bones.spine.parent
+  while (p && p !== bones.hips) p = p.parent
+  if (p !== bones.hips) return null
   const first = new Map()
   for (const t of clip.tracks) {
     const dot = t.name.lastIndexOf('.')
@@ -375,7 +414,7 @@ function findHand(root) {
   root.traverse(o => {
     if (hand || !o.isBone) return
     const n = o.name.toLowerCase()
-    if (n.includes('righthand') || n === 'hand_r' || n.includes('hand.r')) hand = o
+    if (n.includes('righthand') || n === 'hand_r' || n.includes('hand.r') || /_r_hand(_\d+)?$/.test(n)) hand = o
   })
   return hand
 }
