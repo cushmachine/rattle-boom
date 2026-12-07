@@ -294,6 +294,10 @@ BR.preRender = dt => {
   }
   pilotStep(dt)
   if (cine.shot) {
+    // The start screen shifts the view off-centre (main.js showMenu, which sets
+    // it once and caches it, before this hook can run): our camera owns the
+    // whole frame, whenever the shot started.
+    camera.clearViewOffset()
     cine.camGame = 0
     cine.shot.update(dt)
     // The game hides your own body from its camera while you zoom (main.js
@@ -816,7 +820,6 @@ SHOTS.seq = o => {
 cine.setShot = async spec => {
   cine.shot?.end?.()
   cine.hudOpacity = 1
-  camera.clearViewOffset()
   cine.shot = spec ? SHOTS[spec.type](spec) : null
   if (spec?.me != null) BR.player.mesh.visible = !!spec.me
   await cine.shot?.ready

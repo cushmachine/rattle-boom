@@ -3,3 +3,4 @@ node_modules/
 dist/
 .wrangler/
 .claude/
+tools/trailer/v5/*.json

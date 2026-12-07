@@ -9,8 +9,12 @@
 // far left or right as it looks. The guns are layered the way src/audio.js
 // layers them (the same files, rates and gains from its BANK and CFG); the
 // pistol and the kill reward are its synths, transcribed.
+//
+// A take with `clip: { src, in }` is gameplay footage with its own sound: its
+// audio (from `in`, for `frames`/60 s) is laid at the take's T, and the score
+// ducks under it. mix.clipGain (default 1) and mix.clipDuck (dB, default -8).
 import { createRequire } from 'node:module'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
@@ -22,17 +26,37 @@ const [planPath, musicPath, outPath] = process.argv.slice(2)
 const plan = JSON.parse(readFileSync(planPath, 'utf8'))
 const SFX = join(here, '../../assets/sfx')
 
-const LEN = 30, FPS = 60
+const FPS = 60
+const LEN = plan.takes.reduce((n, t) => n + t.frames, 0) / FPS // edit.mjs cuts the takes end to end
 // Where the score has the room to itself: before the first shot that matters,
 // and from the boom that carries the end card. The plan can move both, and
 // say when the slow motion lifts the score again (mix.lift).
 const QUIET_UNTIL = plan.mix?.quietUntil ?? 12.5 - 2 / 60
 const TITLE_AT = plan.mix?.titleAt ?? 25
 const LIFT = plan.mix?.lift ?? 22.5
+// Recorded game audio is already at the game's own level, so it goes in at unity
+// next to the score; the score gives way by 8 dB under it so the guns read.
+const CLIP_GAIN = plan.mix?.clipGain ?? 1
+const CLIP_DUCK = Math.pow(10, (plan.mix?.clipDuck ?? -8) / 20)
 
 // ------------------------------------------------------------ the cue sheet
-const cues = []
+// A take starts where edit.mjs puts it: after every earlier take's frames, in T
+// order. T itself is a beat time that whole frames only round to.
+const start = new Map()
+for (let f = 0, k = 0, ts = [...plan.takes].sort((a, b) => a.T - b.T); k < ts.length; f += ts[k++].frames) start.set(ts[k], f / FPS)
+const cues = [], clips = []
 for (const take of plan.takes) {
+  const T = start.get(take)
+  if (take.clip) {
+    if (!existsSync(take.clip.src)) throw new Error(`clip ${take.name}: no such file ${take.clip.src}`)
+    // Its own audio through a WAV beside the output; a clip with no audio stream just fails the extract.
+    const wav = `${outPath}.clip-${take.name}.wav`
+    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(take.clip.in ?? 0), '-t', String(take.frames / FPS), '-i', take.clip.src,
+      '-vn', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', wav], { encoding: 'utf8' })
+    if (r.status === 0) { clips.push({ t: T, dur: take.frames / FPS, wav: readFileSync(wav).toString('base64') }); unlinkSync(wav) }
+    else console.log(`clip ${take.name}: no audio (${r.stderr.trim().split('\n').at(-1)})`)
+    continue
+  }
   // (A take that carries the end card still has a fight in it before the
   // card: TITLE_AT below is what keeps the gunfire off the card.)
   const dir = join(take.dir ?? plan.out, 'takes') // take.dir: a take shot under another plan
@@ -42,7 +66,7 @@ for (const take of plan.takes) {
   const focus = take.sfxFocus ?? null // in slow motion only these bodies make a sound
   for (const e of ev) {
     if (e.i < 0 || e.i >= take.frames) continue
-    const t = take.T + e.i / FPS
+    const t = T + e.i / FPS
     if (t < QUIET_UNTIL - 1e-6 || t >= TITLE_AT) continue
     const speed = msAt(take, e.i) / (1000 / 60)
     const slow = speed < 0.98
@@ -65,6 +89,7 @@ for (const take of plan.takes) {
   }
 }
 cues.sort((a, b) => a.t - b.t)
+console.log(`${clips.length} clips`)
 console.log(`${cues.length} cues:`, Object.entries(cues.reduce((m, c) => (m[c.kind] = (m[c.kind] ?? 0) + 1, m), {})).map(([k, n]) => `${k} ${n}`).join(', '))
 
 /** Loudness and pan of a sound at `p` heard from the lens [x,y,z,qx,qy,qz,qw]. */
@@ -102,7 +127,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const page = await browser.newPage()
 page.on('pageerror', e => console.log('[page error]', e.message))
 await page.setContent('<html><body></body></html>')
-const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT }) => {
+const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK }) => {
   const SR = 48000
   const ctx = new OfflineAudioContext(2, LEN * SR, SR)
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
@@ -136,7 +161,31 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
   mg.gain.linearRampToValueAtTime(0.85, LIFT + 0.1)
   mg.gain.setValueAtTime(0.85, TITLE_AT - 0.02)
   mg.gain.linearRampToValueAtTime(1, TITLE_AT)
-  mus.connect(mg).connect(master)
+  // The clips: their own sound at their place on the timeline, the score ducked under each window.
+  const dk = ctx.createGain()
+  // One duck per run of clips: back-to-back clips (a whole gameplay section)
+  // would otherwise interleave their ramps and pop the score up at every cut.
+  const runs = []
+  for (const c of clips.sort((a, b) => a.t - b.t)) {
+    const last = runs.at(-1)
+    if (last && c.t <= last.end + 0.2) last.end = Math.max(last.end, c.t + c.dur)
+    else runs.push({ t: c.t, end: c.t + c.dur })
+  }
+  for (const r of runs) {
+    dk.gain.setValueAtTime(1, Math.max(0, r.t - 0.1))
+    dk.gain.linearRampToValueAtTime(CLIP_DUCK, r.t)
+    dk.gain.setValueAtTime(CLIP_DUCK, r.end)
+    dk.gain.linearRampToValueAtTime(1, r.end + 0.1)
+  }
+  for (const c of clips) {
+    const s = ctx.createBufferSource(); s.buffer = await ctx.decodeAudioData(b64(c.wav))
+    // 4 ms in and out: a cut lands mid-waveform, often mid-gunshot, and would click.
+    const g = ctx.createGain(), e = c.t + c.dur
+    g.gain.setValueAtTime(0, c.t); g.gain.linearRampToValueAtTime(CLIP_GAIN, c.t + 0.004)
+    g.gain.setValueAtTime(CLIP_GAIN, e - 0.004); g.gain.linearRampToValueAtTime(0, e)
+    s.connect(g).connect(master); s.start(c.t); s.stop(e)
+  }
+  mus.connect(mg).connect(dk).connect(master)
   mus.start(0)
 
   // Effects bus: dry plus a send into the room.
@@ -242,7 +291,7 @@ const out = await page.evaluate(async ({ cues, samples, music, LEN, QUIET_UNTIL,
   const res = await ctx.startRendering()
   const enc = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   return { L: enc(res.getChannelData(0)), R: enc(res.getChannelData(1)), sr: SR }
-}, { cues, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT })
+}, { cues, clips, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK })
 await browser.close()
 
 const L = new Float32Array(new Uint8Array(Buffer.from(out.L, 'base64')).buffer)
