@@ -72,8 +72,9 @@ function showGuns(root) {
 // in — head and neck whipped along the shot, the spine bent with it, arms and
 // legs left behind by the shove and by the sudden spin — and then every joint
 // springs, a little past, into the posture a body takes when nothing holds it
-// up (FLOAT). One damped spring per joint, no physics library: a spring is
-// all the eye reads, and twenty of them cost nothing.
+// up (FLOAT, drawn anew for each body). One damped spring per joint, no
+// physics library: a spring is all the eye reads, and twenty of them cost
+// nothing.
 //
 //   end   the joint the segment runs to: what the shot and the spin push on.
 //         null is the crown of the head, a hand's fingers or a foot's toes
@@ -107,14 +108,23 @@ const LIMP = [
   ['footR',  null,      0.9, -0.3,   0.1,  40],
 ]
 // Where it all relaxes to, in degrees: the neutral body posture astronauts
-// drift into asleep (NASA's), eased. Laid on the standing clip's first frame,
-// squared up, about the body's own axes (pose.js flex): spine curled, chin
-// down, thighs up and a little apart, toes pointed, upper arms out and up in
-// front, wrists dropped. Knee and elbow are the hinges' own bends.
-const FLOAT = { curl: 15, nod: 20, hip: 45, splay: 8, ankle: 15, armOut: 45, armUp: 30, wrist: 55, knee: 55, elbow: 80 }
+// drift into asleep (NASA's), but drawn fresh for every corpse from these
+// ranges, because a single posture put every body down the same way. Laid on
+// the standing clip's first frame, squared up, about the body's own axes
+// (pose.js flex). The body: curl bends the spine forward (negative arches the
+// back), nod the chin down, twist turns the spine about the body's up, lean
+// tips it about its forward, turn swings the head about up. Each limb is drawn
+// for each side on its own, so left and right differ: hip is the thigh lifted,
+// splay the thigh out, ankle the toes pointed, armOut the upper arm out from
+// the side, armUp the upper arm swung forward (negative: behind), both off
+// the chest, wrist the hand dropped. Knee and elbow are the hinges' own bends.
+const FLOAT = { curl: [-10, 35], nod: [-15, 35], twist: [-25, 25], lean: [-15, 15], turn: [-40, 40] }
+const FLOAT_SIDE = {
+  hip: [10, 85], splay: [0, 20], knee: [15, 120], ankle: [0, 35],
+  armOut: [15, 80], armUp: [-45, 75], elbow: [20, 130], wrist: [35, 75],
+}
 const DEG = Math.PI / 180
 const SPINE = ['spine', 'spine1', 'spine2']
-const FLOATS = new WeakMap() // clip -> { q: role -> local rotation, h: hinge role -> bend axis }
 const _qa = new THREE.Quaternion()
 const _qb = new THREE.Quaternion()
 const _w = new THREE.Vector3() // the corpse's spin, in its own frame
@@ -157,24 +167,22 @@ function tipOf(b) {
 /**
  * The posture each joint relaxes into, as local rotations: the standing
  * clip's first frame, squared up the way the tuck squares it (the clip stands
- * bladed), then FLOAT laid on with pose.js's turns. Built once per clip on
- * the first corpse and left as it found it; every body that wears the clip
- * gets the same. Also the bend axis of each hinge as that clip bends it, for a
+ * bladed), then this corpse's drawn posture `fv` (FLOAT) laid on with pose.js's
+ * turns. Built for each corpse, as it depends on the draws, and left as it
+ * found it. Also the bend axis of each hinge as that clip bends it, for a
  * knee or elbow that died dead straight and so has none of its own.
  */
-function floatPose(B, byName, m, root, bones, clip) {
-  let f = FLOATS.get(clip)
-  if (f) return f
+function floatPose(B, byName, m, root, bones, clip, fv) {
   // Every bone the clip moves, not only ours: the pelvis and the twist bones
-  // between our joints would otherwise bring the first corpse's death into
-  // every corpse after it.
+  // between our joints would otherwise bring the corpse's death into the
+  // posture.
   const first = []
   for (const t of clip.tracks) {
     const dot = t.name.lastIndexOf('.'), o = byName.get(t.name.slice(0, dot))
     if (o && t.name.slice(dot + 1) === 'quaternion') first.push([o, t.values])
   }
   // Put back afterwards: those, and every joint bent below whether the clip
-  // moves it or not, or this first corpse keeps the posture it builds.
+  // moves it or not, or this corpse keeps the posture it builds.
   const kept = [...new Set([...first.map(([o]) => o), ...Object.values(B)])].filter(Boolean).map(o => [o, o.quaternion.clone()])
   // Each upper arm's line in its own frame, shoulder to elbow: fixed by the rig.
   m.updateMatrixWorld(true)
@@ -186,31 +194,44 @@ function floatPose(B, byName, m, root, bones, clip) {
   flex(B.hips, yawOf(B.hips, bones.hipLat, root), root, TUCK_UP)
   const chest = yawOf(B.spine2, bones.chestLat, root) / 3
   for (const r of SPINE) flex(B[r], chest, root, TUCK_UP)
+  const square = rotIn(B.spine2, root, new THREE.Quaternion())
 
-  for (const r of SPINE) flex(B[r], -FLOAT.curl * DEG / 3, root)
-  flex(B.neck, -FLOAT.nod * DEG / 2, root); flex(B.head, -FLOAT.nod * DEG / 2, root)
+  // The head turns first, while it is upright: after the curl and the nod the
+  // body's up runs out through an ear, and the same turn is a roll.
+  flex(B.head, fv.turn * DEG, root, TUCK_UP)
+  // The spine's three bones share each turn, as the tuck's do.
+  for (const r of SPINE) {
+    flex(B[r], -fv.curl * DEG / 3, root)
+    flex(B[r], fv.twist * DEG / 3, root, TUCK_UP)
+    flex(B[r], fv.lean * DEG / 3, root, TUCK_FWD)
+  }
+  flex(B.neck, -fv.nod * DEG / 2, root); flex(B.head, -fv.nod * DEG / 2, root)
+  // What the curl, twist and lean did to the chest: the arms are drawn against
+  // it, not the hips, or a curled back throws an arm swung behind it past
+  // where a shoulder goes.
+  const bent = rotIn(B.spine2, root, new THREE.Quaternion()).multiply(square.invert())
   // Out, then up, as the tuck does it and for its reason: up first and the
   // outward turn only spins the thigh about its own length.
-  flex(B.hipL, FLOAT.splay * DEG, root, TUCK_FWD); flex(B.hipR, -FLOAT.splay * DEG, root, TUCK_FWD)
-  flex(B.hipL, FLOAT.hip * DEG, root); flex(B.hipR, FLOAT.hip * DEG, root)
-  flex(B.footL, -FLOAT.ankle * DEG, root); flex(B.footR, -FLOAT.ankle * DEG, root)
+  flex(B.hipL, fv.L.splay * DEG, root, TUCK_FWD); flex(B.hipR, -fv.R.splay * DEG, root, TUCK_FWD)
+  flex(B.hipL, fv.L.hip * DEG, root); flex(B.hipR, fv.R.hip * DEG, root)
+  flex(B.footL, -fv.L.ankle * DEG, root); flex(B.footR, -fv.R.ankle * DEG, root)
   // The upper arms are aimed, not turned: the clip already carries them
   // forward to its rifle, and a turn on top of that lifts them level and
   // stands the forearms straight up. The least swing onto the line keeps the
   // clip's twist, so the elbows still bend forward.
-  const out = FLOAT.armOut * DEG, up = FLOAT.armUp * DEG
   for (const [r, side, a] of arms) {
     if (!a) continue
+    const { armOut, armUp } = fv[r.slice(-1)], out = armOut * DEG, up = armUp * DEG
     const now = a.clone().applyQuaternion(rotIn(B[r], root, _qa))
-    const want = _c.set(side * Math.sin(out), -Math.cos(out) * Math.cos(up), -Math.cos(out) * Math.sin(up))
+    const want = _c.set(side * Math.sin(out), -Math.cos(out) * Math.cos(up), -Math.cos(out) * Math.sin(up)).applyQuaternion(bent)
     const axis = now.clone().cross(want)
     if (axis.lengthSq() > 1e-12) flex(B[r], now.angleTo(want), root, axis.normalize())
   }
   // Wrists dropped. A hand held level on its forearm is a hand holding the gun
   // on the aim: with the arms up in front, that read as a man still aiming.
-  flex(B.handL, -FLOAT.wrist * DEG, root); flex(B.handR, -FLOAT.wrist * DEG, root)
+  flex(B.handL, -fv.L.wrist * DEG, root); flex(B.handR, -fv.R.wrist * DEG, root)
 
-  f = { q: new Map(), h: new Map() }
+  const f = { q: new Map(), h: new Map() }
   m.updateMatrixWorld(true)
   inv = new THREE.Matrix4().copy(m.matrixWorld).invert()
   LIMP.forEach(([r, end, , , , lim], n) => {
@@ -221,7 +242,6 @@ function floatPose(B, byName, m, root, bones, clip) {
     if (Array.isArray(lim) && up && B[end] && bendAt(up, b, B[end], m, inv, h) > 5 * DEG) f.h.set(r, h.normalize())
   })
   for (const [o, was] of kept) o.quaternion.copy(was)
-  FLOATS.set(clip, f)
   return f
 }
 
@@ -484,15 +504,23 @@ export class Fx {
 
   /**
    * The limp body's springs (LIMP), one per joint the rig has, wound from the
-   * pose it died in toward FLOAT with the kill's shove and spin already in
-   * them. Null for a body with no rig: the block figure tumbles stiff.
+   * pose it died in toward its drawn posture (FLOAT) with the kill's shove and
+   * spin already in them. Null for a body with no rig: the block figure tumbles stiff.
    * Each joint `{ bone, ... }`: hinges carry their bend `t` and
    * its target `tT`, the rest the target `T` and their rotation off it `r`,
    * which comes to rest at this corpse's scatter `b`.
    */
   _limp(player, m, dir, axis, spin) {
     // The same draws for every kill, rig or none: the trailer seeds the stream.
-    // Per joint: how hard the shot takes it, and which way its posture strays.
+    // The posture this body comes to rest in (FLOAT), then per joint: how hard
+    // the shot takes it, and which way its posture strays. None of it reads
+    // the kill's shove or spin, so a body thrown nothing rests in the same pose.
+    const draw = ([lo, hi]) => lo + (hi - lo) * Math.random()
+    const fv = { L: {}, R: {} }
+    for (const k in FLOAT) fv[k] = draw(FLOAT[k])
+    for (const side of ['L', 'R']) {
+      for (const k in FLOAT_SIDE) fv[side][k] = draw(FLOAT_SIDE[k])
+    }
     const luck = LIMP.map(() => [0.6 + 0.8 * Math.random(), 2 * Math.random() - 1, 2 * Math.PI * Math.random()])
     const bones = player.model?.bones
     if (!bones?.hips?.isBone) return null
@@ -503,7 +531,7 @@ export class Fx {
     let root = B.hips
     while (root.parent && root.parent !== m) root = root.parent
     const clip = player.model.actions?.attached?.getClip()
-    const fl = clip ? floatPose(B, byName, m, root, bones, clip) : null
+    const fl = clip ? floatPose(B, byName, m, root, bones, clip, fv) : null
     m.updateMatrixWorld(true)
     const inv = new THREE.Matrix4().copy(m.matrixWorld).invert()
 
@@ -559,7 +587,7 @@ export class Fx {
         j.t0 = t0
         j.lo = lim[0] * DEG; j.hi = lim[1] * DEG
         j.t = Math.min(j.hi, Math.max(j.lo, t0))
-        j.tT = (knee ? FLOAT.knee : FLOAT.elbow) * DEG
+        j.tT = fv[role.slice(-1)][knee ? 'knee' : 'elbow'] * DEG
       } else {
         j.T = fl?.q.get(role) ?? j.q0
         // Off its posture, as a rotation vector in its parent's frame.

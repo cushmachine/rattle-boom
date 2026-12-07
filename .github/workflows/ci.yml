@@ -24,6 +24,9 @@ jobs:
             node --check "$f"
           done
 
+      - name: Pilot model clips loop whole
+        run: node tools/asset-check.mjs
+
       - name: Production build
         run: npm run build
 

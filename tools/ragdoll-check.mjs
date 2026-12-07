@@ -13,8 +13,12 @@
 //            knees have each turned 3+ degrees off the death pose
 //   settle   at 1.5 s no joint turns faster than 15 deg/s and each is within
 //            12 deg of where a corpse with no kick and no spin comes to rest;
-//            that rest is afloat: knees 50-60 deg, elbows 75-100, thighs 30-65
-//            off the pelvis, upper arms forward of the chest
+//            that rest is the posture its draws asked for: knees and elbows
+//            inside FLOAT's ranges (fx.js), thighs a sensible way off the pelvis
+//   variety  six seeds come to rest in postures that differ pairwise, over
+//            the major joints, by 12+ deg on average
+//   arms     over 24 seeds no upper arm rests more than 65 deg behind the
+//            chest: about as far back as a shoulder goes
 //   sane     every frame: finite, unit quaternions, no bone's scale touched,
 //            knees and elbows bent between 0 and 150 deg the way they bend;
 //            a limb that died straight bends the same way (within 30 deg) as
@@ -202,17 +206,12 @@ try {
     RC.CFG.limpKick = limpKick; RC.CFG.limpSpin = limpSpin
     out.near = {}
     for (const k of RC.roles) if (rest.B[k]) out.near[k] = RC.angle(out.q[k], rest.B[k].quaternion)
-    // The rest pose, measured: hinges, thighs off the pelvis, upper arms off the chest.
+    // The rest pose, measured: hinges and thighs off the pelvis.
     const B = rest.B, T = RC.THREE, w = o => o.getWorldPosition(new T.Vector3())
     out.restBend = RC.bends(B, rest.axes)
     const hips = w(B.hipL).add(w(B.hipR)).multiplyScalar(0.5)
     const pelvisUp = w(B.spine).sub(hips).normalize()
-    // The chest's forward: its up crossed with its right (+X right, +Y up, -Z ahead).
-    const chestUp = w(B.neck).sub(w(B.spine2)).normalize()
-    const chestRight = w(B.armR).sub(w(B.armL)).normalize()
-    const chestFwd = new T.Vector3().crossVectors(chestUp, chestRight).normalize()
     out.thigh = ['hipL', 'hipR'].map(r => w(B[r.replace('hip', 'knee')]).sub(w(B[r])).normalize().angleTo(pelvisUp.clone().negate()) * RC.D)
-    out.armFwd = ['armL', 'armR'].map(r => w(B[r.replace('arm', 'fore')]).sub(w(B[r])).normalize().dot(chestFwd))
     RC.clear()
     return out
   })
@@ -228,12 +227,42 @@ try {
     const worst = Object.entries(main.near).sort((a, b) => b[1] - a[1])
     return [worst[0][1] < 12, Object.fromEntries(worst.slice(0, 5).map(([k, v]) => [k, +v.toFixed(1)]))]
   })
-  await check('settle: the rest pose is afloat (knees 50-60, elbows 75-100, thighs 30-65 off the pelvis, upper arms forward)', async () => {
+  await check('settle: the rest pose is the one drawn (knees 12-125, elbows 17-135, thighs 0-130 off the pelvis)', async () => {
     const { kneeL, kneeR, foreL, foreR } = main.restBend
-    const ok = [kneeL, kneeR].every(v => v >= 50 && v <= 60) && [foreL, foreR].every(v => v >= 75 && v <= 100) &&
-      main.thigh.every(v => v >= 30 && v <= 65) && main.armFwd.every(v => v > 0.2)
-    return [ok, { knee: [kneeL, kneeR].map(v => +v.toFixed(1)), elbow: [foreL, foreR].map(v => +v.toFixed(1)), thigh: main.thigh.map(v => +v.toFixed(1)), armFwd: main.armFwd.map(v => +v.toFixed(2)) }]
+    const ok = [kneeL, kneeR].every(v => v >= 12 && v <= 125) && [foreL, foreR].every(v => v >= 17 && v <= 135) &&
+      main.thigh.every(v => v >= 0 && v <= 130)
+    return [ok, { knee: [kneeL, kneeR].map(v => +v.toFixed(1)), elbow: [foreL, foreR].map(v => +v.toFixed(1)), thigh: main.thigh.map(v => +v.toFixed(1)) }]
   })
+  await check('variety: six seeds rest in postures 12+ deg apart, averaged over the major joints', () => page.evaluate(MAJOR => {
+    const rests = [11, 22, 33, 44, 55, 66].map(seed => {
+      const r = RC.run([0, 0, 1], { frames: 138, seed })
+      const q = RC.quats(r.c, r.B)
+      RC.clear()
+      return q
+    })
+    let least = 1e9
+    for (let i = 0; i < rests.length; i++) for (let j = i + 1; j < rests.length; j++) {
+      const mean = MAJOR.reduce((t, k) => t + RC.angle(rests[i][k], rests[j][k]), 0) / MAJOR.length
+      least = Math.min(least, mean)
+    }
+    return [least >= 12, { leastPair: +least.toFixed(1) }]
+  }, MAJOR))
+  await check('arms: over 24 seeds no upper arm rests more than 65 deg behind the chest', () => page.evaluate(() => {
+    const T = RC.THREE, w = o => o.getWorldPosition(new T.Vector3())
+    let worst = -90
+    for (let seed = 1; seed <= 24; seed++) {
+      const { B } = RC.run([0, 0, 1], { frames: 138, seed: seed * 7919 })
+      // The chest's forward: its up crossed with its right (+X right, +Y up, -Z ahead).
+      const up = w(B.neck).sub(w(B.spine2)).normalize(), right = w(B.armR).sub(w(B.armL)).normalize()
+      const fwd = new T.Vector3().crossVectors(up, right).normalize()
+      for (const r of ['armL', 'armR']) {
+        const arm = w(B[r.replace('arm', 'fore')]).sub(w(B[r])).normalize()
+        worst = Math.max(worst, Math.asin(Math.max(-1, Math.min(1, -arm.dot(fwd)))) * RC.D)
+      }
+      RC.clear()
+    }
+    return [worst <= 65, { furthestBehind: +worst.toFixed(1) }]
+  }))
   await check('sane: 1.5 s at 1/60: finite, unit quaternions, no scale touched, hinges 0-150 deg the right way', async () => {
     const s = main.sane
     return [s.nan === 0 && s.norm < 1e-5 && !s.scaled.length && !s.out.length && Object.values(main.bent).every(v => v > 8), { ...s, deathBend: main.bent }]

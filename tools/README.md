@@ -14,10 +14,14 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `check-teams.mjs` — Verifies team balancing, host settings debounce, map switching, and round lifecycle.
 - `class-sim.mjs` — Headless weapon/class TTK and balance simulation.
 
+### Asset Checks (Node 22+, no browser; runs in CI)
+- `asset-check.mjs` — Verifies every pilot model clip's tracks end together, so a loop never plays its stride and then stands still.
+
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
 - `maps-check.mjs` — Tests wall landings, seam/rim crawling, 40,000-sample seat continuity, map-specific sightlines/bounds, and ordered map-switch determinism (`ONLY=<map>` filters to one map).
 - `land.mjs` — Measures landing settle times and camera roll rates.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
+- `pose-check.mjs` — Verifies every gun lies on the aim at every pitch, standing and walking, the aim cap, and that the walk keeps striding.
 - `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies and disposal.
 - `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.

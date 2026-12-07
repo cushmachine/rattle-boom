@@ -84,9 +84,9 @@ export const CFG = {
   headWeld: 6,            // deg of chin-down on top of looking down the aim: the
                           // cheek on the stock. Was aimHead's job, stacked on a
                           // head that was already looking at the floor
-  aimTurn: 55,            // cap on the measured turn that lands the barrel on the
-                          // aim. The aim is free and can sit behind you; no
-                          // shoulder goes that far, so past this the gun lags
+  aimTurn: 90,            // deg a shouldered barrel may point off the way the
+                          // body faces. The body turns to face the aim and the
+                          // look stops at 88, so in play the gun lands on it
   aimRise: 16,            // 1/s while the trigger is down. Fast — this is a snap
   aimFall: 3.2,           // 1/s settling back. Slow, and the asymmetry is the feel
   supportReach: 25,       // deg the support shoulder rolls forward before the left
@@ -566,7 +566,7 @@ export const TUNABLES = [
   ['aimCross',       0,   80,  1],
   ['aimReach',       0,   110, 1],
   ['aimHead',        0,   50,  1],
-  ['aimTurn',        0,   90,  1],
+  ['aimTurn',        0,   180, 1],
   ['standTall',    -20,   30,  1],
   ['headLook',       0,   1,   0.05],
   ['headWeld',     -20,   30,  1],

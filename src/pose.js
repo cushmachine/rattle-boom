@@ -136,9 +136,9 @@ P._poseModel = function (dt) {
   // the arms, so the gun stays up and on the aim through a jump as well.
   //
   // Carry and trigger are the LOUDER of the two, never the sum: they are one
-  // pose at two weights, and adding them would fold the elbow twice and put the
-  // measured barrel correction past its own cap. So walking shoulders the rifle
-  // and firing takes it the rest of the way, with no seam where they meet.
+  // pose at two weights, and adding them would fold the elbow twice and turn the
+  // barrel past the aim. So walking shoulders the rifle and firing takes it the
+  // rest of the way, with no seam where they meet.
   this._shoulder(Math.max(CFG.readyAim, this.pose.carry, this.pose.aim))
   // Last, the hands and the head: built round the barrel for a gun held in the
   // shoulder, or the pistol's and the support hand's own steps for the rest.
@@ -265,7 +265,7 @@ const GRIP_CURL = 25 * Math.PI / 180   // each finger joint closed round the gri
  * _shoulder leaves the firing hand 0.2 m out to the right of the shoulder and
  * level with it. A short butt hides that; the shotgun's stuck out behind the
  * elbow. So this takes one thing from _shoulder, the line the barrel lies on —
- * the aim, or as far round to it as aimTurn let the gun come — and builds the
+ * the aim, or as far off the way the body faces as aimTurn lets it — and builds the
  * rest of the upper body on that line: chest, gun, arms, head. Built on the
  * line and not added to the stance, it is the SAME hold at every aim, standing,
  * running and in the tuck; only the waist bends to meet it.
@@ -363,6 +363,8 @@ const _wantDir = new THREE.Vector3()
 const _fix = new THREE.Vector3()
 const _toPose = new THREE.Quaternion()
 const _swing = new THREE.Quaternion()
+const _front = new THREE.Vector3()
+const _cut = new THREE.Quaternion()
 
 /**
  * Curl up and present your legs, the shield posture the whole design rests on:
@@ -434,7 +436,10 @@ P._tuck = function (w) {
 // rather than at the firing shoulder. Chest-heavy on purpose: turning the torso
 // carries both arms and the head round together, which is what a man tracking a
 // target actually does, where all of it at the shoulder tears the support hand
-// off the foregrip and leaves the head looking somewhere else.
+// off the foregrip and leaves the head looking somewhere else. Split down the
+// back, so it bends rather than kinks: aimed down a wall the turn is over 100
+// deg, and on one bone that folded the chest in two. Turns about one axis add,
+// so the barrel lands where it did.
 const AIM_CHEST_SHARE = 0.62
 
 /**
@@ -489,7 +494,7 @@ P._shoulder = function (w) {
   turn(b.neck, -CFG.aimHead * D * 0.6); turn(b.head, -CFG.aimHead * D * 0.4)
   turn(b.shldR, -CFG.aimFlare * D * 0.25, TUCK_FWD)
 
-  if (!b.spine2 || !b.armR) return
+  if (!b.spine1 || !b.spine2 || !b.armR) return
 
   // Where the barrel points NOW, walked up the bone chain rather than read off a
   // world matrix: same walk `flex` does, and it needs no matrix update mid-pose.
@@ -507,16 +512,27 @@ P._shoulder = function (w) {
   // which is the body turned by modelYaw.
   _toPose.copy(this.orient).multiply(root.quaternion).invert()
   _wantDir.copy(this.shotAim ?? this.aimDir).applyQuaternion(_toPose).normalize()
+  // Capped off the way the BODY faces, never off where the stance left the
+  // barrel: no shoulder points a gun behind you. Past the cap the barrel stops
+  // at it, on the way to the aim, which is honest — the shot itself is cast
+  // from the body, not the gun. Capping the turn instead counted from the
+  // clip's shouldered shape, which is a rig's own: the pilot's points the
+  // barrel high, and a 55 deg turn left it 24 deg over a level aim and 64 off
+  // one down a wall (2026-12-07).
+  _front.copy(FWD).applyQuaternion(_swing.copy(root.quaternion).invert())
+  const off = _front.angleTo(_wantDir), cap = CFG.aimTurn * Math.PI / 180
+  if (off > cap) {
+    _cut.identity().slerp(_swing.setFromUnitVectors(_front, _wantDir), cap / off)
+    _wantDir.copy(_front).applyQuaternion(_cut)
+  }
 
   _swing.setFromUnitVectors(_barrel, _wantDir)
   let ang = 2 * Math.atan2(Math.hypot(_swing.x, _swing.y, _swing.z), _swing.w)
   if (ang < 1e-4) return
   _fix.set(_swing.x, _swing.y, _swing.z).normalize()
-  // Capped, because the aim is free: it can sit behind you while you crawl the
-  // other way, and no shoulder turns that far. Past the cap the barrel lags the
-  // aim, which is honest — the shot itself is cast from the body, not the gun.
-  ang = Math.min(ang, CFG.aimTurn * Math.PI / 180) * w
-  turn(b.spine2, ang * AIM_CHEST_SHARE, _fix)
+  ang *= w
+  turn(b.spine1, ang * AIM_CHEST_SHARE / 2, _fix)
+  turn(b.spine2, ang * AIM_CHEST_SHARE / 2, _fix)
   turn(b.armR, ang * (1 - AIM_CHEST_SHARE), _fix)
 }
 
