@@ -273,10 +273,13 @@ try {
   })
   composer = new EffectComposer(renderer, rt)
   composer.addPass(new RenderPass(scene, camera))
-  // Threshold 0.95 lets HDR emissives (neon bars, gates, seams, lasers > 1.0)
-  // bloom crisply without bleeding onto lit stone faces; capped to 1x CSS res
-  // so 2x Retina displays skip ~75% of Gaussian blur fill-rate.
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.65, 0.95)
+  // A soft threshold: the high-pass ramps in from luminance 0.45 over 0.6, so
+  // cyan neon gets a tight halo, the white and amber bars a little more, and
+  // lit stone and plating stay out of it. A hard 0.95 cut let every bar through
+  // at full HDR strength and washed LATTICE white. Capped to 1x CSS res so 2x
+  // Retina displays skip ~75% of the Gaussian blur fill-rate.
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.45, 0.45)
+  bloomPass.highPassUniforms.smoothWidth.value = 0.6
   composer.addPass(bloomPass)
   composer.addPass(new OutputPass())
   composer.setSize(innerWidth, innerHeight)

@@ -210,7 +210,7 @@ export class World {
    * view. One size per room, because where a thick seam bar met a thinner
    * rim bar its end stuck out past the rim as a tick.
    */
-  _neon(edges, color = CYAN, boost = 1.75) {
+  _neon(edges, color = CYAN, boost = 1.3) {
     if (!edges.length) return
     const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
     const geo = new THREE.BoxGeometry(1, 1, 1)
@@ -305,7 +305,7 @@ export class World {
     }
     this.solids = solids
     // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams.
-    const mat = roomMaterial(0x88b4d4, 0.95)
+    const mat = roomMaterial(0x88b4d4, 0.7)
     const { walls, outline } = roomBoundary(solids, true)
     this.roomQuads = []
     for (const piece of walls) {
@@ -345,9 +345,9 @@ export class World {
         bucket(a, b)
       }
     }
-    this._neon(cyanEdges, CYAN, 1.75)
-    this._neon(midEdges, 0xe8f6ff, 1.85)
-    this._neon(amberEdges, AMBER, 1.75)
+    this._neon(cyanEdges, CYAN, 1.3)
+    this._neon(midEdges, 0xe8f6ff, 1.4)
+    this._neon(amberEdges, AMBER, 1.3)
     this._latticeHub(B)
 
     this.open = true
@@ -379,8 +379,8 @@ export class World {
       ring((u, v) => V(u, s * R, v))
       ring((u, v) => V(u, v, s * R))
     }
-    this._bars(edges, 0.55, 0xfff3d6, 1.95)
-    this.scene.add(new THREE.PointLight(0xeef6ff, 900, 95, 2))
+    this._bars(edges, 0.55, 0xfff3d6, 1.45)
+    this.scene.add(new THREE.PointLight(0xeef6ff, 315, 95, 2))
   }
 
   /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
@@ -560,7 +560,7 @@ export class World {
       const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
       const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
       const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
-      const mat = neonMaterial(color, 1.55)
+      const mat = neonMaterial(color, 1.15)
       const flat = () => [0, 0]
       const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
       this.scene.add(tread)
@@ -572,7 +572,7 @@ export class World {
   }
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
-  _bars(edges, T, color = CYAN, boost = 1.75) {
+  _bars(edges, T, color = CYAN, boost = 1.3) {
     if (!edges.length) return
     const geo = new THREE.BoxGeometry(1, 1, 1)
     const mat = neonMaterial(color, boost)
@@ -1963,15 +1963,15 @@ function inWheel(p, m) {
   return (Math.abs(p.z) <= c - m && Math.abs(p.x) <= Rc) || (Math.abs(p.x) <= c - m && Math.abs(p.z) <= Rc)
 }
 
-/** HDR unlit neon material: linear luminance > 1.0 so UnrealBloomPass blooms it cleanly. */
-function neonMaterial(hex, boost = 1.75) {
+/** Unlit neon, a little over 1.0 so the bloom's soft threshold gives it a tight halo. */
+function neonMaterial(hex, boost = 1.3) {
   const c = new THREE.Color(hex)
   c.multiplyScalar(boost)
   return new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false })
 }
 
 /** The rooms' plating: navy panels whose seams glow. */
-function roomMaterial(emissive = CYAN, emissiveIntensity = 1.55) {
+function roomMaterial(emissive = CYAN, emissiveIntensity = 1.15) {
   return new THREE.MeshStandardMaterial({
     map: panelTexture(),
     emissiveMap: seamTexture(),
