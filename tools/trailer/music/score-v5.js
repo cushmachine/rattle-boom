@@ -17,9 +17,10 @@ window.renderScore = async function renderScore(samples = {}) {
 
   // ===================================================================== SCORE
   // The picture, in bars (1.875 s): 1-6 four empty-map flyovers, a cut every 6 beats;
-  // 7-8 the cyan line-up, 9-10 the gold one, the last beat of 10 a break; 11-18 gameplay,
-  // a cut on every downbeat (the clips bring their own guns); 19-22 the end card, the title
-  // on the downbeat of 19.
+  // 7-8 the cyan line-up, 9-10 the gold one, the last beat of 10 a break; 11-16 gameplay,
+  // a cut on every downbeat (the clips bring their own guns); 17-18 the slow-motion hero
+  // moment, the whip at 30.9375 and the shotgun blast at 32.34375 (the take brings its own
+  // blast); 19-22 the end card, the title on the downbeat of 19.
   const D1 = 26, A1 = 33, Bb1 = 34, G1 = 31, D2 = 38, A2 = 45, C3s = 49
   const D3 = 50, E3 = 52, F3 = 53, G3 = 55, A3 = 57, Bb3 = 58, C4 = 60, D4 = 62, E4 = 64, F4 = 65
   const C5s = 73, D5 = 74, E5 = 76, F5 = 77, A5 = 81, D6 = 86, E6 = 88
@@ -29,6 +30,9 @@ window.renderScore = async function renderScore(samples = {}) {
   const LINE2 = at(9)                            // 15.0  gold line-up
   const BREAK = at(10, 3)                        // 18.28125
   const DROP = at(11)                            // 18.75
+  const HERO = at(17)                            // 30.0    the floor drops out
+  const WHIP = at(17, 2)                         // 30.9375 the camera whips onto the teammate
+  const BLAST = at(18, 1)                        // 32.34375 the slowed shotgun blast
   const ROLL = at(18, 2)                         // 32.8125
   const CARD = at(19)                            // 33.75
 
@@ -139,7 +143,7 @@ window.renderScore = async function renderScore(samples = {}) {
     node.gain.linearRampToValueAtTime(v, DROP)
   }
 
-  // ---- Bars 11-18: THE DROP, then v4's drumbeat under eight gameplay cuts -------
+  // ---- Bars 11-16: THE DROP, then v4's drumbeat under six gameplay cuts ---------
   braam(DROP, D1, 0.9, 2.6, { voicing: [12, 19, 24, 27, 31] })
   impact(DROP, 0.85)
   kick(DROP, 1.1)
@@ -159,27 +163,27 @@ window.renderScore = async function renderScore(samples = {}) {
   const kickTimes = []
   arpBus.gain.value = 0.7
   bassG.gain.value = 0.6
-  for (let b = 0; b < 8; b++) {
+  for (let b = 0; b < 6; b++) {
     const bar = 11 + b, c = chords[b % 4], t0 = at(bar), half2 = b >= 4
-    const fill = b === 3, rattle = b === 7 // bar 14: a fill into the second half; bar 18: the RATTLE
-    const stop = rattle ? 8 : (fill ? 12 : 16) // where the 16ths stop for the fill / the roll
+    const fill = b === 3 // bar 14: a fill into the second half
+    const stop = fill ? 12 : 16 // where the 16ths stop for the fill
     for (let s = 0; s < Math.min(stop, 15); s++) { // the last 16th rests: a breath before every cut
       const vel = s % 4 === 0 ? 1 : (s % 2 === 0 ? 0.78 : 0.62)
       bassNote(c.root + (pops[s] || 0), t0 + s * S16, S16, vel, { env: half2 ? 3000 : 2400 })
     }
-    subNote(c.sub, t0, rattle ? CARD - 0.02 : at(bar + 1), 0.2)
-    pad(c.pad, t0 - 0.02, rattle ? CARD - 0.04 : at(bar + 1) - 0.05,
+    subNote(c.sub, t0, at(bar + 1), 0.2)
+    pad(c.pad, t0 - 0.02, at(bar + 1) - 0.05,
       { att: 0.12, rel: 0.08, gain: half2 ? 0.13 : 0.11, cutoff: half2 ? 1900 : 1500, hpf: 200, dest: duck, hallS: 0.35 })
-    const kp = rattle ? [0, 4] : (fill ? [0, 4, 8] : (b % 2 ? kicksB : kicksA))
+    const kp = fill ? [0, 4, 8] : (b % 2 ? kicksB : kicksA)
     for (const s of kp) { const t = t0 + s * S16; if (b || s) kick(t, s % 8 === 0 ? 1 : 0.85, { dec: 0.28 }); kickTimes.push(t) }
     snare(t0 + 4 * S16, 1.7)
-    if (!fill && !rattle) snare(t0 + 12 * S16, 1.7)
+    if (!fill) snare(t0 + 12 * S16, 1.7)
     if (b % 4 === 1) snare(t0 + 15 * S16, 0.6, { hallS: 0.2 })
     if (b % 4 === 2) snare(t0 + 14 * S16, 0.5, { hallS: 0.2 })
     for (let s = 0; s < stop; s++) {
       hat(t0 + s * S16, 0.3 * [0.9, 0.35, 0.6, 0.4][s % 4], false, s % 2 ? 0.3 : -0.25)
     }
-    if (b) { hat(t0 + 2 * S16, 0.2, true, 0.4); if (!rattle) hat(t0 + 10 * S16, 0.2, true, -0.4) }
+    if (b) { hat(t0 + 2 * S16, 0.2, true, 0.4); hat(t0 + 10 * S16, 0.2, true, -0.4) }
     for (let s = 0; s < stop; s++) {
       const m = c.arp[pat[s]], vel = s % 4 === 0 ? 0.5 : 0.36
       arpNote(m + 12, t0 + s * S16, vel, { pan: s % 2 ? 0.45 : -0.45 })
@@ -193,19 +197,45 @@ window.renderScore = async function renderScore(samples = {}) {
       crash(t0, 0.6, 1.6, { hallS: 0.3, hugeS: 0.05 }); impact(t0, 0.65, { lpf: 1000, hugeS: 0.2, sub: 0.45 })
     }
     tom(t0 + 6 * S16, 68, 0.5, -0.3)
-    if (!fill && !rattle) tom(t0 + 14 * S16, 58, 0.42, 0.3)
+    if (!fill) tom(t0 + 14 * S16, 58, 0.42, 0.3)
   }
   braam(at(13), G1, 0.26, 1.2, { voicing: [12, 19, 24], hugeS: 0.2 })
-  braam(at(17), G1, 0.3, 1.2, { voicing: [12, 19, 24], hugeS: 0.2 })
   // bar 14 fill: toms, then snare 16ths into the second half
   ;[[8, 150, 0.7, -0.5], [9, 150, 0.6, -0.4], [10, 110, 0.72, 0], [11, 110, 0.64, 0.1], [12, 78, 0.85, 0.4], [14, 78, 0.78, 0.5]]
     .forEach(([s, f, v, p]) => tom(at(14) + s * S16, f, v, p))
   for (let s = 12; s < 16; s++) snare(at(14) + s * S16, 0.65 + 0.2 * (s - 12), { hallS: 0.3, pitch: 1 + 0.04 * (s - 12) })
   swellInto(at(15), 0.5, 0.3, { f0: 1200, f1: 10000 })
-  // the opening motif on the bells over the second half: v4's lead line, without the synth
+  // the opening motif on the bells from the last cut into the slow motion: v4's lead line, without
+  // the synth; the E on the cut, the D on the whip, the C# on bar 18
   ;[[A5, at(16), 0.62], [F5, at(16, 2), 0.58], [E5, at(17), 0.62], [D5, at(17, 2), 0.58], [C5s, at(18), 0.65]]
     .forEach(([m, t, v], i) => ping(m, t, v, { pan: i % 2 ? 0.1 : -0.1, hallS: 0.6, delayS: 0.3 }))
   sidechain(kickTimes, DROP - 0.05, CARD + 0.2)
+
+  // ---- Bars 17-18: the hero moment, slow motion; the score is not ducked here ----
+  // the floor drops out on the cut: no drums, no bass, no sub. The progression goes on at half
+  // speed, drenched: the iv under the whip, the V from bar 18 dissolving under the RATTLE, over
+  // the low D from the build.
+  pad(chords[2].pad, HERO, at(18) - 0.05, { att: 0.35, rel: 0.3, gain: 0.2, cutoff: 650, hallS: 0.4, hugeS: 0.8, lfo: 0.3 })
+  pad(chords[3].pad, at(18) - 0.2, ROLL, { att: 0.6, rel: CARD - ROLL - 0.1, gain: 0.2, cutoff: 750, hallS: 0.4, hugeS: 0.5, lfo: 0.3 })
+  {
+    const o = osc('sine', mtof(D1), HERO, CARD), g = ctx.createGain()
+    const o2 = osc('sine', mtof(D2), HERO, CARD, 3), g2 = ctx.createGain(); g2.gain.value = 0.5
+    o2.connect(g2); g2.connect(g)
+    g.gain.setValueAtTime(0, HERO)
+    g.gain.linearRampToValueAtTime(0.14, BLAST)
+    g.gain.setValueAtTime(0.14, ROLL)
+    g.gain.linearRampToValueAtTime(0, CARD - 0.05) // out under the RATTLE: the floor is clear for the BOOM
+    o.connect(g); route(g, { dest: mix })
+  }
+  // the whip: a swish from the whip, peaking as the head turns, falling as the teammate goes by
+  whoosh(WHIP, WHIP + 0.6, 0.55, { f0: 5000, f1: 300, pan0: -0.8, pan1: 0.8, hallS: 0.25, hugeS: 0.35 })
+  // the blast: the take brings the slowed shotgun; under it an intake of air, a slow deep hit
+  // with the sub, the V on the brass, and the air ringing after, all clearing for the RATTLE
+  swellInto(BLAST, 0.9, 0.22, { f0: 500, f1: 9000, pan0: 0.3, pan1: 0, hallS: 0.15 })
+  kick(BLAST, 0.8, { lpf: 400, hugeS: 0.7 })
+  impact(BLAST, 0.65, { lpf: 700, hugeS: 0.9, sub: 0.9 })
+  braam(BLAST, A1, 0.42, 0.9, { voicing: [12, 19, 24], hugeS: 0.5, hallS: 0.3 })
+  crash(BLAST, 0.4, 1.4, { hallS: 0.4, hugeS: 0.45 })
 
   rattle(ROLL, CARD)
   riser(at(18), CARD, 0.3)

@@ -1,7 +1,8 @@
 // Trailer v5's rendered takes (tools/trailer/v5.md): four empty-map flyovers,
-// the two team line-ups and the end card. Writes one plan per map next to this
-// file, each take carrying its place on the timeline (T) and its folder (dir)
-// so edit.mjs can cut takes from several plans together.
+// the two team line-ups, the hero moment and the end card. Writes one plan per
+// map next to this file (and deep-hero.json, the hero moment's own cast), each
+// take carrying its place on the timeline (T) and its folder (dir) so edit.mjs
+// can cut takes from several plans together.
 //
 //   node tools/trailer/v5/plans.mjs [scale]       scale 1 to iterate on stills; 2 (default) renders 4K down to 1080p
 //   node tools/trailer/shoot.mjs stills tools/trailer/v5/deep.json lineup-cyan
@@ -105,19 +106,20 @@ const torus = plan('torus', [{
 }])
 
 // ------------------------------------------------------------------ 4 LANE
-// First person down the corridor, then a whip to the cube going by low on the
-// right (-x, looking down +z), held on it as it passes. Two paths on one
-// travel, blended: the second starts where the first is, so only the look moves.
-const LANE_CUBE = [-12, -10.5, -33.75]
-const laneV = t => t < 1.5 ? 21 : lerp(21, 9, smooth((t - 1.5) / 1.3)) // m/s: on at speed, slowing as it tracks
-const laneAt = t => [-2, -1.5, -74 + travelled(laneV, t)]
-const LANE_DUR = 169 / FPS, WHIP = 1.15, WHIP_BLEND = 0.32
+// First person down the corridor, the cube going by low on the right (-x,
+// looking down +z). No whip: the head whip is the hero moment's alone. The
+// look only drifts a few degrees toward the cube's side as it closes, so it
+// stays in frame longer, and the roll leans into that drift.
+const LANE_DUR = 169 / FPS
+const laneV = t => lerp(21, 16, smooth(t / LANE_DUR)) // m/s: easing off a little
+// Sinking a metre toward the cube's side on the way, so it passes closer.
+const laneAt = t => { const k = t / LANE_DUR; return [lerp(-2, -3, k), lerp(-1.5, -2.6, k), -74 + travelled(laneV, t)] }
 const lane = plan('lane', [{
-  name: 'lane', T: 8.4375, at: 1, frames: 169, stills: [0, 60, 72, 82, 92, 110, 140, 168],
-  shot: { type: 'seq', parts: [
-    { at: 0, shot: track(LANE_DUR, t => ({ pos: laneAt(t), look: add(laneAt(t), [-0.3, -0.25, 10]), roll: lerp(0, -4, t / LANE_DUR) }), { fov: 60 }) },
-    { at: WHIP, blend: WHIP_BLEND, shot: track(LANE_DUR - WHIP, t => ({ pos: laneAt(WHIP + t), look: LANE_CUBE, roll: lerp(-6, -10, t / (LANE_DUR - WHIP)) }), { fov: 58 }) },
-  ] },
+  name: 'lane', T: 8.4375, at: 1, frames: 169, stills: [0, 42, 84, 106, 126, 147, 168],
+  shot: track(LANE_DUR, t => {
+    const e = smooth(t / LANE_DUR)
+    return { pos: laneAt(t), look: add(laneAt(t), lerp([-0.3, -0.25, 10], [-1.4, -1.3, 10], e)), roll: lerp(0, 6, e) }
+  }, { fov: 60 }),
 }])
 
 // ------------------------------------------------------------------ DEEP
@@ -134,7 +136,7 @@ const ROCK15_CARD = { c: [-37.18, 17.82, 2.01], n: [0.55, 0.46, -0.7], half: 6.9
 function faceFrame({ c, n, half, sky }) {
   n = norm(n)
   const d = norm(sub(sky, mul(n, dot(sky, n)))), s = cross(n, d)
-  return { n, d, half, at: (x, y, z = 0) => add(c, mul(d, x), mul(s, y), mul(n, z)) }
+  return { n, d, s, half, at: (x, y, z = 0) => add(c, mul(d, x), mul(s, y), mul(n, z)) }
 }
 
 const turnIn = (v, axis, deg) => add(mul(v, Math.cos(rad(deg))), mul(cross(axis, v), Math.sin(rad(deg))))
@@ -219,7 +221,128 @@ const deep = plan('deep', [
   },
 })
 
-for (const p of [lattice, blocks, torus, lane, deep]) {
-  writeFileSync(join(here, `${p.map}.json`), JSON.stringify(p, null, 1) + '\n')
-  console.log(`${p.map}.json: ${p.takes.map(t => `${t.name} ${t.frames}f @${t.T.toFixed(4)}s`).join(', ')}`)
+// ------------------------------------------------------------------ 13 HERO
+// Behind a cyan pilot's eyes, flying through the field: a cyan Breacher comes
+// past close in front of the lens, the head whips after him on bar 17 beat 3,
+// and he lands behind a gold Marksman looking out at the nebula, creeps in and
+// shotguns him on bar 18 beat 2 (32.34 s), in slow motion. The Breacher is the pilot
+// (cine.fly: the game's own jump, roll, aim and trigger); the Marksman is held
+// on his mark. Its own plan, as its cast is not the line-ups'.
+const HERO = 225, WHIP_I = 56, BLAST_I = 141 // output frames: 0.9375 s and 2.34375 s in
+const RT = 1000 / FPS
+// Virtual ms per output frame (shoot.mjs msAt): full speed into the landing, then down to 0.22.
+const HERO_SPEED = [[0, RT], [70, RT], [94, RT * 0.4], [114, RT * 0.22], [150, RT * 0.22], [HERO, RT * 0.4]]
+const msAt = (r, i) => {
+  let k = r.length - 1
+  while (k > 0 && r[k][0] > i) k--
+  const [f0, m0] = r[k], [f1, m1] = r[Math.min(r.length - 1, k + 1)]
+  return m0 + (m1 - m0) * (f1 > f0 ? clamp01((i - f0) / (f1 - f0)) : 0)
+}
+/** Sim seconds into the take by the end of each output frame. */
+const heroT = []
+for (let i = 0, t = 0; i < HERO; i++) heroT.push(t += msAt(HERO_SPEED, i) / 1000)
+// A seq part that takes over on output frame i starts its clock there: its t = 0 is this.
+const before = i => heroT[i - 1]
+const tBlast = heroT[BLAST_I], HERO_DUR = heroT[HERO - 1]
+
+const ROCK16_NEBULA = { c: [5.77, 22.12, -46.43], n: [0.55, -0.34, -0.76], half: 5.33, sky: NEBULA }
+const HF = faceFrame(ROCK16_NEBULA)
+const BODY = 0.9 // a body's centre off its face (CFG.playerRadius)
+const SNIPER = HF.at(HF.half - 1.8, 0) // 1.8 m in from the edge he looks out over
+const LAND = HF.at(HF.half - 4.2, 0) // 2.4 m behind him
+// On cyan's home rock, where an approach from straight behind him, about
+// 38 deg down onto the face, meets it traced back from LAND: clear all the way.
+const LAUNCH = { at: [-1.74, 7.51, -70.22], n: [-0.43, 0.65, 0.63] }
+const LUNGE = 14 * 1.25 // m/s: jumpSpeed x lungeBoost, the Breacher's passive
+const from = add(LAUNCH.at, mul(norm(LAUNCH.n), BODY)), line = norm(sub(LAND, from))
+
+// The lens. On PASS_I he is PASS_AHEAD m in front of it, PASS_BEFORE m short
+// of LAND; at the blast it is 7 m from the pair, round on the sniper's right
+// and a little behind, 20 deg above the face, the planet beyond them. It flies
+// straight between the two at one speed and brakes after the blast. Before
+// the whip it looks 75 deg off his motion as the lens sees it, so he crosses
+// the frame in front of it.
+const PASS_I = 50, PASS_AHEAD = 1.6, PASS_BEFORE = 10
+const passAt = add(LAND, mul(line, -PASS_BEFORE))
+const MIDDLE = add(lerp(LAND, SNIPER, 0.5), mul(HF.n, BODY))
+const blastLens = add(MIDDLE, mul(add(mul(add(mul(HF.d, -Math.cos(rad(75))), mul(HF.s, -Math.sin(rad(75)))), Math.cos(rad(20))), mul(HF.n, Math.sin(rad(20)))), 7))
+const tPass = heroT[PASS_I]
+let look0 = line, lens0, lensDir, lensV
+for (let k = 0; k < 20; k++) { // the pass point moves with the look: settle the two together
+  lens0 = add(passAt, mul(look0, -PASS_AHEAD))
+  lensDir = norm(sub(blastLens, lens0)); lensV = Math.hypot(...sub(blastLens, lens0)) / (tBlast - tPass)
+  const rel = norm(sub(mul(line, LUNGE), mul(lensDir, lensV))) // his motion as the lens sees it
+  look0 = norm(add(mul(rel, Math.cos(rad(75))), mul(norm(cross(rel, HF.n)), Math.sin(rad(75)))))
+}
+const braked = x => x - 0.5 * Math.min(x, 0.5) ** 2 - 0.5 * Math.max(0, x - 0.5) // to half speed over half a second
+const lensAt = t => add(lens0, mul(lensDir, lensV * (t <= tBlast ? t - tPass : tBlast - tPass + braked(t - tBlast))))
+// From just before the landing (his snap onto the face stays out of the
+// lens), a fixed look between the two, drifting after the kill toward where
+// the body goes, so the tumble is still in frame at the cut.
+const LOOK_I = 76
+const LOOK_A = add(lerp(LAND, SNIPER, 0.55), mul(HF.n, BODY + 0.2))
+const LOOK_B = add(SNIPER, mul(HF.d, 1.2), mul(HF.n, BODY + 0.4))
+const heroLook = t => lerp(LOOK_A, LOOK_B, smooth((t - tBlast) / (HERO_DUR - tBlast)))
+
+// The Breacher's input, in pilot frames: sim time since setup at 60 a second,
+// counting open's two deploy steps. Inputs act on the next step.
+const HERO_AT = 150
+const pf = t => 2 + HERO_AT + t * FPS
+const pfPass = pf(tPass), pfLand = pfPass + PASS_BEFORE / LUNGE * FPS
+const LEAP = Math.round(pfPass - Math.hypot(...sub(passAt, from)) / LUNGE * FPS - 10.6) // SPACE, then the 0.16 s crouch
+const FIRE = +((pf(heroT[BLAST_I - 1]) + pf(tBlast)) / 2).toFixed(3) // the trigger falls in frame BLAST_I's step
+const r2 = x => Math.round(x * 100) / 100
+const hero = plan('deep', [{
+  name: 'hero', T: 30, at: HERO_AT, frames: HERO, speed: HERO_SPEED, sfxFocus: ['me', 'b0'], watch: ['me', 'b0'],
+  stills: [0, 44, 50, 56, 62, 68, 74, 82, 96, 110, 125, 138, 140, 141, 144, 152, 170, 195, 224],
+  shot: { type: 'seq', parts: [
+    { at: 0, shot: track(HERO_DUR, t => ({ pos: lensAt(t), look: add(lensAt(t), mul(look0, 10)), up: HF.n }), { fov: 70 }) },
+    { at: WHIP_I / FPS, blend: 0.3, shot: {
+      ...track(HERO_DUR - before(WHIP_I), t => ({ pos: lensAt(before(WHIP_I) + t), look: LAND, up: HF.n }), { fov: [62, 28] }), look: 'me', lookUp: 0.3,
+    } },
+    { at: LOOK_I / FPS, blend: 0.6, shot: track(HERO_DUR - before(LOOK_I), t => ({ pos: lensAt(before(LOOK_I) + t), look: heroLook(before(LOOK_I) + t), up: HF.n }), { fov: 28 }) },
+  ] },
+}], {
+  cast: { count: 1, teams: [1], classes: ['marksman'], lamps: false },
+  // No halo, and none of your own body's lights (main.js lamp and rim, found
+  // by colour): the Breacher is a teammate seen from somebody else's eyes.
+  // Then the effects tuned to flash for an instant of real time, which slow
+  // motion stretches into glowing bars: the kill flash (fx.js) whitens the whole
+  // body, rifle and all, to emissive ~3.5 for 0.25 s, so a third of it here;
+  // the blast's ten pellet streaks stack on one line at point blank and its
+  // muzzle sprite blooms, so half their life and less light.
+  setup: `
+    for (const b of cine.bots.values()) b.halo.visible = false
+    for (const o of BR.scene.children) if (o.isPointLight && [0xdce8ff, 0x5fd5ff].includes(o.color.getHex())) o.color.setRGB(0, 0, 0)
+    const fx = BR.fx, fxUpdate = fx.update.bind(fx)
+    fx.update = dt => {
+      fxUpdate(dt)
+      for (const c of fx.corpses) for (const m of c.mats) if (m.emissive) {
+        m.emissive.lerp(m.userData.em, 0.67)
+        m.emissiveIntensity = m.userData.ei + (m.emissiveIntensity - m.userData.ei) * 0.33
+      }
+    }
+    const cb = BR.combat, streak = cb._streak.bind(cb), flash = cb._flash.bind(cb)
+    cb._streak = (from, to, look) => streak(from, to, look && { ...look, alpha: look.alpha * 0.4, life: look.life * 0.5 })
+    cb._flash = (at, w) => { flash(at, w); const f = cb.flashes[cb.nextFlash]; f.life = f.max *= 0.5; f.sp.material.color.multiplyScalar(0.5) }
+  `,
+  pilot: { cls: 'breacher', team: 0, program: [
+    { f: [LEAP, LEAP + 1], leap: r3(LAND) },
+    // He leaves a face that looks back at this one: roll his feet round to it.
+    { f: [LEAP + 12, LEAP + 74], keys: ['KeyE'] },
+    // In flight the body is the aim: turn it onto the sniper, and land on him.
+    { f: [r2(pfPass - 3), FIRE + 3], aim: { at: 'b0', rate: 2.5 } },
+    { f: [r2(pfLand + 3), FIRE], keys: ['KeyW'] }, // creep in
+    { f: [FIRE, FIRE + 1], fire: true },
+  ] },
+  place: {
+    me: { at: LAUNCH.at, n: LAUNCH.n, heading: r3(line), pitch: 0 },
+    b0: { at: r3(SNIPER), n: r3(HF.n), heading: r3(HF.d), pitch: 0, hold: true },
+  },
+})
+
+const plans = { lattice, blocks, torus, lane, deep, 'deep-hero': hero }
+for (const [file, p] of Object.entries(plans)) {
+  writeFileSync(join(here, `${file}.json`), JSON.stringify(p, null, 1) + '\n')
+  console.log(`${file}.json: ${p.takes.map(t => `${t.name} ${t.frames}f @${t.T.toFixed(4)}s`).join(', ')}`)
 }

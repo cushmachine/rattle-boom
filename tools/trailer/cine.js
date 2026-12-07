@@ -32,6 +32,10 @@ globalThis.cine = cine
 
 // ------------------------------------------------------------------ the cast
 
+// Combat calls back during the sim step, before preRender counts that frame
+// (cine.frame++): its events belong to the frame that draws them, one on.
+const simFrame = () => cine.frame + 1
+
 function spawnStar(id, team) {
   const stars = homeStars(world, team)
   let best = null, bestD = -1
@@ -63,7 +67,7 @@ cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, l
     bot.setTeam(TEAMS[team], false, team)
     bot.onFire = (w, o, d) => {
       bot.body.lastShot = performance.now()
-      cine.events.push({ e: 'shot', f: cine.frame, id, w: w.name, o: r2(o), d: r2(d) })
+      cine.events.push({ e: 'shot', f: simFrame(), id, w: w.name, o: r2(o), d: r2(d) })
     }
     bot.mode = bot.player.mode
     bot.wasDown = false
@@ -92,14 +96,14 @@ cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, l
     const src = shooter?.pos ?? at
     const was = bot.down
     bot.hurt(dmg, owner, src, head)
-    cine.events.push({ e: 'hit', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(at) })
+    cine.events.push({ e: 'hit', f: simFrame(), by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(at) })
     if (!was && bot.down) {
       const dir = at.clone().sub(src)
       if (dir.lengthSq() < 1e-6) dir.randomDirection(); else dir.normalize()
       fx.corpse(bot.player, dir, { headless: head })
       const k = shooter
       cine.events.push({
-        e: 'kill', f: cine.frame, by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(bot.player.pos),
+        e: 'kill', f: simFrame(), by: owner, to: body.id, w: w.name, head: head ? 1 : 0, at: r2(bot.player.pos),
         from: k ? r2(k.pos) : null, dist: k ? +k.pos.distanceTo(bot.player.pos).toFixed(1) : null,
         vm: bot.player.mode, km: k?.mode ?? null,
       })
@@ -153,7 +157,7 @@ cine.fly = (program, { team = 0 } = {}) => {
   BR.player.mesh.visible = true
   wear(BR.player, TEAMS[team])
   BR.input.locked = true // what main.js reads as "in": the next step deploys you
-  BR.combat.onFire = (w, o, d) => cine.events.push({ e: 'shot', f: cine.frame, id: 'me', w: w.name, o: r2(o), d: r2(d) })
+  BR.combat.onFire = (w, o, d) => cine.events.push({ e: 'shot', f: simFrame(), id: 'me', w: w.name, o: r2(o), d: r2(d) })
 }
 
 const _aimTo = new THREE.Vector3(), _inv = new THREE.Quaternion(), _loc = new THREE.Vector3()

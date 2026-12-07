@@ -120,7 +120,9 @@ if (mode === 'eval') {
     if (take.cfg) await page.evaluate(c => globalThis.cine.cfg(c), take.cfg)
     await page.evaluate(s => globalThis.cine.setShot(s), take.shot)
     await page.evaluate(n => globalThis.cine.run(n), pre) // let the camera settle into its smoothing
-    const startEv = await page.evaluate(() => { globalThis.cine.camLog = []; return globalThis.cine.events.length })
+    // Where the take starts in the log, and in sim steps: a pilot's deploy
+    // (open) is two steps more than `at`, so output frames count from here.
+    const [startEv, f0] = await page.evaluate(() => { globalThis.cine.camLog = []; return [globalThis.cine.events.length, globalThis.cine.frame] })
     const frames = take.frames ?? 1
     const want = mode === 'stills' ? new Set(take.stills ?? [0]) : null
     if (mode === 'dry') await page.evaluate(() => globalThis.cine.draw(false))
@@ -143,7 +145,7 @@ if (mode === 'eval') {
     }
     if (enc) await enc.end()
     // What happened in the take, by output frame (i), for the edit and the sound mix.
-    const ev = (await page.evaluate(n => globalThis.cine.events.slice(n), startEv)).map(e => ({ ...e, i: e.f - take.at - 1 }))
+    const ev = (await page.evaluate(n => globalThis.cine.events.slice(n), startEv)).map(e => ({ ...e, i: e.f - f0 - 1 }))
     writeFileSync(join(dir, `${take.name}.events.json`), JSON.stringify(ev))
     writeFileSync(join(dir, `${take.name}.cam.json`), JSON.stringify(await page.evaluate(() => globalThis.cine.camLog)))
     if (mode === 'dry') {
