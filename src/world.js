@@ -210,9 +210,9 @@ export class World {
    * view. One size per room, because where a thick seam bar met a thinner
    * rim bar its end stuck out past the rim as a tick.
    */
-  _neon(edges, color = CYAN, boost = 1.3) {
+  _neon(edges, color = CYAN, boost = 1) {
     if (!edges.length) return
-    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : CFG.room === 'lattice' ? 0.45 : 1.4
+    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : 1.4
     const geo = new THREE.BoxGeometry(1, 1, 1)
     const mat = neonMaterial(color, boost)
     const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
@@ -286,9 +286,9 @@ export class World {
    * seamless spider-crawling across the entire structure.
    *
    * Spatial orientation landmarks:
-   *  - Z-axis neon bands: cyan on the -Z half, crisp ice-white on the z=0
-   *    midplane equator, and amber on the +Z half (splitting long Z-edges at
-   *    ±latBeam so outer corner beams transition cleanly).
+   *  - One neon band round the middle of each girder span (not every edge
+   *    outlined: that was too much light): cyan on the -Z half, ice-white on
+   *    the z = 0 equator, amber on the +Z half.
    *  - Center hub landmark at (0,0,0): a glowing octahedral containment cage
    *    clasped to the 6 central girder arms at ±13 m, readable from anywhere.
    */
@@ -305,8 +305,8 @@ export class World {
     }
     this.solids = solids
     // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams.
-    const mat = roomMaterial(0x88b4d4, 0.7)
-    const { walls, outline } = roomBoundary(solids, true)
+    const mat = roomMaterial(0x88b4d4)
+    const { walls } = roomBoundary(solids, true)
     this.roomQuads = []
     for (const piece of walls) {
       const wall = new THREE.Mesh(wallGeometry(piece, B * 2, -E), mat)
@@ -321,37 +321,49 @@ export class World {
       }
     }
 
-    // Split Z-running edge bars at the z = ±B midplane boundaries and color by zone.
-    const cyanEdges = [], midEdges = [], amberEdges = []
-    const bucket = (a, b) => {
-      const mz = (a.z + b.z) * 0.5
-      if (mz < -B - 1e-4) cyanEdges.push([a, b])
-      else if (mz > B + 1e-4) amberEdges.push([a, b])
-      else midEdges.push([a, b])
+    // A band round the middle of each of the 54 spans between junctions,
+    // coloured by which side of the z = 0 equator it sits on.
+    const zone = { cyan: [], white: [], amber: [] }
+    const put = (axis, c) => zone[c.z < -B ? 'cyan' : c.z > B ? 'amber' : 'white'].push([axis, c])
+    for (const a of coords) for (const b of coords) for (const m of [-S / 2, S / 2]) {
+      put(0, new THREE.Vector3(m, a, b))
+      put(1, new THREE.Vector3(a, m, b))
+      put(2, new THREE.Vector3(a, b, m))
     }
-    for (const [a, b] of outline) {
-      if (Math.abs(a.z - b.z) > 1e-4) {
-        const z0 = Math.min(a.z, b.z), z1 = Math.max(a.z, b.z)
-        const pts = [z0]
-        if (z0 < -B - 1e-4 && z1 > -B + 1e-4) pts.push(-B)
-        if (z0 < B - 1e-4 && z1 > B + 1e-4) pts.push(B)
-        pts.push(z1)
-        for (let i = 0; i < pts.length - 1; i++) {
-          const p0 = a.clone(); p0.z = pts[i]
-          const p1 = a.clone(); p1.z = pts[i + 1]
-          bucket(p0, p1)
-        }
-      } else {
-        bucket(a, b)
-      }
-    }
-    this._neon(cyanEdges, CYAN, 1.3)
-    this._neon(midEdges, 0xe8f6ff, 1.4)
-    this._neon(amberEdges, AMBER, 1.3)
+    this._bands(zone.cyan, B, CYAN)
+    this._bands(zone.white, B, 0xe8f6ff, 0.85) // under the bloom threshold, like the rest
+    this._bands(zone.amber, B, AMBER)
     this._latticeHub(B)
 
     this.open = true
     this._spaceSky(CFG.latGateZ)
+  }
+
+  /**
+   * LATTICE's girder bands: a flat neon strip W wide wrapped round a square
+   * beam of half-width B at each [axis, centre], 3 cm proud of the plating so
+   * it never z-fights and a body crawls straight over it.
+   */
+  _bands(spans, B, color, boost) {
+    if (!spans.length) return
+    const W = 0.8, lift = 0.03
+    const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), neonMaterial(color, boost), spans.length * 4)
+    const x = new THREE.Vector3(), y = new THREE.Vector3(), n = new THREE.Vector3(), p = new THREE.Vector3(), m = new THREE.Matrix4()
+    let i = 0
+    for (const [axis, c] of spans) {
+      for (const k of [0, 1, 2]) if (k !== axis) for (const sign of [-1, 1]) {
+        n.set(0, 0, 0).setComponent(k, sign)
+        x.set(0, 0, 0).setComponent(axis, 1)
+        y.crossVectors(n, x) // x × y = n, so the plane faces out
+        m.makeBasis(x.multiplyScalar(W), y.multiplyScalar(2 * B), n)
+        m.setPosition(p.copy(c).addScaledVector(n, B + lift))
+        mesh.setMatrixAt(i++, m)
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.frustumCulled = false
+    mesh.userData.neon = true
+    this.scene.add(mesh)
   }
 
   /**
@@ -379,7 +391,7 @@ export class World {
       ring((u, v) => V(u, s * R, v))
       ring((u, v) => V(u, v, s * R))
     }
-    this._bars(edges, 0.55, 0xfff3d6, 1.45)
+    this._bars(edges, 0.55, 0xfff3d6, 0.85)
     this.scene.add(new THREE.PointLight(0xeef6ff, 315, 95, 2))
   }
 
@@ -560,7 +572,7 @@ export class World {
       const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
       const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
       const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
-      const mat = neonMaterial(color, 1.15)
+      const mat = neonMaterial(color)
       const flat = () => [0, 0]
       const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
       this.scene.add(tread)
@@ -572,7 +584,7 @@ export class World {
   }
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
-  _bars(edges, T, color = CYAN, boost = 1.3) {
+  _bars(edges, T, color = CYAN, boost = 1) {
     if (!edges.length) return
     const geo = new THREE.BoxGeometry(1, 1, 1)
     const mat = neonMaterial(color, boost)
@@ -1963,15 +1975,18 @@ function inWheel(p, m) {
   return (Math.abs(p.z) <= c - m && Math.abs(p.x) <= Rc) || (Math.abs(p.x) <= c - m && Math.abs(p.z) <= Rc)
 }
 
-/** Unlit neon, a little over 1.0 so the bloom's soft threshold gives it a tight halo. */
-function neonMaterial(hex, boost = 1.3) {
+/**
+ * Unlit neon at its own colour (boost < 1 dims it). Every neon colour stays
+ * under the bloom threshold in main.js, so the bars read crisp, not hazy.
+ */
+function neonMaterial(hex, boost = 1) {
   const c = new THREE.Color(hex)
   c.multiplyScalar(boost)
   return new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false })
 }
 
 /** The rooms' plating: navy panels whose seams glow. */
-function roomMaterial(emissive = CYAN, emissiveIntensity = 1.15) {
+function roomMaterial(emissive = CYAN, emissiveIntensity = 0.7) {
   return new THREE.MeshStandardMaterial({
     map: panelTexture(),
     emissiveMap: seamTexture(),

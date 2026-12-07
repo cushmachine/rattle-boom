@@ -23,7 +23,7 @@ A zero-gravity, 6-DOF third-person arena shooter in the browser. Crawl across fl
   - **DEEP** — Open-space asteroid field over a banded planet and nebula; miss a jump and drift into the void.
   - **TORUS** — 24-panel circular ring station with two crossing spokes and window bands onto deep space.
   - **AIRLOCK** — Two docking bays divided by a 28 m bulkhead pierced by five tight 12 m corridors (one center bore + four wall-flush corner ducts).
-  - **LATTICE** — Open-space `3×3×3` orbital girder web with zone-lit frames (cyan / white equator / amber), a glowing octahedral center hub, and 8 bay cubes.
+  - **LATTICE** — Open-space `3×3×3` orbital girder web banded by zone (cyan / white equator / amber), an octahedral center hub, and 8 bay cubes.
 - **Instant multiplayer rooms:** Create a 5-letter room code, share the invite link, mix humans and AI pilots (up to 8 bodies per room), play 3-minute rounds with end-of-round map voting, powered by a single Cloudflare Worker + Durable Object (`server/worker.js`).
 - **Zero-framework client:** Vanilla ES modules + vendored Three.js r169 (`vendor/three/`), procedural rock/plating textures, HDR neon bloom, and hybrid Web Audio synth + CC0 samples.
 
