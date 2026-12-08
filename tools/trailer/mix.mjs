@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { measure } from './ebur128.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(join(process.env.PLAYWRIGHT_DIR ?? '.', 'package.json'))
@@ -332,11 +333,7 @@ writeFileSync(raw, Buffer.concat([hdr, Buffer.from(inter.buffer)]))
 // loudnorm falls back to its dynamic mode whenever linear gain would break
 // the peak ceiling, and that flattened the slow build (LRA 7.9 → 3.9 LU).
 // The limiter costs a little loudness, so the gain is corrected and run again.
-const measure = f => {
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-i', f, '-af', 'ebur128=peak=true', '-f', 'null', '-'], { encoding: 'utf8' }).stderr
-  const sum = r.slice(r.lastIndexOf('Summary'))
-  return { I: +sum.match(/I:\s+(-?[\d.]+)/)[1], LRA: +sum.match(/LRA:\s+(-?[\d.]+)/)[1], TP: +sum.match(/Peak:\s+(-?[\d.inf]+)/)[1] }
-}
+// (The true peak the platforms see is set after the AAC encode: edit.mjs.)
 const before = measure(raw)
 let gain = -14 - before.I, got
 for (let pass = 0; pass < 4; pass++) {

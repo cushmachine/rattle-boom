@@ -306,21 +306,12 @@ const hero = plan('deep', [{
   // No halo, and none of your own body's lights (main.js lamp and rim, found
   // by colour): the Breacher is a teammate seen from somebody else's eyes.
   // Then the effects tuned to flash for an instant of real time, which slow
-  // motion stretches into glowing bars: the kill flash (fx.js) whitens the whole
-  // body, rifle and all, to emissive ~3.5 for 0.25 s, so a third of it here;
-  // the blast's ten pellet streaks stack on one line at point blank and its
-  // muzzle sprite blooms, so half their life and less light.
+  // motion stretches into glowing bars: the blast's pellet streaks stack on
+  // one line at close range and its muzzle sprite blooms, so half their life
+  // and less light.
   setup: `
     for (const b of cine.bots.values()) b.halo.visible = false
     for (const o of BR.scene.children) if (o.isPointLight && [0xdce8ff, 0x5fd5ff].includes(o.color.getHex())) o.color.setRGB(0, 0, 0)
-    const fx = BR.fx, fxUpdate = fx.update.bind(fx)
-    fx.update = dt => {
-      fxUpdate(dt)
-      for (const c of fx.corpses) for (const m of c.mats) if (m.emissive) {
-        m.emissive.lerp(m.userData.em, 0.67)
-        m.emissiveIntensity = m.userData.ei + (m.emissiveIntensity - m.userData.ei) * 0.33
-      }
-    }
     const cb = BR.combat, streak = cb._streak.bind(cb), flash = cb._flash.bind(cb)
     cb._streak = (from, to, look) => streak(from, to, look && { ...look, alpha: look.alpha * 0.4, life: look.life * 0.5 })
     cb._flash = (at, w) => { flash(at, w); const f = cb.flashes[cb.nextFlash]; f.life = f.max *= 0.5; f.sp.material.color.multiplyScalar(0.5) }
