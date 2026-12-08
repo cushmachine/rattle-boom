@@ -1,5 +1,5 @@
 // Trailer v5's rendered takes (tools/trailer/v5.md): four empty-map flyovers,
-// the two team line-ups, the hero moment and the end card. Writes one plan per
+// the cyan line-up, the hero moment and the end card. Writes one plan per
 // map next to this file (and deep-hero.json, the hero moment's own cast), each
 // take carrying its place on the timeline (T) and its folder (dir) so edit.mjs
 // can cut takes from several plans together.
@@ -123,11 +123,11 @@ const lane = plan('lane', [{
 }])
 
 // ------------------------------------------------------------------ DEEP
-// One cast for the line-ups and the card: cyan's trio on cyan's home rock with
-// the planet behind them, gold's on gold's home rock with the nebula behind,
-// and a seventh, the card's pilot, on a rock of its own (a plan places once,
-// for every take). All on their marks, held: nobody fights. Faces found off
-// seed 7 (tools/trailer/v5/faces.js).
+// One cast for the line-up and the card: cyan's trio on cyan's home rock with
+// the planet behind them, and a seventh, the card's pilot, on a rock of its own
+// (a plan places once, for every take). Gold's trio is still held on gold's
+// home rock, out of shot, so nobody fights or wanders into frame. Faces found
+// off seed 7 (tools/trailer/v5/faces.js).
 const ROCK0_PLANET = { c: [3.87, -5.83, -81.26], n: [0.43, -0.65, -0.63], half: 9, sky: PLANET }
 const ROCK1_NEBULA = { c: [3.84, 4.21, 68.63], n: [0.43, 0.47, -0.77], half: 9, sky: NEBULA }
 const ROCK15_CARD = { c: [-37.18, 17.82, 2.01], n: [0.55, 0.46, -0.7], half: 6.93, sky: NEBULA }
@@ -159,30 +159,30 @@ function trio(F, [left, mid, right]) {
 
 /**
  * The line-up move: skim in low over the face from past its near edge, rush
- * up to the trio, pop up and circle the middle one (`dir` +1 or -1 picks the
- * way round). A path for the skim, a hero round the middle pilot, blended.
+ * up to the trio, pop up and circle the middle one, settling before the break.
+ * A path for the skim, a hero round the middle pilot, blended.
  */
 const LINEUP = 225 // frames: 3.75 s, two bars
-function lineup(F, mid, { dir = 1, settle = LINEUP / FPS } = {}) {
+function lineup(F, mid) {
   const xm = F.half - 4.4
   const H = 1.45, BLEND = 0.55 // the hero takes over here
   const skim = t => {
     const k = clamp01(t / (H + BLEND)), e = 1 - Math.pow(1 - k, 2.2) // in at speed, braking into the pop
     const x = lerp(-F.half - 3, xm - 4.6, e)
     const z = 0.45 + 0.5 * smooth((t - 1.0) / 1.0)
-    return { pos: F.at(x, dir * lerp(0.9, 0.2, e), z), look: F.at(xm, 0, 1.35), up: F.n, roll: dir * lerp(5, 1, e) }
+    return { pos: F.at(x, lerp(0.9, 0.2, e), z), look: F.at(xm, 0, 1.35), up: F.n, roll: lerp(5, 1, e) }
   }
-  const end = settle - H // the hero's last key, in its own seconds
+  const end = 3.3 - H // the hero's last key, in its own seconds: the camera comes to rest for the break, the take's last beat
   return { type: 'seq', parts: [
     { at: 0, shot: track(H + BLEND + 0.1, skim, { fov: [64, 56] }) },
     { at: H, blend: BLEND, shot: {
       type: 'hero', subject: mid, up0: r3(F.n), back: r3(mul(F.d, -1)),
       // Past about 40 deg round, the far pilot tucks in behind the middle one.
-      theta: [[0, 0], [0.45, dir * 5], [end, dir * 38]],
+      theta: [[0, 0], [0.45, 5], [end, 38]],
       dist: [[0, 4.7], [0.6, 4.3], [end, 5]],
       height: [[0, 0.1], [0.7, 0.8], [end, 1.1]], // above the body's centre, 0.9 m off the face
       lookUp: [[0, 0.45], [end, 0.4]],
-      roll: [[0, dir * rad(1)], [0.8, 0], [end, 0]],
+      roll: [[0, rad(1)], [0.8, 0], [end, 0]],
       fov: [[0, 56], [end, 50]],
     } },
   ] }
@@ -190,12 +190,11 @@ function lineup(F, mid, { dir = 1, settle = LINEUP / FPS } = {}) {
 
 const CYAN = faceFrame(ROCK0_PLANET), GOLD = faceFrame(ROCK1_NEBULA), CARD = faceFrame(ROCK15_CARD)
 const deep = plan('deep', [
-  { name: 'lineup-cyan', T: 11.25, at: 60, frames: LINEUP, stills: quarters(LINEUP), shot: lineup(CYAN, 'b0', { dir: 1 }) },
-  { name: 'lineup-gold', T: 15, at: 60, frames: LINEUP, stills: [...quarters(LINEUP), 197], shot: lineup(GOLD, 'b3', { dir: -1, settle: 3.3 }) },
+  { name: 'lineup-cyan', T: 11.25, at: 60, frames: LINEUP, stills: [...quarters(LINEUP), 197], shot: lineup(CYAN, 'b0') },
   {
-    name: 'endcard', T: 33.75, at: 60, frames: 450, stills: [0, 30, 112, 225, 337, 400, 449],
+    name: 'endcard', T: 30, at: 60, frames: 450, stills: [0, 30, 112, 225, 337, 400, 449],
     // v4's card: the title hits on the take's first frame (the score's boom on
-    // bar 19's downbeat); the last second goes to black, all black by frame 449.
+    // bar 17's downbeat); the last second goes to black, all black by frame 449.
     title: { line1: 'RATTLE BOOM', line2: 'Browser-based multiplayer null-g shooter', at: 0, fade: 6.48 },
     shot: {
       type: 'hero', subject: 'b6', up0: r3(CARD.n), back: r3(mul(CARD.d, -1)),
@@ -223,9 +222,9 @@ const deep = plan('deep', [
 
 // ------------------------------------------------------------------ 13 HERO
 // Behind a cyan pilot's eyes, flying through the field: a cyan Breacher comes
-// past close in front of the lens, the head whips after him on bar 17 beat 3,
+// past close in front of the lens, the head whips after him on bar 15 beat 3,
 // and he lands behind a gold Marksman looking out at the nebula, creeps in and
-// shotguns him on bar 18 beat 2 (32.34 s), in slow motion. The Breacher is the pilot
+// shotguns him on bar 16 beat 2 (28.59 s), in slow motion. The Breacher is the pilot
 // (cine.fly: the game's own jump, roll, aim and trigger); the Marksman is held
 // on his mark. Its own plan, as its cast is not the line-ups'.
 const HERO = 225, WHIP_I = 56, BLAST_I = 141 // output frames: 0.9375 s and 2.34375 s in
@@ -293,7 +292,7 @@ const LEAP = Math.round(pfPass - Math.hypot(...sub(passAt, from)) / LUNGE * FPS 
 const FIRE = +((pf(heroT[BLAST_I - 1]) + pf(tBlast)) / 2).toFixed(3) // the trigger falls in frame BLAST_I's step
 const r2 = x => Math.round(x * 100) / 100
 const hero = plan('deep', [{
-  name: 'hero', T: 30, at: HERO_AT, frames: HERO, speed: HERO_SPEED, sfxFocus: ['me', 'b0'], watch: ['me', 'b0'],
+  name: 'hero', T: 26.25, at: HERO_AT, frames: HERO, speed: HERO_SPEED, sfxFocus: ['me', 'b0'], watch: ['me', 'b0'],
   stills: [0, 44, 50, 56, 62, 68, 74, 82, 96, 110, 125, 138, 140, 141, 144, 152, 170, 195, 224],
   shot: { type: 'seq', parts: [
     { at: 0, shot: track(HERO_DUR, t => ({ pos: lensAt(t), look: add(lensAt(t), mul(look0, 10)), up: HF.n }), { fov: 70 }) },

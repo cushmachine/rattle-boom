@@ -76,7 +76,7 @@ grdb = -20 * np.log10(gr)
 print('gain reduction > 3 dB on %.1f%% of samples, > 6 dB on %.1f%%' % (100 * (grdb > 3).mean(), 100 * (grdb > 6).mean()))
 SECTIONS = {  # per cue, by length in seconds
     30.0: [(0, 5, 'intro'), (5, 10, 'build'), (12.5, 22.5, 'drop'), (22.5, 25, 'slomo'), (25, 27, 'boom')],  # v4
-    41.25: [(0, 11.25, 'build'), (11.25, 18.75, 'lineup'), (18.75, 30.0, 'drop'), (30.0, 33.75, 'hero'), (33.75, 36, 'boom'), (36, 41.25, 'tail')],  # v5
+    37.5: [(0, 11.25, 'build'), (11.25, 15.0, 'lineup'), (15.0, 26.25, 'drop'), (26.25, 30.0, 'hero'), (30.0, 32.25, 'boom'), (32.25, 37.5, 'tail')],  # v5
 }
 for t0, t1, name in SECTIONS.get(round(n / SR, 3), []):
     s = slice(int(t0 * SR), int(t1 * SR)); print(f'  max GR {name:6s} {grdb[s].max():5.1f} dB')

@@ -1,5 +1,5 @@
 // PLAYWRIGHT_DIR=... [CHROME_EXE=...] node render.mjs [score file] (run in an empty dir) → mix_raw.f32 (interleaved float32 stereo, 48 kHz)
-// The score file sits next to this one and sets its own length: score.js (v4, 30 s, the default) or score-v5.js (v5, 41.25 s).
+// The score file sits next to this one and sets its own length: score.js (v4, 30 s, the default) or score-v5.js (v5, 37.5 s).
 // Chrome orders the ping-pong delay's feedback loop differently from run to run, so a render comes out one of two
 // ways that differ only in the delay's echoes: v4 raw peak 3.410 (the logged one) or 3.407.
 import { createRequire } from 'module'
