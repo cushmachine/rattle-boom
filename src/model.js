@@ -149,6 +149,7 @@ export async function attachModel(player, url = PLAYER_GLB) {
   }
   player.mesh.add(root)
   const bones = findBones(root, first)
+  bones.sole = soleOf(gltf, root, bones)
   player.model = { root, mixer, actions, current: null, bones, ownMats,
     hold: upperHold(bones, actions.attached?.getClip()) }
 
@@ -168,23 +169,20 @@ export async function attachModel(player, url = PLAYER_GLB) {
 
     // A hand bone's axes are whatever the rigger chose, so the barrel lands
     // across the palm as often as down it. Point it along the fingers instead:
-    // walk descendants (some exporters insert scaleCompensation nodes between
-    // hand and finger bones) and transform the world offset into hand space.
-    let finger = null, anyFinger = null
-    hand.traverse(o => {
-      if (o === hand || !o.isBone) return
-      if (!finger && /(middle|mid)1(_\d+)?$/i.test(o.name)) finger = o
-      if (!anyFinger) anyFinger = o
-    })
-    const target = finger ?? anyFinger
-    if (target) {
-      const dir = new THREE.Vector3()
-      target.getWorldPosition(dir).sub(hPos)
-      if (dir.lengthSq() > 1e-12) {
-        dir.normalize().applyQuaternion(hQuat.clone().invert())
-        gun.quaternion.setFromUnitVectors(BARREL, dir)
-      }
+    // the line to the middle knuckle (handGrip). A hand short of a full set
+    // walks its descendants (some exporters insert scaleCompensation nodes
+    // between hand and finger bones) and takes the world offset into hand space.
+    let dir = bones.gripR?.knuckle.clone()
+    if (!dir) {
+      let finger = null, anyFinger = null
+      hand.traverse(o => {
+        if (o === hand || !o.isBone) return
+        if (!finger && /(middle|mid)1(_\d+)?$/i.test(o.name)) finger = o
+        if (!anyFinger) anyFinger = o
+      })
+      dir = (finger ?? anyFinger)?.getWorldPosition(new THREE.Vector3()).sub(hPos).applyQuaternion(hQuat.clone().invert())
     }
+    if (dir?.lengthSq() > 1e-12) gun.quaternion.setFromUnitVectors(BARREL, dir.normalize())
   }
 
   if (first) console.info(`[model] ${url} loaded.`,
@@ -325,6 +323,11 @@ function pick(clips, names) {
   return null
 }
 
+// A grip node's own frame (guns.js): the palm faces its +Y, the fingers point
+// down its -Z, so their cross is its +X.
+const GRIP_BASIS = new THREE.Matrix4().makeBasis(
+  new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0))
+
 /**
  * Collect the joints the flight tuck poses. Logs what it matched and what it
  * didn't: the tuck fails silently and invisibly otherwise, and "the figure
@@ -371,12 +374,98 @@ function findBones(root, log = false) {
     bones.headUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rQ).applyQuaternion(hQ.invert()).normalize()
   }
 
+  /**
+   * A hand's own frame, read off the bind pose, for the grips (pose.js). A
+   * hand bone's axes are whatever the rigger chose and the two hands are
+   * mirror images, so neither is assumed: the fingers run from the wrist to
+   * the middle knuckle, and the palm faces off their line toward the thumb's
+   * side, which is the cross of fingers and knuckles one way for a left hand
+   * and the other for a right (`side` +1, -1). The pilot's left hand closed
+   * about the same axis as the right, and opened backwards (2026-12-08). Null
+   * for a hand short of a middle, index, little finger or thumb.
+   *
+   *   turn     the hand's rotation inside a grip node, so palm and fingers
+   *            land on the node's
+   *   knuckle  the middle knuckle off the wrist, in the hand's turn, metres
+   *   curl     the axis that closes the fingers onto the palm, hand-local
+   *   joints   every finger joint but the thumb's: the bone, its bind turn
+   *            (the hand as modelled, loosely open), how many joints out from
+   *            the knuckle it is, and whether it is the index finger's
+   *   thumb    the thumb's root joint, and thumbEnd its last, for its line
+   */
+  const handGrip = (hand, side) => {
+    if (!hand) return null
+    const find = re => { let hit = null; hand.traverse(o => { if (!hit && o.isBone && re.test(o.name)) hit = o }); return hit }
+    const mid = find(/(middle|mid)1(_\d+)?$/i), index = find(/index1(_\d+)?$/i)
+    const pinky = find(/(pinky|little)1(_\d+)?$/i), thumb = find(/thumb1(_\d+)?$/i)
+    if (!mid || !index || !pinky || !thumb) return null
+    const fingers = localDir(hand, hand, mid)
+    const palm = new THREE.Vector3().crossVectors(fingers, localDir(hand, pinky, index)).multiplyScalar(side).normalize()
+    const curl = new THREE.Vector3().crossVectors(fingers, palm)
+    const own = new THREE.Matrix4().makeBasis(fingers, palm, curl)
+    const turn = new THREE.Quaternion().setFromRotationMatrix(own.transpose().premultiply(GRIP_BASIS))
+    const knuckle = fingers.clone().multiplyScalar(hand.getWorldPosition(new THREE.Vector3()).distanceTo(mid.getWorldPosition(new THREE.Vector3())))
+    const joints = []
+    hand.traverse(o => {
+      if (o === hand || !o.isBone || /thumb/i.test(o.name)) return
+      let k = -1
+      for (let x = o; x && x !== hand; x = x.parent) if (x.isBone) k++
+      joints.push({ bone: o, rest: o.quaternion.clone(), k, index: /index/i.test(o.name) })
+    })
+    let thumbEnd = thumb
+    thumb.traverse(o => { if (o.isBone) thumbEnd = o })
+    return { turn, knuckle, curl, joints, thumb, thumbEnd }
+  }
+  bones.gripL = handGrip(bones.handL, 1)
+  bones.gripR = handGrip(bones.handR, -1)
+
   if (log) {
     const want = Object.keys(TUCK_BONES).length
     console.info(`[model] ${all.size} bones; tuck matched ${want - missing.length}/${want} joints` +
       (missing.length ? `, missing ${missing.join(', ')}` : ''))
   }
   return bones
+}
+
+/**
+ * How high the ankle joints stand over the boot soles, metres, with the feet
+ * flat: the lowest vertex either foot carries, read off the bind pose, where a
+ * rig stands on its own floor. The stance (pose.js) plants the soles with it;
+ * the Idle clip stands them 3 cm into the floor. Once per file: every clone
+ * has the same boots, and the walk over every vertex costs a few milliseconds.
+ * Null for a rig the stance cannot stand, short of a leg joint or of any
+ * vertex on its feet: any .glb may be dropped in as the player, and such a
+ * one keeps the clip's legs rather than losing the body.
+ */
+const SOLES = new WeakMap()
+function soleOf(gltf, root, bones) {
+  if (SOLES.has(gltf)) return SOLES.get(gltf)
+  if (!['hips', 'hipL', 'kneeL', 'footL', 'hipR', 'kneeR', 'footR'].every(r => bones[r])) {
+    SOLES.set(gltf, null)
+    return null
+  }
+  // updateMatrixWorld, not updateWorldMatrix: only the former refreshes a
+  // skinned mesh's bind inverse, and the vertices are read through it.
+  root.parent.updateWorldMatrix(true, false)
+  root.updateMatrixWorld(true)
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()))
+  const feet = new Set()
+  for (const f of [bones.footL, bones.footR]) f.traverse(o => { if (o.isBone) feet.add(o) })
+  const v = new THREE.Vector3()
+  let low = Infinity
+  root.traverse(m => {
+    if (!m.isSkinnedMesh) return
+    const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight, sk = m.skeleton.bones
+    for (let i = 0; i < si.count; i++) {
+      let best = 0, bi = -1
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > best) { best = w; bi = si.getComponent(i, k) } }
+      if (!feet.has(sk[bi])) continue
+      low = Math.min(low, m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).dot(up))
+    }
+  })
+  const sole = (bones.footL.getWorldPosition(v).dot(up) + bones.footR.getWorldPosition(v).dot(up)) / 2 - low
+  SOLES.set(gltf, sole > 0 ? sole : null)
+  return SOLES.get(gltf)
 }
 
 /**

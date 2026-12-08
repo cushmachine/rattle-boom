@@ -88,15 +88,43 @@ function muzzleTip(parent, z, y) {
 /**
  * A point on a gun, in the gun's own frame: an empty node, so it rides the gun
  * wherever the firing hand takes it, and player.js reads it every frame.
- * `support` is where the SUPPORT hand's wrist goes — under the foregrip on a
- * long gun, cupped under the grip on the pistol (see _support). `butt` is the
+ * `support` is where the SUPPORT hand goes: the wrist, cupped under the grip,
+ * on the pistol (see _support); on a long gun, see gripNode. `butt` is the
  * face of the butt pad, and having one is what puts a gun in the shoulder (see
- * _brace); that gun's support node is turned the way the palm lies, too.
+ * _brace).
  */
 function nodeAt(parent, x, y, z) {
   const o = new THREE.Object3D()
   o.position.set(x, y, z)
   parent.add(o)
+  return o
+}
+
+// How the support hand lies on a long gun, in degrees, turned in this order
+// about the gun's own axes: the fingers pitched up from the wrist (X), swung
+// across under the barrel toward the far side (Y), and rolled about the barrel
+// (Z). Read off the pilot by search with the elbow down under the gun, where
+// the forearm rises to the hand: palm up under the handguard and tipped back
+// toward the shooter, the wrist within 20 degrees of straight on every long
+// gun, and the fingers left to close up the far side (`curl`, GUN_MODELS).
+// Rolled over onto the near side instead, the wrist broke by 50 to 80.
+const GRIP_PITCH = 35
+const GRIP_ACROSS = 45
+const GRIP_ROLL = 10
+const D2R = Math.PI / 180
+
+/**
+ * A long gun's support node (_brace): where the support hand's middle knuckle
+ * sits, half a glove (13 mm) off the underside of the handguard, turned so its
+ * +Y is the way the palm faces and its -Z the way the fingers point. The rest
+ * of the hand is placed off it. `curl` is how far each finger joint closes
+ * past the hand as modelled, knuckle out to tip, in degrees: for the
+ * primitive, a middling one.
+ */
+function gripNode(parent, x, y, z, curl = [-20, 0, 30]) {
+  const o = nodeAt(parent, x, y, z)
+  o.rotation.set(GRIP_PITCH * D2R, -GRIP_ACROSS * D2R, -GRIP_ROLL * D2R, 'ZYX')
+  o.userData.curl = curl.map(c => c * D2R)
   return o
 }
 
@@ -162,8 +190,7 @@ function sniper() {
 
   const tip = muzzleTip(g, -1.09, BORE)
   g.position.set(0, 0.03, -0.07)
-  const support = nodeAt(g, -0.05, -0.06, -0.30)
-  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  const support = gripNode(g, 0.038, -0.001, -0.489)
   return { root: g, tip, support, butt: nodeAt(g, 0, 0.03, 0.46) }
 }
 
@@ -208,8 +235,7 @@ function rifle() {
 
   const tip = muzzleTip(g, -0.54, BORE)
   g.position.set(0, 0.03, -0.07)
-  const support = nodeAt(g, -0.05, -0.06, -0.17)
-  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  const support = gripNode(g, 0.004, 0.017, -0.427)
   return { root: g, tip, support, butt: nodeAt(g, 0, 0.03, 0.325) }
 }
 
@@ -263,9 +289,8 @@ function shotgun() {
   // In the fist, not at the wrist: the hand bone is the wrist, and held in the
   // shoulder (player.js _brace) the grip has to be in the fingers.
   g.position.set(0, 0.03, -0.07)
-  // The left palm is up under the pump, its fingers 40 degrees across it.
-  const support = nodeAt(g, -0.05, -0.025, PUMP - 0.015)
-  support.rotation.set(0, 50 * Math.PI / 180, -Math.PI / 2, 'YXZ')
+  // The support hand under the pump.
+  const support = gripNode(g, 0.005, -0.015, PUMP - 0.14)
   return { root: g, tip, support, butt: nodeAt(g, 0, 0.013, 0.31) }
 }
 
@@ -326,13 +351,18 @@ function pistol() {
 // it is scaled to along Z, and `grip`, `muzzle`, `support` and `butt` are
 // points given as fractions of its turned bounding box — x 0..1 left to right,
 // y 0..1 bottom to top, z 0..1 muzzle to butt (1 = the back face of the
-// stock) — so they survive any rescale.
+// stock) — so they survive any rescale. A long gun's `support` is the support
+// hand's middle knuckle under the handguard (gripNode), and `curl` how far
+// each finger joint then closes, both found by ray against the model: the
+// knuckle where the palm meets its underside, the joints each closed until
+// the next sits a centimetre off it, so the fingers wrap the far side and none
+// goes through.
 export const GUN_MODELS = {
   // All four are modelled muzzle-toward +Z, top up: half a turn about Y.
-  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [-0.08, 0.50, 0.40], butt: [0.5, 0.65, 1] },
-  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [-0.08, 0.36, 0.38], butt: [0.5, 0.52, 1] },
+  AR:     { file: 'ar-181.glb',       euler: [0, 180, 0], length: 0.86, grip: [0.5, 0.47, 0.83], muzzle: [0.5, 0.77, 0], support: [0.683, 0.574, 0.293], curl: [-30, -15, 61], butt: [0.5, 0.65, 1] },
+  SNIPER: { file: 'rl0n-25.glb',      euler: [0, 180, 0], length: 1.12, grip: [0.5, 0.27, 0.81],  muzzle: [0.5, 0.69, 0], support: [1.047, 0.334, 0.489], curl: [-6, 2, 4], butt: [0.5, 0.52, 1] },
   PISTOL: { file: 'absolute-357.glb', euler: [0, 180, 0], length: 0.30, grip: [0.5, 0.45, 0.87],  muzzle: [0.5, 0.72, 0], support: [0.3, 0.2, 0.9] },
-  SHOTGUN: { file: 'sci-fi-shotgun.glb', euler: [0, 180, 0], length: 0.95, grip: [0.5, 0.36, 0.79], muzzle: [0.5, 0.72, 0], support: [-0.1, 0.32, 0.45], butt: [0.5, 0.57, 1] },
+  SHOTGUN: { file: 'sci-fi-shotgun.glb', euler: [0, 180, 0], length: 0.95, grip: [0.5, 0.36, 0.79], muzzle: [0.5, 0.72, 0], support: [0.859, 0.356, 0.434], curl: [-30, 11, 18], butt: [0.5, 0.57, 1] },
 }
 const MODEL_DIR = new URL('../assets/guns/', import.meta.url).href
 const LOADS = {}
@@ -419,6 +449,7 @@ export async function dressGuns(guns, player = null) {
     g.tip.position.copy(tpl.muzzle)
     g.tip.visible = false
     g.support.position.copy(tpl.support)
+    if (spec.curl) g.support.userData.curl = spec.curl.map(c => c * D2R)
     if (tpl.butt && g.butt) g.butt.position.copy(tpl.butt)
     g.dressed = true
   })

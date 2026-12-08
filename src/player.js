@@ -94,7 +94,7 @@ export class Player {
     this.heading = FWD.clone()
     this.headingN = UP.clone() // the normal it was last squared against
 
-    this.pose = { prone: 0, crouch: 0, tuck: 1, aim: 0, carry: 0 }
+    this.pose = { prone: 0, crouch: 0, tuck: 1, aim: 0, carry: 0, stand: 0 }
     // Seconds the rifle stays shouldered after the trigger comes up. Held at
     // full while you fire, so a burst can't pump the shoulder between rounds.
     this.aimHold = 0
@@ -767,6 +767,14 @@ export class Player {
     // up that fast is a twitch rather than a carry.
     const carry = (this.crawling && this.mode !== 'flying') ? CFG.carryAim : 0
     this.pose.carry += (carry - this.pose.carry) * (1 - Math.exp(-CFG.carrySmooth * dt))
+
+    // The rifleman's stance (pose.js _stance): standing on a surface, the gather
+    // before a jump included. The walk and run clips own the legs while you
+    // move, the tuck in flight. A straight ramp, eased where it is read, not an
+    // exponential: that one takes a fifth of its whole way in the first frame,
+    // and with the feet 20 cm apart a fifth is a visible hop.
+    const stand = this.mode !== 'flying' && !this.crawling ? 1 : 0, ramp = dt / Math.max(CFG.stanceTime, 1e-3)
+    this.pose.stand = Math.max(this.pose.stand - ramp, Math.min(this.pose.stand + ramp, stand))
 
     // Blocks and bones ride the same weights, so the tuck eases in at launch
     // and out on landing either way.

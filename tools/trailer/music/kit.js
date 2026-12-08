@@ -1,5 +1,5 @@
 // Shared instruments for the Rattle Boom trailer scores: score.js (v4, 30 s) and
-// score-v5.js (v5, 41.25 s). Every instrument draws from the one seeded rnd(): moving or
+// score-v5.js (v5, 37.5 s). Every instrument draws from the one seeded rnd(): moving or
 // reordering calls changes every later note, so a change here re-checks the v4 render.
 // window.scoreKit(ctx) builds the buses on an OfflineAudioContext and returns the
 // instruments and helpers; a score calls it first, then schedules its notes.

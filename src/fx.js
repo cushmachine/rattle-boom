@@ -85,6 +85,12 @@ function showGuns(root) {
 //   lim   degrees it may stray from its posture; for a hinge, [least, most]
 //         bend, so a knee or an elbow never bends the wrong way. Each corpse's
 //         posture strays up to a seventh of it at random, so no two hang alike
+//
+// The wrists are a touch firmer than the elbows. The tumble flings a hand out
+// hardest of anything (it is turned as if a forearm long), and an elbow rests
+// at whatever roll its forearm died with: once the support hand held the
+// handguard palm up (pose.js _brace, 2026-12-08), a hand at 0.9 was still 14
+// degrees out a second and a half into the spin.
 const LIMP = [
   // role     end       k     kick   lag   lim
   ['spine',  'spine1',  1.6,  0.25,  0,    30],
@@ -95,11 +101,11 @@ const LIMP = [
   ['shldL',  'armL',    1.6, -0.2,   0.1,  20],
   ['armL',   'foreL',   1,   -0.8,   0.3,  110],
   ['foreL',  'handL',   0.9, -0.7,   0.1,  [2, 145]],
-  ['handL',  null,      0.9, -0.5,   0.1,  60],
+  ['handL',  null,      1.15, -0.5,  0.1,  60],
   ['shldR',  'armR',    1.6, -0.2,   0.1,  20],
   ['armR',   'foreR',   1,   -0.8,   0.3,  110],
   ['foreR',  'handR',   0.9, -0.7,   0.1,  [2, 145]],
-  ['handR',  null,      0.9, -0.5,   0.1,  60],
+  ['handR',  null,      1.15, -0.5,  0.1,  60],
   ['hipL',   'kneeL',   1.2, -0.5,   0.3,  70],
   ['kneeL',  'footL',   1,   -0.5,   0.1,  [2, 150]],
   ['footL',  null,      0.9, -0.3,   0.1,  40],

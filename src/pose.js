@@ -4,6 +4,8 @@ import { CFG } from './config.js'
 const UP = new THREE.Vector3(0, 1, 0)
 const FWD = new THREE.Vector3(0, 0, -1)
 const RIGHT = new THREE.Vector3(1, 0, 0)
+const D2R = Math.PI / 180
+const KNEE_OUT = 0.25 // the stance's knees track out over the toes, this much of the way to the side
 
 // Joints are turned about the BODY's own axes — +X right, -Z the way you are
 // pointed — never about each bone's own. A Mixamo pelvis sits yawed inside the
@@ -120,7 +122,8 @@ P._poseModel = function (dt) {
   m.mixer.update(dt)
   // Everything below is posed AFTER the mixer, which rewrites every animated
   // bone outright (see _tuck). The order is the bone mask:
-  //   legs and hips — the locomotion clip, then the flight tuck on top;
+  //   legs and hips — the locomotion clip, the stance standing still, then the
+  //                   flight tuck on top;
   //   spine and up  — a fixed stance (_holdUpper), then the gun put on the aim.
   // The arms never see the walk or run clip, so they cannot swing with it.
   //
@@ -130,6 +133,8 @@ P._poseModel = function (dt) {
   this.mesh.position.copy(this.pos)
   this.mesh.quaternion.copy(this.orient)
   this._holdUpper()
+  const stand = this.pose.stand
+  this._stance(stand * stand * (3 - 2 * stand))
   this._standTall()
   this._tuck(this.pose.tuck)
   // The shoulder is NOT faded by the tuck any more: the tuck no longer touches
@@ -161,6 +166,63 @@ P._standTall = function () {
   if (!b?.spine || !CFG.standTall) return
   const a = CFG.standTall * Math.PI / 180
   flex(b.spine, a * 0.5, root); flex(b.spine1, a * 0.3, root); flex(b.spine2, a * 0.2, root)
+}
+
+/**
+ * A rifleman standing his ground (2026-12-08: "locked knees, no forward
+ * lean"). The Idle clip stands square and straight-legged, feet side by side
+ * and three centimetres into the floor. This puts the support foot forward,
+ * bends the knees, drops the hips to keep both soles on the floor, and hinges
+ * the body forward at them so the chest rides out over the front foot. Laid on
+ * the clip's legs at weight `w` (pose.stand, standing on a surface), so the
+ * walk and run clips get the legs back as it fades.
+ *
+ * The hinge is the hips' and carries everything above. _brace then sets the
+ * chest's line on the gun absolutely, so what the hinge moves is the chest's
+ * BASE, forward, and the back straightens to meet it instead of rounding: the
+ * difference from 2026-11-16's "totally hunched over, like he's looking at the
+ * ground". The head stays up on the sights (_brace, _gaze); only the waist
+ * leans.
+ *
+ * Then the legs are solved back down to the floor: each ankle to the clip's
+ * footprint, moved along the stagger and lifted to stand on its sole; the hips
+ * lowered as far as bends the knees by stanceKnee on average; each leg reached
+ * with its knee forward over the toes; each foot turned back to the clip's so
+ * the sole lies flat.
+ */
+P._stance = function (w) {
+  const { bones: b, root } = this.model
+  if (!(w > 0.002) || b.sole == null) return // a rig it cannot stand (model.js soleOf)
+  for (let i = 0; i < LEG.length; i++) _legKeep[i].copy(b[LEG[i]].quaternion)
+  _hipsKeep.copy(b.hips.position)
+
+  const up = _sU.copy(UP).applyQuaternion(this.orient)
+  const fwd = _sF.copy(FWD).applyQuaternion(this.orient)
+  const right = _sR.copy(RIGHT).applyQuaternion(this.orient)
+  b.footL.getWorldQuaternion(_soleL); b.footR.getWorldQuaternion(_soleR)
+  const stand = this.pos.dot(up) - CFG.playerRadius + b.sole
+  b.footL.getWorldPosition(_ankL).addScaledVector(fwd, CFG.stanceStep / 2)
+  _ankL.addScaledVector(up, stand - _ankL.dot(up))
+  b.footR.getWorldPosition(_ankR).addScaledVector(fwd, -CFG.stanceStep / 2)
+  _ankR.addScaledVector(up, stand - _ankR.dot(up))
+
+  // The hinge, the hips back to keep the weight between the feet, then down:
+  // world moves, taken into the hips' parent's frame, whatever it turns and scales.
+  flex(b.hips, -CFG.stanceLean * D2R, root)
+  b.hips.parent.updateWorldMatrix(true, false)
+  _m3.setFromMatrix4(_sM.copy(b.hips.parent.matrixWorld).invert())
+  b.hips.position.add(_sD.copy(fwd).multiplyScalar(-CFG.stanceBack).applyMatrix3(_m3))
+  const bend = (CFG.stanceKnee + CFG.stanceGather * this.pose.crouch) * D2R
+  b.hips.position.add(_sD.copy(up).multiplyScalar(-(sink(b.hipL, b.kneeL, b.footL, _ankL, up, bend) +
+    sink(b.hipR, b.kneeR, b.footR, _ankR, up, bend)) / 2).applyMatrix3(_m3))
+
+  reach(b.hipL, b.kneeL, b.footL, _ankL, _pole.copy(fwd).addScaledVector(right, -KNEE_OUT))
+  reach(b.hipR, b.kneeR, b.footR, _ankR, _pole.copy(fwd).addScaledVector(right, KNEE_OUT))
+  turnWorld(b.footL, _soleL.multiply(b.footL.getWorldQuaternion(_ikQ).invert()))
+  turnWorld(b.footR, _soleR.multiply(b.footR.getWorldQuaternion(_ikQ).invert()))
+
+  for (let i = 0; i < LEG.length; i++) b[LEG[i]].quaternion.slerp(_legKeep[i], 1 - w)
+  b.hips.position.lerp(_hipsKeep, 1 - w)
 }
 
 /**
@@ -243,6 +305,7 @@ P._pistol = function () {
   _barrelW.set(0, 0, -1).transformDirection(gun.matrixWorld)
   _delta.setFromUnitVectors(_barrelW, _aimW)
   turnWorld(hand, _delta)
+  if (b.gripR) close(b.gripR, GRIP_CURL, true)
 }
 
 // How a gun is held in the shoulder. The directions are the GUN's own (right,
@@ -254,7 +317,15 @@ const POCKET_OUT = 0.075  // the thickness of the armour on it
 const CHEST_LEAN = 32 * Math.PI / 180  // the chest's own line, spine2 to neck, tipped down the barrel
 const CHEST_SIDE = 6 * Math.PI / 180   // and over toward the gun
 const PUMP_ROLL = 30 * Math.PI / 180   // the most the support shoulder rolls toward the hand's place
-const GRIP_CURL = 25 * Math.PI / 180   // each finger joint closed round the grip and the pump
+const GRIP_CURL = [25 * D2R]  // each firing-hand finger joint closed round the grip
+const CUP_CURL = [15 * D2R, 35 * D2R, 20 * D2R] // the pistol's support fingers, round the firing hand
+// Where the support thumb points, metres off the middle knuckle in the gun's
+// frame: ahead, up, and over to the near side, which is the handguard's lower
+// near edge. The hand's tilt puts the thumb's root well below the gun, so that
+// edge is as far up the side as it reaches.
+const THUMB_AHEAD = 0.07
+const THUMB_RISE = 0.02
+const THUMB_SIDE = 0.05
 
 /**
  * A long gun in the shoulder (2026-11-25: the shotgun was held "in kind of a
@@ -273,8 +344,8 @@ const GRIP_CURL = 25 * Math.PI / 180   // each finger joint closed round the gri
 P._brace = function () {
   const b = this.model.bones, { butt, support, gunRoot: gun } = this.mesh.userData
   const hand = gun.parent
-  // No hold, no brace: curl relies on _holdUpper to reset the fingers each
-  // frame, and without it they would wind up.
+  // No hold, no brace: the turns below are laid on what _holdUpper puts back
+  // each frame, and without it they would wind up.
   if (!this.model.hold || !butt || !hand?.isBone || !b.spine1 || !b.spine2 || !b.neck || !b.head ||
     !b.armR || !b.foreR || !b.shldL || !b.armL || !b.foreL || !b.handL) return false
 
@@ -312,21 +383,34 @@ P._brace = function () {
   _ikQ.setFromRotationMatrix(_bM.makeBasis(right, up, _ikN.copy(fwd).negate()))
   turnHand(b.foreR, hand, _ikQ.multiply(gun.getWorldQuaternion(_ikQ2).invert()))
 
-  // The support hand: the shoulder rolls toward its place first, then the arm
-  // reaches with the elbow under the gun, and the palm and fingers close on it.
-  support.getWorldPosition(_ikT)
+  // The support hand. The node is where the middle knuckle closes on the
+  // handguard and how the palm lies against it (guns.js), so the hand's whole
+  // turn is the node's, and the wrist goes wherever that turn puts the knuckle
+  // on the node. Reaching the wrist for the node itself, palm turned by hand,
+  // left it hanging under the gun, open, for every long gun (2026-12-08).
+  // The shoulder rolls toward the wrist's place first, then the arm reaches
+  // with the elbow under the gun, then the hand turns and the fingers close.
+  // A hand short of a full finger set (model.js handGrip) has no knuckle to
+  // place, and reaches its wrist for the node.
+  const grip = b.gripL
+  support.getWorldQuaternion(_gripQ)
+  _ikT.copy(support.getWorldPosition(_gripP))
+  if (grip) _ikT.sub(_ikA.copy(grip.knuckle).applyQuaternion(_gripQ.multiply(grip.turn)))
   bonesLine(b.shldL, b.armL, _ikU)
   _ikV.subVectors(_ikT, b.shldL.getWorldPosition(_ikA)).normalize()
   const roll = Math.min(PUMP_ROLL, _ikU.angleTo(_ikV))
   _ikN.crossVectors(_ikU, _ikV)
   if (_ikN.lengthSq() > 1e-8) turnWorld(b.shldL, _ikQ.setFromAxisAngle(_ikN.normalize(), roll))
   reach(b.armL, b.foreL, b.handL, _ikT, _pole.copy(right).multiplyScalar(-0.3).sub(up))
-  support.getWorldQuaternion(_ikQ).multiply(b.handL.getWorldQuaternion(_ikQ2).invert())
-  turnHand(b.foreL, b.handL, _ikQ)
-  // Fingers close toward the palm, a Mixamo hand's -X, from its own +Y.
-  _ikQ.setFromAxisAngle(_ikN.set(0, 0, 1), GRIP_CURL)
-  curl(hand, _ikQ, /thumb|index/i) // the trigger finger stays out
-  curl(b.handL, _ikQ, /thumb/i)
+  turnHand(b.foreL, b.handL, _gripQ.multiply(b.handL.getWorldQuaternion(_ikQ2).invert()))
+  if (grip) {
+    close(grip, support.userData.curl, false)
+    // The thumb forward and up onto the near side. Left as the bind pose has
+    // it, the hand's tilt stood it up off the gun like a hitchhiker's.
+    aimThumb(grip, _gripP.addScaledVector(fwd, THUMB_AHEAD).addScaledVector(up, THUMB_RISE)
+      .addScaledVector(right, -THUMB_SIDE).sub(grip.thumb.getWorldPosition(_ikA)).normalize())
+  }
+  if (b.gripR) close(b.gripR, GRIP_CURL, true) // the trigger finger stays out
 
   // The head, all three axes of it: the face (a Mixamo head's own +Z) down the
   // barrel with the chin on the stock, and the crown canted over the gun.
@@ -340,11 +424,13 @@ P._brace = function () {
 }
 
 /**
- * The support hand on the gun. Two-bone IK on the left arm, reaching its
- * wrist for the gun's own support point (guns.js) — under the foregrip on a
- * long gun, under the grip on the pistol — with the elbow hinted down and out.
- * Out of reach, the arm straightens toward it and stops short; it never
- * stretches.
+ * The support hand on the pistol. Two-bone IK on the left arm, reaching its
+ * wrist for the gun's own support point (guns.js), cupped under the grip,
+ * with the elbow hinted down and out; then the fingers close round the firing
+ * hand. Out of reach, the arm straightens toward it and stops short; it never
+ * stretches. A long gun only comes here when _brace cannot hold it (a rig
+ * short of a joint), and its support node is the middle knuckle's place, so
+ * that is where the wrist lands.
  */
 P._support = function () {
   const b = this.model.bones
@@ -356,6 +442,13 @@ P._support = function () {
   grip.getWorldPosition(_ikT)
   _pole.set(-0.6, -1, 0).applyQuaternion(this.orient)
   reach(b.armL, b.foreL, b.handL, _ikT, _pole)
+  // Fingers closed round the firing hand, not splayed under it, and the thumb
+  // laid forward along the frame instead of standing up off it.
+  if (b.gripL) {
+    close(b.gripL, CUP_CURL, false)
+    this.mesh.userData.gunRoot.updateWorldMatrix(true, false)
+    aimThumb(b.gripL, _ikV.set(0, 0, -1).transformDirection(this.mesh.userData.gunRoot.matrixWorld))
+  }
 }
 
 const _barrel = new THREE.Vector3()
@@ -548,6 +641,23 @@ const _aimW = new THREE.Vector3()
 const _barrelW = new THREE.Vector3()
 const _ikQ = new THREE.Quaternion()
 const _ikQ2 = new THREE.Quaternion()
+const _gripQ = new THREE.Quaternion()
+const _gripP = new THREE.Vector3()
+// _stance: the legs as the clip left them, for the fade; the body's axes; the
+// feet's targets and turns; a step; the hips' parent's inverse.
+const LEG = ['hips', 'hipL', 'kneeL', 'footL', 'hipR', 'kneeR', 'footR']
+const _legKeep = LEG.map(() => new THREE.Quaternion())
+const _hipsKeep = new THREE.Vector3()
+const _sU = new THREE.Vector3()
+const _sF = new THREE.Vector3()
+const _sR = new THREE.Vector3()
+const _sD = new THREE.Vector3()
+const _ankL = new THREE.Vector3()
+const _ankR = new THREE.Vector3()
+const _soleL = new THREE.Quaternion()
+const _soleR = new THREE.Quaternion()
+const _sM = new THREE.Matrix4()
+const _m3 = new THREE.Matrix3()
 const _parentQ = new THREE.Quaternion()
 const _half = new THREE.Quaternion()
 // _brace: the gun's frame, the chest's own line, and the frame as a matrix.
@@ -592,22 +702,41 @@ function turnHand(fore, hand, q) {
   turnWorld(hand, _half.invert().premultiply(q))
 }
 
-/** Close a hand's fingers by `q` at every joint, but for the ones `open` names. */
-const _fingerCache = new WeakMap()
-function curl(hand, q, open) {
-  let byKey = _fingerCache.get(hand)
-  if (!byKey) _fingerCache.set(hand, (byKey = new Map()))
-  const key = open.source
-  let joints = byKey.get(key)
-  if (!joints) {
-    joints = []
-    hand.traverse(o => {
-      if (o === hand || !o.isBone || open.test(o.name)) return
-      joints.push(o)
-    })
-    byKey.set(key, joints)
+/**
+ * Close a hand's fingers onto its palm from the hand as modelled (their bind
+ * turn): each joint turned about the hand's own curl axis (model.js handGrip)
+ * by `angles[k]`, k counting joints out from the knuckle, the last angle
+ * standing for any past it. The axis is the hand's, laid on every joint, which
+ * holds because a finger only bends about it. Set, not added, so nothing winds
+ * up whatever ran before. The thumb is left as it is, and the index finger too
+ * if `trigger`.
+ */
+function close(grip, angles, trigger) {
+  const js = grip.joints
+  for (let i = 0; i < js.length; i++) {
+    const j = js[i]
+    if (trigger && j.index) continue
+    j.bone.quaternion.copy(j.rest).premultiply(_ikQ.setFromAxisAngle(grip.curl, angles[Math.min(j.k, angles.length - 1)]))
   }
-  for (let i = 0; i < joints.length; i++) joints[i].quaternion.premultiply(q)
+}
+
+/**
+ * How far to lower the hips for this leg to reach `target` with its knee bent
+ * by `bend`: the hip-to-ankle distance a two-bone leg has at that bend, held
+ * against the hip's offset from the target across `up`.
+ */
+function sink(hip, knee, foot, target, up, bend) {
+  hip.getWorldPosition(_ikA); knee.getWorldPosition(_ikB); foot.getWorldPosition(_ikC)
+  const l1 = _ikA.distanceTo(_ikB), l2 = _ikB.distanceTo(_ikC)
+  const reach2 = l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(bend)
+  _ikU.subVectors(_ikA, target)
+  const v = _ikU.dot(up)
+  return v - Math.sqrt(Math.max(0, reach2 - (_ikU.lengthSq() - v * v)))
+}
+
+/** Turn a hand's thumb, from its root, so it lies along the world direction `dir`. */
+function aimThumb(grip, dir) {
+  turnWorld(grip.thumb, _ikQ.setFromUnitVectors(bonesLine(grip.thumb, grip.thumbEnd, _ikU), dir))
 }
 
 /**
@@ -618,7 +747,7 @@ function curl(hand, q, open) {
  */
 function reach(upper, fore, hand, target, pole) {
   upper.updateWorldMatrix(true, true)
-  upper.getWorldPosition(_ikA); fore.getWorldPosition(_ikB); hand.getWorldPosition(_ikC)
+  _ikA.setFromMatrixPosition(upper.matrixWorld); _ikB.setFromMatrixPosition(fore.matrixWorld); _ikC.setFromMatrixPosition(hand.matrixWorld)
   const l1 = _ikA.distanceTo(_ikB), l2 = _ikB.distanceTo(_ikC)
   if (l1 < 1e-5 || l2 < 1e-5) return
   const d = Math.min(l1 + l2 - 1e-4, Math.max(Math.abs(l1 - l2) + 1e-4, _ikA.distanceTo(target)))

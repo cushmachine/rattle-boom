@@ -75,6 +75,19 @@ export const CFG = {
   aimHead: 0,             // chin down behind the sights (_look's headWeld does it now). Small: the chest turn
                           // below carries the head most of the way on its own,
                           // and stacked on top of it he buries his own face
+  // --- the rifleman's stance ---
+  // Standing still on a surface, laid over the Idle clip's straight legs
+  // (_stance in pose.js). 2026-12-08: "locked knees, no forward lean".
+  stanceKnee: 25,         // deg each knee bends, on average. The hips drop to
+                          // whatever height gives it with both soles on the floor
+  stanceStep: 0.2,        // m the support (left) foot stands ahead of the other
+  stanceLean: 16,         // deg the body hinges forward at the hips. _brace sets
+                          // the chest's own line on the gun after, so this moves
+                          // the chest out over the front foot without rounding
+                          // the back or dropping the head
+  stanceBack: 0.03,       // m the hips sit back to keep the weight between the feet
+  stanceGather: 15,       // deg more knee through the gather before a jump
+  stanceTime: 0.2,        // s the stance takes to come and go as you stop and start
   standTall: 6,           // deg the spine is drawn back up out of the Idle clip's
                           // forward lean before the gun goes on the aim. The
                           // barrel is re-measured after, so it costs the aim nothing
@@ -568,6 +581,12 @@ export const TUNABLES = [
   ['aimHead',        0,   50,  1],
   ['aimTurn',        0,   180, 1],
   ['standTall',    -20,   30,  1],
+  ['stanceKnee',     0,   45,  1],
+  ['stanceStep',     0,   0.5, 0.01],
+  ['stanceLean',   -10,   40,  1],
+  ['stanceBack',  -0.1,   0.15, 0.005],
+  ['stanceGather',   0,   45,  1],
+  ['stanceTime',     0,   1,   0.02],
   ['headLook',       0,   1,   0.05],
   ['headWeld',     -20,   30,  1],
   ['aimRise',        2,   40,  0.5],
