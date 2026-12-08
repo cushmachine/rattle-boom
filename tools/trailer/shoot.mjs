@@ -52,6 +52,8 @@ async function open(browser) {
   }
   // Marks: bodies put on exact spots once everyone is in (cine.place).
   for (const [who, spec] of Object.entries(plan.place ?? {})) await page.evaluate(([w, s]) => globalThis.cine.place(w, s), [who, spec])
+  // Puppets: held bots with programs of their own (cine.puppet).
+  for (const [who, prog] of Object.entries(plan.puppets ?? {})) await page.evaluate(([w, p]) => globalThis.cine.puppet(w, p), [who, prog])
   return { ctx, page }
 }
 
@@ -117,6 +119,7 @@ if (mode === 'eval') {
     await ff(page, take.at - pre)
     if (take.title) await page.evaluate(t => globalThis.cine.titleSetup(t), take.title)
     if (take.hud) await page.evaluate(h => globalThis.cine.hudSetup(h), take.hud)
+    if (take.gamehud) await page.evaluate(() => globalThis.cine.gameHudSetup())
     if (take.cfg) await page.evaluate(c => globalThis.cine.cfg(c), take.cfg)
     await page.evaluate(s => globalThis.cine.setShot(s), take.shot)
     await page.evaluate(n => globalThis.cine.run(n), pre) // let the camera settle into its smoothing
@@ -133,8 +136,8 @@ if (mode === 'eval') {
       if (take.title) await page.evaluate(t => globalThis.cine.title(t), i / 60 - (take.title.at ?? 0))
       if (mode === 'dry' || (want && !want.has(i))) { await page.evaluate(ms => globalThis.cine.run(1, ms), ms); continue }
       let buf
-      if (take.title || take.hud) {
-        // The title and the crosshair are DOM over the canvas: a screenshot carries both.
+      if (take.title || take.hud || take.gamehud) {
+        // The title and the HUDs are DOM over the canvas: a screenshot carries them.
         await page.evaluate(ms => globalThis.__vt.step(ms), ms)
         buf = await page.screenshot({ type: 'jpeg', quality: 93, scale: 'device' })
       } else {

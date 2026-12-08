@@ -340,8 +340,204 @@ const hero = plan('deep', [{
   },
 })
 
-const plans = { lattice, blocks, torus, lane, deep, 'deep-hero': hero }
+// ------------------------------------------------------------------ 6-11 GAMEPLAY
+// Six one-bar cuts on DEEP standing in for Charles's own footage: each through
+// the pilot's own eyes, the game's camera and the game's own HUD (cine.fly,
+// SHOTS.gamecam 'me', take.gamehud), played through the game's input by a
+// script that handles the mouse like a hand (cine.js drive: eased, a touch of
+// overshoot, a tremor). Each is its own plan, as its cast and marks are its
+// own. A key moment lands on the bar's third beat, output frame 56.
+const PLAY_FRAMES = [113, 112, 113, 112, 113, 112]
+const BEAT3 = 56
+/** The pilot's (or a puppet's) program frame whose input is drawn on output frame i of a take that starts at `at`. */
+const pin = (at, i) => at + 3 + i
+const playPlan = (k, name, { at, cls, team = 0, body = false, program, cast, place, puppets, setup, stills, cfg }) => ({
+  seed: 7, map: 'deep', out: join(OUT, 'deep'), scale: SCALE, cast, setup, place, puppets,
+  pilot: { cls, team, body, program },
+  takes: [{
+    name, T: 15 + k * 1.875, at, frames: PLAY_FRAMES[k], dir: join(OUT, 'deep'), gamehud: true, cfg,
+    shot: { type: 'gamecam', subject: 'me' }, stills: stills ?? [0, 28, BEAT3, 84, PLAY_FRAMES[k] - 1],
+  }],
+})
+/** Eight in the fight, four a side, classes mixed; marks and puppets come off these. */
+const FIGHT = { count: 8, teams: [0, 1, 0, 1, 0, 1, 0, 1], classes: ['assault', 'assault', 'marksman', 'marksman', 'breacher', 'breacher', 'assault', 'marksman'] }
+
+// --- the sniper: scoped on a gold pilot crossing a lit face of rock 3, 52 m
+// off, the planet behind him; the crosshair comes onto his head, a hair past
+// it and back, and the round goes on the third beat. Then out of the scope.
+const SNIPE_AT = 600
+const SNIPE_P = { c: [43.3, -4.11, 16.32], n: [0.54, 0.04, -0.84], half: 5.15 } // rock 35, in the sun
+const SNIPE_Q = { c: [27.42, -34.52, 16.06], n: [0.13, -0.22, -0.97], half: 4.21 } // rock 3, 34 m off, the planet beyond
+const along = (F, to) => { const v = sub(to, F.c); return norm(sub(v, mul(F.n, dot(v, F.n)))) } // across a face toward a point
+const SNIPE_ME = add(SNIPE_P.c, mul(along(SNIPE_P, SNIPE_Q.c), SNIPE_P.half - 1.2))
+const SNIPE_ACROSS = norm(cross(SNIPE_Q.n, sub(SNIPE_Q.c, SNIPE_ME))) // across his line of sight, along his face
+const snipe = playPlan(1, 'play-snipe', {
+  at: SNIPE_AT, stills: [0, 30, 50, 56, 58, 62, 70, 84, 95, 111], cls: 'marksman', cast: FIGHT,
+  place: {
+    me: { at: r3(SNIPE_ME), n: SNIPE_P.n, heading: r3(sub(SNIPE_Q.c, SNIPE_ME)), pitch: -0.2 },
+    b3: { at: r3(add(SNIPE_Q.c, mul(SNIPE_ACROSS, -3.5))), n: SNIPE_Q.n, heading: r3(SNIPE_ACROSS), hold: true },
+  },
+  // He walks across, stops, and looks round.
+  puppets: { b3: [{ f: [pin(SNIPE_AT, -40), pin(SNIPE_AT, 26)], keys: ['KeyW'], walk: true }, { f: [pin(SNIPE_AT, 30), pin(SNIPE_AT, 90)], turn: [0.5, 0.05] }] },
+  program: [
+    { f: [0, pin(SNIPE_AT, 92)], ads: true, aim: { at: 'b3', head: true, eye: true, k: 90, z: 0.6, rate: 1.2, shake: 0.04, off: [[pin(SNIPE_AT, 0), 1.2, -0.8], [pin(SNIPE_AT, 40), 0, 0]] } },
+    { f: [pin(SNIPE_AT, BEAT3), pin(SNIPE_AT, BEAT3 + 1)], fire: true },
+  ],
+})
+
+// --- Assault fire at a flier: an amber Assault jumps rock 3 to rock 17 across
+// the pilot's view, 18 m out with the planet behind, firing back as he goes.
+// The first burst trails him, the second is on him: the kill on the third beat.
+const FLIER_AT = 900
+const FLIER_P = { c: [28.02, -13.22, 32.4], n: [0.45, -0.35, -0.82], half: 3.71 } // rock 5
+const FLIER_A = { c: [26.33, -32.7, 24.21], n: [-0.13, 0.22, 0.97] } // rock 3
+const FLIER_B = { c: [5.31, -20.55, 39.07], n: [0.47, 0.63, -0.62] } // rock 17
+const FLIER_MID = lerp(FLIER_A.c, FLIER_B.c, 0.45)
+const FLIER_ME = add(FLIER_P.c, mul(along(FLIER_P, FLIER_MID), 1.2))
+const flier = playPlan(3, 'play-flier', {
+  at: FLIER_AT, cls: 'assault', body: true, cast: FIGHT, stills: [0, 20, 32, 44, 50, 56, 60, 70, 90, 111],
+  place: {
+    me: { at: r3(FLIER_ME), n: FLIER_P.n, heading: r3(sub(FLIER_A.c, FLIER_ME)), pitch: 0.1 },
+    b1: { at: FLIER_A.c, n: FLIER_A.n, heading: r3(sub(FLIER_B.c, FLIER_A.c)), hold: true },
+  },
+  puppets: { b1: [
+    { f: [pin(FLIER_AT, -12), pin(FLIER_AT, -11)], leap: FLIER_B.c },
+    { f: [pin(FLIER_AT, 6), pin(FLIER_AT, 100)], aim: { at: 'me', k: 60, rate: 1.6, off: [[pin(FLIER_AT, 6), 5, 2.5], [pin(FLIER_AT, 36), 0.6, 0.3]] } },
+    { f: [pin(FLIER_AT, 22), pin(FLIER_AT, 46)], fire: true },
+  ] },
+  program: [
+    // On him, the first burst trailing wide, then the second walking onto him; and watching him go.
+    { f: [pin(FLIER_AT, -30), pin(FLIER_AT, 120)], aim: { at: 'corpse:b1', cam: true, k: 70, z: 0.65, rate: 1.3, shake: 0.12, off: [[pin(FLIER_AT, 0), -6, 2], [pin(FLIER_AT, 20), -4, 1.5], [pin(FLIER_AT, 30), 0, 0]] } },
+    { f: [pin(FLIER_AT, 10), pin(FLIER_AT, 24)], fire: true },
+    { f: [pin(FLIER_AT, 36), pin(FLIER_AT, 62)], fire: true },
+  ],
+})
+
+// --- Over an edge: looking along an edge of rock 12 and strafing over it, off
+// its sunlit face onto the next one round, the nebula's: the world turns over
+// about the crosshair, the way the game's camera carries its roll.
+const EDGE_AT = 700
+const EDGE_A = { c: [47.3, -19.4, -8.56], n: [-0.19, 0.23, -0.95], half: 6.52 } // rock 12, in the sun
+const EDGE_B = { c: [54.92, -21.16, -3.7], n: [0.98, -0.03, -0.21] } // the next face round
+const EDGE_E = norm(cross(EDGE_A.n, EDGE_B.n)) // along the edge: D strafes toward B (_crawl's right is heading x normal)
+const EDGE_ME = add(EDGE_A.c, mul(norm(EDGE_B.n), EDGE_A.half - 1.1), mul(EDGE_E, -2.5))
+const edge = playPlan(2, 'play-edge', {
+  at: EDGE_AT, cls: 'assault', cast: FIGHT, stills: [0, 20, 32, 40, 48, 56, 64, 76, 92, 111],
+  place: { me: { at: r3(EDGE_ME), n: EDGE_A.n, heading: r3(EDGE_E), pitch: 0.08 } },
+  program: [
+    { f: [pin(EDGE_AT, -40), pin(EDGE_AT, 120)], keys: ['KeyD', 'ShiftLeft'], duty: 0.55 },
+    // Looking on down the edge, a hand on the mouse.
+    { f: [pin(EDGE_AT, -30), pin(EDGE_AT, 120)], aim: { at: r3(add(EDGE_ME, mul(EDGE_E, 300), mul(EDGE_A.n, 24))), k: 30, rate: 0.5, shake: 0.25 } },
+  ],
+})
+
+// --- The leap: a Breacher on a sunlit face of rock 13 puts the crosshair on
+// rock 34's, SPACE, and goes on the drop; squares up to the face in the air
+// (Q/E) and lands on the third beat, running on.
+const LEAP_AT = 800
+const LEAP_A = { c: [49.8, 22.46, -3.85], n: [0.19, 0.23, -0.95], half: 6.52 } // rock 13
+const LEAP_B = { c: [43.34, 8.26, -22.29], n: [0.55, 0.77, -0.32], half: 5.15 } // rock 34
+const LEAP_ME = add(LEAP_A.c, mul(along(LEAP_A, LEAP_B.c), LEAP_A.half - 1.6))
+const LEAP_TO = add(LEAP_B.c, mul(along(LEAP_B, LEAP_A.c), LEAP_B.half - 1.55))
+const LEAP_DIR = norm(sub(LEAP_TO, LEAP_ME))
+const LEAP_ON = norm(sub(LEAP_DIR, mul(LEAP_B.n, dot(LEAP_DIR, LEAP_B.n)))) // across B, the way he is going
+const LEAP_LOOK = add(LEAP_TO, mul(LEAP_ON, 30), mul(LEAP_B.n, 3)) // where he looks on the way down: on across the face
+const leap = playPlan(0, 'play-leap', {
+  at: LEAP_AT, cls: 'breacher', cast: FIGHT, stills: [0, 8, 16, 28, 40, 52, 56, 60, 70, 84, 111],
+  place: { me: { at: r3(LEAP_ME), n: LEAP_A.n, heading: r3(LEAP_DIR), pitch: 0.15 } },
+  program: [
+    { f: [pin(LEAP_AT, -60), pin(LEAP_AT, -6)], aim: { at: r3(LEAP_TO), cam: true, k: 60, rate: 1, shake: 0.1 } },
+    { f: [pin(LEAP_AT, -8), pin(LEAP_AT, -7)], jump: true },
+    { f: [pin(LEAP_AT, 10), pin(LEAP_AT, 64)], aim: { at: r3(LEAP_LOOK), k: 12, z: 0.9, rate: 0.9 }, level: { n: LEAP_B.n, duty: 0.4 } },
+    { f: [pin(LEAP_AT, 64), pin(LEAP_AT, 120)], keys: ['KeyW'], aim: { at: r3(LEAP_LOOK), k: 30, rate: 0.8, shake: 0.15 } },
+  ],
+})
+
+// --- Q/E in flight: an Assault already in the air off rock 7, heading for
+// rock 19 with the nebula behind it, its face standing on edge to him. He rolls
+// it round under his feet with Q/E, nudges the line with the thrusters, and
+// lands on the fourth beat.
+const ROLL_AT = 1000
+const ROLL_A = { c: [-9.69, -5.76, 10.53], n: [0.33, 0.92, 0.2], half: 3.46 } // rock 7
+const ROLL_B = { c: [18.6, 1.99, 8.31], n: [-0.41, 0.17, -0.9], half: 3.12 } // rock 19
+const ROLL_ME = add(ROLL_A.c, mul(along(ROLL_A, ROLL_B.c), ROLL_A.half - 0.7))
+const ROLL_TO = add(ROLL_B.c, mul(along(ROLL_B, ROLL_A.c), 2.1))
+const ROLL_DIR = norm(sub(ROLL_TO, ROLL_ME))
+const ROLL_LOOK = add(ROLL_TO, mul(norm(sub(ROLL_DIR, mul(ROLL_B.n, dot(ROLL_DIR, ROLL_B.n)))), 30), mul(ROLL_B.n, 4))
+const roll = playPlan(4, 'play-roll', {
+  at: ROLL_AT, cls: 'assault', cast: FIGHT, stills: [0, 14, 28, 42, 56, 70, 84, 90, 100, 112],
+  place: { me: { at: r3(ROLL_ME), n: ROLL_A.n, heading: r3(ROLL_DIR), pitch: 0.2 } },
+  program: [
+    { f: [pin(ROLL_AT, -70), pin(ROLL_AT, -30)], aim: { at: r3(ROLL_TO), cam: true, k: 60, rate: 1 } },
+    { f: [pin(ROLL_AT, -32), pin(ROLL_AT, -31)], jump: true },
+    { f: [pin(ROLL_AT, 4), pin(ROLL_AT, 82)], aim: { at: r3(ROLL_LOOK), k: 10, z: 0.9, rate: 0.7 }, level: { n: ROLL_B.n, duty: 0.55, dead: 3 } },
+    { f: [pin(ROLL_AT, 30), pin(ROLL_AT, 44)], keys: ['KeyA'] },
+    { f: [pin(ROLL_AT, 58), pin(ROLL_AT, 66)], keys: ['KeyD'] },
+    { f: [pin(ROLL_AT, 92), pin(ROLL_AT, 130)], keys: ['KeyW'], aim: { at: r3(ROLL_LOOK), k: 30, rate: 0.8, shake: 0.15 } },
+  ],
+})
+
+// --- Two in the air: the pilot mid-jump off rock 35 for rock 26, an amber
+// Assault leaping off rock 28 the other way, both firing as they close. His
+// rounds find the pilot; the pilot's find him, and the kill lands on the
+// third beat, the body tumbling on past.
+const PASS_AT = 1100
+const PASS_A = { c: [43.3, -4.11, 16.32], n: [0.54, 0.04, -0.84], half: 5.15 } // rock 35
+const PASS_B = { c: [24.66, -23.91, -10.98], n: [0.55, -0.32, 0.77], half: 3.76 } // rock 26
+const PASS_C = { c: [19.87, -39.15, -6.33], n: [0.74, -0.29, -0.6] } // rock 28, his
+const PASS_D = { c: [42.18, -20.71, -1.01], n: [-0.98, 0.03, 0.21] } // rock 12
+const PASS_ME = add(PASS_A.c, mul(along(PASS_A, PASS_B.c), PASS_A.half - 1.5))
+const PASS_TO = add(PASS_B.c, mul(along(PASS_B, PASS_A.c), 1))
+const pass = playPlan(5, 'play-pass', {
+  at: PASS_AT, cls: 'assault', body: true, cast: FIGHT, stills: [0, 14, 28, 40, 50, 56, 62, 72, 90, 111],
+  place: {
+    me: { at: r3(PASS_ME), n: PASS_A.n, heading: r3(sub(PASS_TO, PASS_ME)), pitch: 0.1 },
+    b1: { at: PASS_C.c, n: PASS_C.n, heading: r3(sub(PASS_D.c, PASS_C.c)), hold: true },
+  },
+  puppets: { b1: [
+    { f: [pin(PASS_AT, 8), pin(PASS_AT, 9)], leap: PASS_D.c },
+    { f: [pin(PASS_AT, 0), pin(PASS_AT, 120)], aim: { at: 'me', k: 50, rate: 1.4, off: [[pin(PASS_AT, 20), 3, 2], [pin(PASS_AT, 44), 0.4, 0.3]] } },
+    { f: [pin(PASS_AT, 24), pin(PASS_AT, 50)], fire: true },
+  ] },
+  program: [
+    // On the rock he is going for; then he sees him go up off rock 28 and swings
+    // onto him, the first burst still trailing the swing, the second on him.
+    { f: [pin(PASS_AT, -80), pin(PASS_AT, -12)], aim: { at: r3(PASS_TO), cam: true, k: 60, rate: 1, shake: 0.1 } },
+    { f: [pin(PASS_AT, -38), pin(PASS_AT, -37)], jump: true },
+    { f: [pin(PASS_AT, -4), pin(PASS_AT, 130)], ads: true }, // zoomed on him (RMB), listed before the aim: the aim reads it
+    { f: [pin(PASS_AT, -12), pin(PASS_AT, 120)], aim: { at: 'corpse:b1', cam: true, k: 160, z: 0.75, rate: 1.3, lag: 1.7, shake: 0.12, off: [[pin(PASS_AT, -12), 4, 2], [pin(PASS_AT, 18), 3, 1.5], [pin(PASS_AT, 26), 0, 0]] } },
+    { f: [pin(PASS_AT, 10), pin(PASS_AT, 20)], fire: true },
+    { f: [pin(PASS_AT, 29), pin(PASS_AT, 62)], fire: true },
+  ],
+})
+
+const plans = {
+  lattice, blocks, torus, lane, deep, 'deep-hero': hero,
+  'play-leap': leap, 'play-snipe': snipe, 'play-edge': edge, 'play-flier': flier, 'play-roll': roll, 'play-pass': pass,
+}
 for (const [file, p] of Object.entries(plans)) {
   writeFileSync(join(here, `${file}.json`), JSON.stringify(p, null, 1) + '\n')
   console.log(`${file}.json: ${p.takes.map(t => `${t.name} ${t.frames}f @${t.T.toFixed(4)}s`).join(', ')}`)
 }
+
+// ------------------------------------------------------------------ THE CUT
+// Every take in T order, for mix.mjs and edit.mjs (v5.md, Assembly): where it
+// was shot (dir), and the hero's speed ramp and sound focus. A `game` take is
+// a pilot's own eyes standing in for gameplay footage: the score ducks under
+// it as under a clip, and the pilot's own jump and landing are heard.
+const cut = {
+  out: join(homedir(), 'Movies', 'Rattle Boom', 'trailer-v5'),
+  // The pistol stays out of it (Charles, 2026-11-17): the cast's Breachers draw
+  // theirs past 26 m. gameGain sets the stand-ins' guns so the gameplay comes in
+  // level with the line-up and the hero, not 2.5 dB over them.
+  mix: { quietUntil: 15, lift: 26.25, titleAt: 30, clipDuck: -4, skip: ['PISTOL'], gameGain: -7 },
+  takes: Object.values(plans).flatMap(p => p.takes).sort((a, b) => a.T - b.T).map(t => ({
+    name: t.name, T: t.T, frames: t.frames, dir: t.dir,
+    ...(t.speed ? { speed: t.speed, sfxFocus: t.sfxFocus } : {}),
+    ...(t.gamehud ? { game: true } : {}),
+  })),
+}
+const total = cut.takes.reduce((n, t) => n + t.frames, 0)
+if (total !== 2250) throw new Error(`the cut is ${total} frames, not 2250`)
+writeFileSync(join(here, 'cut.json'), JSON.stringify(cut, null, 1) + '\n')
+console.log(`cut.json: ${cut.takes.length} takes, ${total} frames`)

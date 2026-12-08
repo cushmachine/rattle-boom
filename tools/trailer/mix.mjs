@@ -13,6 +13,11 @@
 // A take with `clip: { src, in }` is gameplay footage with its own sound: its
 // audio (from `in`, for `frames`/60 s) is laid at the take's T, and the score
 // ducks under it. mix.clipGain (default 1) and mix.clipDuck (dB, default -8).
+// A rendered take with `game: true` stands in for that footage (a pilot's own
+// eyes): the score ducks under it the same way, and the pilot's own jump and
+// landing are heard, as the game plays them for your own body only. Its sounds
+// are made here, not recorded at the game's level, so mix.gameGain (dB,
+// default 0) sets them against the score.
 import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -38,15 +43,17 @@ const LIFT = plan.mix?.lift ?? 22.5
 // next to the score; the score gives way by 8 dB under it so the guns read.
 const CLIP_GAIN = plan.mix?.clipGain ?? 1
 const CLIP_DUCK = Math.pow(10, (plan.mix?.clipDuck ?? -8) / 20)
+const GAME_GAIN = Math.pow(10, (plan.mix?.gameGain ?? 0) / 20)
 
 // ------------------------------------------------------------ the cue sheet
 // A take starts where edit.mjs puts it: after every earlier take's frames, in T
 // order. T itself is a beat time that whole frames only round to.
 const start = new Map()
 for (let f = 0, k = 0, ts = [...plan.takes].sort((a, b) => a.T - b.T); k < ts.length; f += ts[k++].frames) start.set(ts[k], f / FPS)
-const cues = [], clips = []
+const cues = [], clips = [], ducks = []
 for (const take of plan.takes) {
   const T = start.get(take)
+  if (take.clip || take.game) ducks.push({ t: T, dur: take.frames / FPS })
   if (take.clip) {
     if (!existsSync(take.clip.src)) throw new Error(`clip ${take.name}: no such file ${take.clip.src}`)
     // Its own audio through a WAV beside the output; a clip with no audio stream just fails the extract.
@@ -75,21 +82,23 @@ for (const take of plan.takes) {
     const at = e.e === 'shot' ? e.o : e.at
     if (!at) continue
     const c = cam[Math.min(cam.length - 1, Math.max(0, e.i))]
-    const { gain, pan } = place(at, c)
+    const placed = place(at, c), pan = placed.pan, scale = take.game ? GAME_GAIN : 1, gain = placed.gain * scale
     const rate = slow ? Math.max(0.4, Math.pow(speed, 0.75)) : 1
     if (e.e === 'shot') cues.push({ t, kind: e.w, gain, pan, rate, slow })
     else if (e.e === 'hit') cues.push({ t, kind: 'hit', gain: gain * 0.8, pan, rate, slow })
-    else if (e.e === 'kill') cues.push({ t, kind: 'kill', gain, pan, rate, slow, head: e.head })
+    else if (e.e === 'kill') cues.push({ t, kind: 'kill', gain, pan, rate, slow, head: e.head, scale, reward: (!take.game || e.by === 'me') && scale }) // through a pilot's eyes, only his own kills ping
+    else if (e.e === 'mode' && take.game && e.id === 'me' && e.to === 'flying') cues.push({ t, kind: 'launch', gain: scale, pan: 0, rate, slow })
+    else if (e.e === 'mode' && take.game && e.id === 'me' && e.from === 'flying' && e.to === 'attached') cues.push({ t, kind: 'land', gain: scale, pan: 0, rate, slow, speed: e.v ?? 14 })
     else if (e.e === 'thrust' && e.on) {
       // The wrist thruster, for as long as it burns (to the matching off).
       const off = ev.find(x => x.e === 'thrust' && !x.on && x.i > e.i)
       const end = Math.min(take.frames, off ? off.i : take.frames)
-      cues.push({ t, kind: 'thrust', gain: 0.8, pan: 0, rate, slow, dur: (end - e.i) / FPS })
+      cues.push({ t, kind: 'thrust', gain: 0.8 * scale, pan: 0, rate, slow, dur: (end - e.i) / FPS })
     }
   }
 }
 cues.sort((a, b) => a.t - b.t)
-console.log(`${clips.length} clips`)
+console.log(`${clips.length} clips, ${ducks.length} under the duck`)
 console.log(`${cues.length} cues:`, Object.entries(cues.reduce((m, c) => (m[c.kind] = (m[c.kind] ?? 0) + 1, m), {})).map(([k, n]) => `${k} ${n}`).join(', '))
 
 /** Loudness and pan of a sound at `p` heard from the lens [x,y,z,qx,qy,qz,qw]. */
@@ -119,7 +128,7 @@ function msAt(take, i) {
 // ------------------------------------------------------------------- render
 const files = ['ar.wav', 'ar_body.wav', 'laser_ar.ogg', 'sniper.wav', 'laser_sniper.ogg', 'sniper_boom.ogg',
   'flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav', 'boom_0.wav', 'boom_1.wav', 'ping_0.wav', 'ping_1.wav',
-  'shotgun.wav', 'shotgun_boom.wav', 'shotgun_pump.wav']
+  'shotgun.wav', 'shotgun_boom.wav', 'shotgun_pump.wav', 'hup.mp3']
 const samples = Object.fromEntries(files.map(f => [f, readFileSync(join(SFX, f)).toString('base64')]))
 const music = readFileSync(musicPath).toString('base64')
 
@@ -127,7 +136,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const page = await browser.newPage()
 page.on('pageerror', e => console.log('[page error]', e.message))
 await page.setContent('<html><body></body></html>')
-const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK }) => {
+const out = await page.evaluate(async ({ cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK }) => {
   const SR = 48000
   const ctx = new OfflineAudioContext(2, LEN * SR, SR)
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
@@ -161,12 +170,13 @@ const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET
   mg.gain.linearRampToValueAtTime(0.85, LIFT + 0.1)
   mg.gain.setValueAtTime(0.85, TITLE_AT - 0.02)
   mg.gain.linearRampToValueAtTime(1, TITLE_AT)
-  // The clips: their own sound at their place on the timeline, the score ducked under each window.
+  // The clips: their own sound at their place on the timeline, the score ducked
+  // under each window, and under each game take's.
   const dk = ctx.createGain()
   // One duck per run of clips: back-to-back clips (a whole gameplay section)
   // would otherwise interleave their ramps and pop the score up at every cut.
   const runs = []
-  for (const c of clips.sort((a, b) => a.t - b.t)) {
+  for (const c of ducks.sort((a, b) => a.t - b.t)) {
     const last = runs.at(-1)
     if (last && c.t <= last.end + 0.2) last.end = Math.max(last.end, c.t + c.dur)
     else runs.push({ t: c.t, end: c.t + c.dur })
@@ -259,6 +269,18 @@ const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET
       tone(v, t, { type: 'square', f0: 320 * j * r, f1: 110 * r, glide: 0.03 / r, gain: 0.08 * k, attack: 0.001, dur: 0.05 / r, lp: 1400 })
       hiss(v, t + 0.04 / r, { f0: 3400 * j * r, Q: 4, gain: 0.07 * k, attack: 0.0005, dur: 0.018 / r })
       hiss(v, t + 0.003, { type: 'lowpass', f0: 2200 * r, f1: 260 * r, glide: 0.15 / r, Q: 0.7, gain: 0.24 * k, attack: 0.002, dur: 0.22 / r, rate: 0.9 * r })
+    } else if (c.kind === 'launch') {
+      // audio.js launch and hup: a lowpass sweep opening under a rising body
+      // tone, and your pilot's "hup!" (hupMix, hupPitch) as you push off.
+      const v = voice(c, 0.7), d = 0.45 / r
+      hiss(v, t, { f0: 140 * r, f1: 1500 * r, glide: d, Q: 1.1, gain: 0.3, attack: d * 0.7, dur: d + 0.12 })
+      tone(v, t, { type: 'triangle', f0: 60 * r, f1: 190 * r, glide: d, gain: 0.2, attack: 0.004, dur: d + 0.1 })
+      sample(voice(c, 0.35), 'hup.mp3', t, { rate: 0.8 * r, gain: 0.45 })
+    } else if (c.kind === 'land') {
+      // audio.js land: a hard short clunk, metal plating, by the impact speed.
+      const v = voice(c, 0.8), k = Math.min(1.3, 0.5 + c.speed / 28)
+      tone(v, t, { f0: 170 * k * r, f1: 55 * r, glide: 0.16 / r, gain: 0.42 * k, attack: 0.006, dur: 0.26 / r })
+      hiss(v, t, { f0: 1800 * r, f1: 400 * r, glide: 0.12 / r, Q: 1.6, gain: 0.22 * k, attack: 0.001, dur: 0.14 / r })
     } else if (c.kind === 'thrust') {
       // A gas jet: band noise with a low roar under it, in and out softly.
       const v = voice(c, 0.25), d = Math.max(0.15, c.dur)
@@ -275,10 +297,11 @@ const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET
       sample(v, pick(['flesh_0.wav', 'flesh_1.wav', 'flesh_2.wav', 'flesh_3.wav']), t, { rate: r * j, gain: 1.1 })
     } else if (c.kind === 'kill') {
       // The body coming apart, where it is…
-      const v = voice({ ...c, gain: Math.max(0.5, c.gain) }, wet)
+      const v = voice({ ...c, gain: Math.max(0.5 * c.scale, c.gain) }, wet)
       sample(v, pick(['boom_0.wav', 'boom_1.wav']), t, { rate: r * j, gain: 1.6 })
       // …and the shooter's reward, the game's kill sound, dead centre.
-      const k = voice({ gain: 0.9, pan: 0 }, c.slow ? 0.8 : 0.2)
+      if (!c.reward) continue
+      const k = voice({ gain: 0.9 * c.reward, pan: 0 }, c.slow ? 0.8 : 0.2)
       hiss(k, t, { type: 'highpass', f0: 4200 * r, gain: 0.5, attack: 0.0004, dur: 0.012 / r })
       hiss(k, t, { f0: 2400 * r, Q: 2.5, gain: 0.3, attack: 0.0005, dur: 0.035 / r })
       sample(k, 'ping_0.wav', t, { rate: r, gain: 1.1 })
@@ -291,7 +314,7 @@ const out = await page.evaluate(async ({ cues, clips, samples, music, LEN, QUIET
   const res = await ctx.startRendering()
   const enc = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   return { L: enc(res.getChannelData(0)), R: enc(res.getChannelData(1)), sr: SR }
-}, { cues, clips, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK })
+}, { cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK })
 await browser.close()
 
 const L = new Float32Array(new Uint8Array(Buffer.from(out.L, 'base64')).buffer)

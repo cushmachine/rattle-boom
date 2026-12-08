@@ -14,6 +14,7 @@ import { TEAMS, homeStars } from '/src/match.js'
 import { mulberry32 } from '/src/rng.js'
 import { wear } from '/src/avatar.js'
 import { CFG } from '/src/config.js'
+import { trigger, coolWeapon } from '/src/combat.js'
 
 const BR = globalThis.BR
 const { scene, camera, combat, fx } = BR
@@ -89,6 +90,13 @@ cine.setup = ({ count = 8, classes = null, teams = null, me = false, seed = 7, l
     body.flinch.addScaledVector(dir, 0.22).clampLength(0, 0.45)
   }
   combat.onBodyHit = (owner, body, dmg, w, at, head = false) => {
+    if (body.id === 'me') {
+      // The pilot (cine.fly, body): the game's own health takes it, and the HUD with it.
+      const src = cine.bots.get(owner)?.player.pos ?? at
+      combat.hurt(dmg, src.clone(), owner, head)
+      cine.events.push({ e: 'hit', f: simFrame(), by: owner, to: 'me', w: w.name, head: head ? 1 : 0, at: r2(at) })
+      return
+    }
     const bot = cine.bots.get(body.id)
     if (!bot) return
     // Who fired: a bot, or the pilot (your own body, which is not a bot).
@@ -147,54 +155,113 @@ cine.ready = () => [...cine.bots.values()].every(b => b.player.model && b.player
 // thruster plume and zoom do the rest, so this is gameplay footage, not a
 // camera move. A program is a list of segments over absolute sim frames:
 //   { f: [from, to], keys: ['KeyW', 'KeyQ', ...], fire: true, ads: true,
-//     aim: { at: 'b5' | [x, y, z], rate: rad/s }, jump: true (SPACE at `from`),
+//     aim: { at: 'b5' | 'corpse:b5' | [x, y, z], rate: rad/s }, jump: true (SPACE at `from`),
 //     turn: [yaw, pitch] rad/s of mouse in body space (flight or ground) }
 // Untouched fields are off. Inputs are set after the sim for the NEXT frame,
 // so a segment acts one frame late: harmless, and the same every run.
+//
+// `duty` (0..1) holds the segment's keys on only that share of its frames, as
+// a finger feathering Q/E does: the roll is 137 deg/s held, which on screen is
+// a whip.
+//
+// An aim with `k` is a hand on a mouse rather than a turret: a damped spring
+// toward the target (stiffness k, damping ratio `z`, default 0.7), so a turn
+// eases in, overshoots a touch and settles, never faster than `rate`. `shake`
+// (deg) is the hand's own tremor; `off` [[frame, yaw, pitch], ...] (deg, the
+// screen's right and up) holds the aim that far off the target, eased between
+// keys: the rounds that go wide before the ones that land.
+//
+// `body: true` makes the pilot a body the cast can see and shoot: the hits go
+// to the game's own health (combat.hurt), so the HUD takes them as it would.
 
-cine.fly = (program, { team = 0 } = {}) => {
+cine.fly = (program, { team = 0, body = false } = {}) => {
   cine.pilot = { program, team }
   BR.player.mesh.visible = true
   wear(BR.player, TEAMS[team])
   BR.input.locked = true // what main.js reads as "in": the next step deploys you
   BR.combat.onFire = (w, o, d) => cine.events.push({ e: 'shot', f: simFrame(), id: 'me', w: w.name, o: r2(o), d: r2(d) })
+  if (body) combat.bodies.push(cine.pilot.body = { id: 'me', player: BR.player, alive: true, vel: new THREE.Vector3(), team })
+}
+
+/**
+ * A held bot (cine.place, hold) driven by a program of its own, the pilot's
+ * kind: keys, leap, aim and the trigger, which fires its gun as bots.js does.
+ * Its frames are sim frames, as the pilot's.
+ */
+cine.puppet = (id, program) => {
+  const bot = cine.bots.get(id)
+  if (!bot) throw new Error(`cine.puppet: no bot ${id}`)
+  ;(cine.puppets ??= new Map()).set(id, { program })
 }
 
 const _aimTo = new THREE.Vector3(), _inv = new THREE.Quaternion(), _loc = new THREE.Vector3()
-function pilotStep(dt) {
-  const pl = cine.pilot
-  if (!pl) return
-  // In sim time, counted in 60 Hz frames, not in steps: a slow-motion take
-  // steps the sim in smaller pieces and the pilot must still do the same
-  // thing at the same moment of the fight. Inputs land on the next step.
-  const inp = BR.input, p = BR.player, f = (cine.t + dt) * 60 + 1e-6
+const _w = new THREE.Vector3(), _ax = new THREE.Vector3(), _cr = new THREE.Vector3(), _cu = new THREE.Vector3()
+/** Where an aim's `at` is now: a bot (its head, if asked), the body thrown off one, or a point. */
+function aimPoint(a, out) {
+  if (Array.isArray(a.at)) return out.set(a.at[0], a.at[1], a.at[2])
+  const s = subject(a.at)
+  if (!s) return null
+  const bot = cine.bots.get(a.at)
+  if (bot?.down) return null
+  // The head as combat.js headHit takes it: the bone, a hand up the body.
+  if (bot && a.head && bot.player.model?.bones?.head) return bot.player.model.bones.head.getWorldPosition(out).addScaledVector(_cu.set(0, 1, 0).applyQuaternion(bot.player.orient), 0.1)
+  return out.copy(s.pos)
+}
+const keyedOff = (k, f) => {
+  if (f <= k[0][0]) return [k[0][1], k[0][2]]
+  for (let i = 1; i < k.length; i++) if (f < k[i][0]) {
+    const u = ease((f - k[i - 1][0]) / (k[i][0] - k[i - 1][0]))
+    return [lerp(k[i - 1][1], k[i][1], u), lerp(k[i - 1][2], k[i][2], u)]
+  }
+  return [k.at(-1)[1], k.at(-1)[2]]
+}
+const tremor = (t, ph) => (Math.sin(6.283 * 0.53 * t + ph) + 0.6 * Math.sin(6.283 * 1.37 * t + 2.1 * ph) + 0.3 * Math.sin(6.283 * 2.9 * t + 3.7 * ph)) / 1.9
+
+/**
+ * One frame of a program on a body: fills `inp` (cleared first) and turns the
+ * aim. `who` is 'me' or a bot's id; `f` the frame the inputs act on.
+ */
+function drive(who, p, inp, program, f, dt) {
   inp.keys.clear(); inp.firing = false; inp.ads = false; inp.dx = 0; inp.dy = 0
-  for (const g of pl.program) {
-    if (g.jump && !g.done && f >= g.f[0]) { g.done = true; inp.onJump() }
+  if (who !== 'me') inp.running = !program.some(g => g.walk && f >= g.f[0] && f < g.f[1]) // a bot's shift; the pilot holds ShiftLeft
+  for (const g of program) {
+    if (g.jump && !g.done && f >= g.f[0]) { g.done = true; inp.onJump?.() }
     // The game's own commit, at a point: where SPACE goes with the crosshair on it.
     if (g.leap && !g.done && f >= g.f[0]) {
       g.done = true
       _aimTo.copy(V(g.leap)).sub(p.pos); const d = _aimTo.length(); _aimTo.divideScalar(d)
       const hit = world.sweep(p.pos, _aimTo, d + 20, p.host)
       if (hit) p.requestJump({ point: hit.point.clone(), normal: hit.normal.clone(), object: hit.object, blocked: p.grounded && _aimTo.dot(p.normal) < -0.1 })
-      cine.events.push({ e: 'leap', f: cine.frame, id: 'me', ok: hit ? 1 : 0, at: hit ? r2(hit.point) : null })
+      cine.events.push({ e: 'leap', f: cine.frame, id: who, ok: hit ? 1 : 0, at: hit ? r2(hit.point) : null })
     }
     if (f < g.f[0] || f >= g.f[1]) continue
-    for (const k of g.keys ?? []) inp.keys.add(k)
+    const n = Math.floor(f - g.f[0])
+    if (g.duty == null || Math.floor((n + 1) * g.duty) > Math.floor(n * g.duty)) for (const k of g.keys ?? []) inp.keys.add(k)
     if (g.fire) inp.firing = true
     if (g.ads) inp.ads = true
+    // `level: { n, dead (deg), duty }`: in flight, Q or E (feathered) to roll
+    // the body's up round its forward toward `n`, the face you will land on,
+    // as a player squares up before touching down.
+    if (g.level && p.mode === 'flying') {
+      _cr.set(0, 0, 1).applyQuaternion(p.orient) // the body's back: E rolls about it, + by the right hand
+      _cu.copy(V(g.level.n)).projectOnPlane(_cr)
+      if (_cu.lengthSq() > 1e-6) {
+        _cu.normalize()
+        const err = Math.atan2(_ax.crossVectors(p.up, _cu).dot(_cr), p.up.dot(_cu))
+        const duty = g.level.duty ?? 0.5
+        if (Math.abs(err) > (g.level.dead ?? 4) * Math.PI / 180 && Math.floor((n + 1) * duty) > Math.floor(n * duty)) inp.keys.add(err > 0 ? 'KeyE' : 'KeyQ')
+      }
+    }
     if (g.turn) {
       const gain = p.mode === 'flying' ? CFG.flightTurnGain * CFG.mouseSens : CFG.mouseSens
       inp.dx += g.turn[0] * dt / gain; inp.dy += g.turn[1] * dt / gain
     }
     if (g.aim) {
-      const bot = typeof g.aim.at === 'string' ? cine.bots.get(g.aim.at) : null
-      let t = bot ? bot.player.pos : V(g.aim.at)
-      if (!t || (bot && bot.down)) continue
-      // At the head, if asked: a sniper round there is a kill.
-      if (bot && g.aim.head && bot.player.model?.bones?.head) t = bot.player.model.bones.head.getWorldPosition(new THREE.Vector3())
-      // Zoomed, the shot leaves from the eye (combat.js shotFrom), so aim from there.
-      const from = g.ads && p.model?.bones?.head ? p.model.bones.head.getWorldPosition(new THREE.Vector3()) : p.pos
+      const t = aimPoint(g.aim, _p)
+      if (!t) { g._w?.multiplyScalar(Math.exp(-8 * dt)); continue } // its target is gone: the hand comes to rest
+      // Zoomed, the shot leaves from the eye (combat.js shotFrom), so aim from
+      // there: for the pilot, the lens itself once the zoom is in (`eye`).
+      const from = g.aim.eye && who === 'me' ? cine.gamePose.p : g.ads && p.model?.bones?.head ? p.model.bones.head.getWorldPosition(new THREE.Vector3()) : p.pos
       _aimTo.copy(t).sub(from)
       // `flat`: along the face toward it, `pitch` rad above the face, the way
       // you hold a rifle walking rather than staring at your own feet.
@@ -202,23 +269,70 @@ function pilotStep(dt) {
         _aimTo.projectOnPlane(p.normal).normalize()
         _aimTo.multiplyScalar(Math.cos(g.aim.pitch ?? 0)).addScaledVector(p.normal, Math.sin(g.aim.pitch ?? 0))
       }
-      if (g.aim.lead && typeof g.aim.at === 'string') _aimTo.addScaledVector(cine.bots.get(g.aim.at).player.vel, _aimTo.length() / CFG.arBoltSpeed)
+      // `lead`: where an AR round will meet it (true), or that share of the way there.
+      const lead = g.aim.lead && subject(g.aim.at)
+      if (lead) {
+        const k = _aimTo.length() / CFG.arBoltSpeed * (g.aim.lead === true ? 1 : g.aim.lead)
+        if (g.aim.k) t.addScaledVector(lead.vel, k) // the spring aims through the crosshair at the led point (cam)
+        _aimTo.addScaledVector(lead.vel, k)
+      }
       _aimTo.normalize()
       // `cam`: put the CROSSHAIR on it, as a player does. The game's view sits
       // above and behind the body looking down the aim, so at short range the
       // centre of the screen passes over a target the aim line runs through;
       // the rounds converge on the centre (combat.shotDir), not on the aim.
       // Turn the aim by however far the view's centre is off the target.
-      if (g.aim.cam && p.mode !== 'flying' && !g.ads) {
+      // A hand (`k`) does it the way the eye does: the chase view looks down
+      // the aim (camera.js, with no boom lift), so aim from the lens itself.
+      if (g.aim.cam && g.aim.k && who === 'me' && !g.ads) _aimTo.copy(t).sub(cine.gamePose.p).normalize()
+      else if (g.aim.cam && who === 'me' && p.mode !== 'flying' && !g.ads) {
         const gp = cine.gamePose
         _loc.set(0, 0, -1).applyQuaternion(gp.q)
         _q.setFromUnitVectors(_loc, _f.copy(t).sub(gp.p).normalize())
         _aimTo.copy(p.aimDir).applyQuaternion(_q).normalize()
       }
+      // Off the target by `off`, and the hand's tremor, in the screen's frame.
+      if (g.aim.off || g.aim.shake) {
+        let [yaw, pitch] = g.aim.off ? keyedOff(g.aim.off, f) : [0, 0]
+        if (g.aim.shake) { const ts = f / 60; yaw += g.aim.shake * tremor(ts, 1.3); pitch += g.aim.shake * tremor(ts, 4.1) }
+        const q = who === 'me' ? cine.gamePose.q : p.orient
+        _cu.set(0, 1, 0).applyQuaternion(q); _cr.set(1, 0, 0).applyQuaternion(q)
+        _aimTo.applyAxisAngle(_cu, -yaw * Math.PI / 180).applyAxisAngle(_cr, pitch * Math.PI / 180).normalize()
+      }
+      const gain = Math.max(1e-6, CFG.flightTurnGain * CFG.mouseSens)
+      if (g.aim.k) {
+        // The target's own angular velocity, which a hand tracking it matches:
+        // the damping acts on the difference, so a moving target is not trailed.
+        g._w ??= new THREE.Vector3(); g._wt ??= new THREE.Vector3()
+        if (g._last) { _cr.crossVectors(g._last, _aimTo); const s = _cr.length(); if (s > 1e-9) g._wt.copy(_cr).multiplyScalar(Math.asin(Math.min(1, s)) / s / dt); else g._wt.set(0, 0, 0) }
+        ;(g._last ??= new THREE.Vector3()).copy(_aimTo)
+        // Through the crosshair: the view turns after the aim (camera.js
+        // camRotSmooth), so the eye on the crosshair keeps the aim that far
+        // ahead; `lag` scales it, for a target whose motion is still growing.
+        const wt = g._wt.length()
+        // Zoomed, the view is the aim itself (camera.js, at the eye): nothing to lead.
+        if (g.aim.cam && !inp.ads && wt > 1e-6) _aimTo.applyAxisAngle(_cr.copy(g._wt).divideScalar(wt), (g.aim.lag ?? 1) * wt / CFG.camRotSmooth)
+        const ang = p.aimDir.angleTo(_aimTo)
+        _ax.crossVectors(p.aimDir, _aimTo)
+        if (_ax.lengthSq() > 1e-12) _ax.normalize().multiplyScalar(ang); else _ax.set(0, 0, 0)
+        g._w.addScaledVector(_ax, g.aim.k * dt).addScaledVector(_cu.copy(g._w).sub(g._wt), -2 * (g.aim.z ?? 0.7) * Math.sqrt(g.aim.k) * dt)
+        if (g._w.length() > (g.aim.rate ?? 1.4)) g._w.setLength(g.aim.rate ?? 1.4)
+        if (p.mode === 'flying') {
+          // The body is the aim: the turn goes in as mouse, in body space.
+          // Zoomed, main.js updateZoom divides the mouse by the lens's
+          // magnification, so a hand moves it that much further.
+          const mag = inp.ads && who === 'me' ? Math.max(1, Math.tan(CFG.fov * Math.PI / 360) / Math.tan(camera.fov * Math.PI / 360)) : 1
+          _loc.copy(g._w).applyQuaternion(_inv.copy(p.orient).invert())
+          inp.dx += -_loc.y * dt / gain * mag; inp.dy += -_loc.x * dt / gain * mag
+        } else {
+          const a = g._w.length() * dt
+          if (a > 1e-7) p.aimDir.applyAxisAngle(_w.copy(g._w).normalize(), a).normalize()
+        }
+        continue
+      }
       const rate = (g.aim.rate ?? 3) * dt
       if (p.mode === 'flying') {
         // The body is the aim: turn it with mouse in body space, as bots.js does.
-        const gain = Math.max(1e-6, CFG.flightTurnGain * CFG.mouseSens)
         _loc.copy(_aimTo).applyQuaternion(_inv.copy(p.orient).invert())
         const ay = Math.max(-rate, Math.min(rate, Math.atan2(-_loc.x, -_loc.z)))
         const ax = Math.max(-rate, Math.min(rate, Math.atan2(_loc.y, Math.hypot(_loc.x, _loc.z))))
@@ -229,6 +343,26 @@ function pilotStep(dt) {
       }
     }
   }
+}
+
+/** A puppet's trigger, as bots.js pulls it: the gun's own cooldown and heat. */
+function puppetFire(bot) {
+  const p = bot.player, w = bot.weapon
+  if (!bot.input.firing || !trigger(w)) return
+  combat.shoot(p.pos, p.aimDir, p.muzzle(), w, bot.id, false)
+  bot.lastShot = performance.now()
+  bot.onFire?.(w, p.pos, p.aimDir)
+}
+
+function pilotStep(dt) {
+  const pl = cine.pilot
+  if (!pl) return
+  // In sim time, counted in 60 Hz frames, not in steps: a slow-motion take
+  // steps the sim in smaller pieces and the pilot must still do the same
+  // thing at the same moment of the fight. Inputs land on the next step.
+  const inp = BR.input, p = BR.player, f = (cine.t + dt) * 60 + 1e-6
+  drive('me', p, inp, pl.program, f, dt)
+  if (pl.body) { pl.body.alive = !combat.down; pl.body.vel.copy(p.vel) }
   // The wrist thruster, on and off, for the sound mix.
   const th = p.thrusting > 0
   if (th !== !!pl.th) { cine.events.push({ e: 'thrust', f: cine.frame, id: 'me', on: th ? 1 : 0, at: r2(p.pos) }); pl.th = th }
@@ -236,6 +370,7 @@ function pilotStep(dt) {
   if (m !== pl.mode) {
     const ev = { e: 'mode', f: cine.frame, id: 'me', from: pl.mode, to: m, at: r2(p.pos) }
     if (m === 'flying') ev.v = r2(p.vel)
+    if (pl.mode === 'flying') ev.v = +p.impactSpeed.toFixed(1)
     cine.events.push(ev)
     pl.mode = m
   }
@@ -265,8 +400,14 @@ BR.preRender = dt => {
   for (const b of cine.bots.values()) {
     if (cine.hold.has(b.id) && b.down) cine.hold.delete(b.id)
     if (cine.hold.has(b.id)) {
-      // On its mark: no brain, no keys, aim where it was put.
-      b.input.keys.clear(); b.input.dx = b.input.dy = 0; b.input.firing = false
+      // On its mark: no brain, no keys, aim where it was put. A puppet's
+      // program does whatever its brain would have.
+      const pup = cine.puppets?.get(b.id)
+      if (pup) {
+        for (const w of b.weapons) coolWeapon(w, dt)
+        drive(b.id, b.player, b.input, pup.program, cine.t * 60 + 1e-6, dt)
+        puppetFire(b)
+      } else { b.input.keys.clear(); b.input.dx = b.input.dy = 0; b.input.firing = false }
       b.player.update(dt, b.input)
     } else b.update(dt, free)
     b.body.alive = b.alive
@@ -857,8 +998,64 @@ cine.hudSetup = ({ subject, scale = 2.2 } = {}) => {
   cine.hudState = { subject, el: hud, x: hud.querySelector('.x'), seen: cine.events.length, t: 1e9, kill: false }
 }
 
+/**
+ * The game's own HUD, for a take through the pilot's eyes: the crosshair
+ * (main.js keeps its jump dot, void, blocked and shotgun ring), vitals, heat,
+ * the thrust bar, the hurt flash, the threat wedges and the corner key hint,
+ * at the game's own size. The rest of the page goes. With no room there is no
+ * match to tell the crosshair your rounds landed (main.js flashHit), so the
+ * hit and kill marks are driven here from the event log, on sim time: the
+ * game animates them on the wall clock, which a frame-by-frame capture does
+ * not keep.
+ */
+cine.gameHudSetup = () => {
+  const css = document.createElement('style')
+  css.id = 'cine-gamehud'
+  css.textContent = `body > *:not(canvas):not(#reticle):not(#vitals):not(#keyhint):not(#hurt):not(#threats):not([id^="cine-"]) { display: none !important; }
+    #hitmark { animation: none !important; }`
+  document.head.appendChild(css)
+  cine.gameHudState = { seen: cine.events.length, t: 1e9, kill: false, reticle: document.getElementById('reticle'), mark: document.getElementById('hitmark') }
+}
+
+// styles.css @keyframes hitmark and hitkill: [offset, opacity, scale], ease-out per stretch.
+const HITMARK = [[0, 1, 0.7], [0.3, 1, 1.15], [1, 0, 1.3]]
+const HITKILL = [[0, 1, 0.6], [0.2, 1, 1.5], [0.6, 1, 1.35], [1, 0, 1.6]]
+function gameHudUpdate(dt) {
+  const h = cine.gameHudState
+  if (!h) return
+  // The HUD's own CSS animations and transitions (the regen sheen, the
+  // overheat flash, a weapon slot lighting) run on the wall clock, which a
+  // capture at a second a frame would turn into flicker: each runs on sim time
+  // instead, from the frame it first turned up.
+  h.anims ??= new Map()
+  for (const a of document.getAnimations()) {
+    if (!h.anims.has(a)) { h.anims.set(a, cine.t); a.pause() }
+    a.currentTime = (cine.t - h.anims.get(a)) * 1000
+  }
+  for (; h.seen < cine.events.length; h.seen++) {
+    const e = cine.events[h.seen]
+    if (e.by !== 'me' || (e.e !== 'hit' && e.e !== 'kill')) continue
+    // As flashHit: a wound reported after a kill does not downgrade the kill still showing.
+    if (e.e === 'hit' && h.kill && h.t < 0.18) continue
+    h.t = 0; h.kill = e.e === 'kill'
+  }
+  h.t += dt
+  const flash = h.t < (h.kill ? 0.18 : 0.1)
+  h.reticle.classList.toggle('hit', flash)
+  h.reticle.classList.toggle('killed', flash && h.kill)
+  h.mark.classList.toggle('kill', h.kill)
+  const keys = h.kill ? HITKILL : HITMARK, u = Math.min(1, h.t / (h.kill ? 0.5 : 0.22))
+  let i = 1
+  while (i < keys.length - 1 && keys[i][0] < u) i++
+  const [u0, o0, s0] = keys[i - 1], [u1, o1, s1] = keys[i]
+  const k = 1 - (1 - Math.min(1, (u - u0) / (u1 - u0))) ** 2
+  h.mark.style.opacity = lerp(o0, o1, k).toFixed(3)
+  h.mark.style.transform = `scale(${lerp(s0, s1, k).toFixed(3)})`
+}
+
 const _hudAt = new THREE.Vector3()
 function hudUpdate(dt) {
+  gameHudUpdate(dt)
   const h = cine.hudState
   if (!h) return
   h.el.style.opacity = (cine.hudOpacity ?? 1).toFixed(3)
