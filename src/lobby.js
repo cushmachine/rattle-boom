@@ -358,10 +358,6 @@ export function wireRoom(getNet, onEnter) {
         : host ? '' : `${hostName} is the host and sets the game and map.`
     btn.querySelector('.pre').textContent = net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
     btn.disabled = !net.started && !host
-    $('foothint').textContent = net.started
-      ? 'ESC brings you back here. C in the game swaps your class for your next life.'
-      : host ? 'Set the game and map, add AI pilots if you want company, then START.'
-        : `Waiting for ${hostName} to start. You pick your loadout when it does.`
   }
   const attach = net => {
     clearTimeout(timer)

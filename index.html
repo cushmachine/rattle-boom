@@ -103,8 +103,8 @@
           <div class="row" id="r-invite"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
           <div class="row" id="r-game"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
           <div class="row" id="r-map"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
-          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div><p class="note" id="sidenote"></p></div>
-          <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div><p class="note">Fill the room to play alone, or to round out a side.</p></div>
+          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div></div>
+          <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div></div>
         </div>
 
         <div id="landacts" class="rows acts">
@@ -125,9 +125,6 @@
         <div id="menuerr"></div>
       </div>
 
-      <p class="foot">
-        <span class="pre" id="foothint">Create a room, then set it up: game, map, AI pilots. Alone is a room with AI pilots in it.</span>
-      </p>
       <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button><button type="button" data-feedback hidden>feedback</button></p>
     </div>
 
@@ -174,7 +171,6 @@
       <header>
         <h2>LOADOUT</h2>
         <div class="gatebar" aria-hidden="true"></div>
-        <p class="tag">Pick the gun you drop in with. Each carries a pistol on 2.</p>
       </header>
       <!-- Team rooms: which side you drop in on. The room dealt you one; this
            is where a joiner can choose before the first spawn. -->
@@ -198,7 +194,7 @@
           <em>LUNGE · jumps 25% faster</em>
         </button>
       </div>
-      <p class="foot">Click one, or press its number, to spawn. After that, C swaps it for your next life. <button class="back">back</button></p>
+      <p class="foot"><button class="back">back</button></p>
     </div>
   </div>
 

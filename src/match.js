@@ -792,9 +792,6 @@ export class Match {
         (can(r) ? ` role="button" tabindex="0" title="move to ${other(r)}"` : '') +
         (pend ? ` data-to="${TEAMS[this.wantSide].name}"` : '') + `>${esc(r.name)}</span>`
     }).join('')
-    l.querySelector('#sidenote').textContent = !team ? ''
-      : net.isHost ? 'Click a bot, or your own name, to move it to the other side.'
-        : 'Click your own name to switch sides.'
     const mode = MODES[net.mode]?.label ?? MODES.dm.label
     // Bodies: bots, and the humans who are in. Somebody still in the lobby is
     // on the roster but takes no slot (server, `in`).

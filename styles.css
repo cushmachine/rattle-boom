@@ -349,8 +349,7 @@ body.menu :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #banner, #roo
   background: linear-gradient(90deg, #2fd8ff, rgba(47, 216, 255, .12) 42%, rgba(255, 164, 46, .12) 58%, #ffa42e);
   box-shadow: -12px 0 18px -6px rgba(47, 216, 255, .6), 12px 0 18px -6px rgba(255, 164, 46, .6);
 }
-#gate .tag { margin: 12px 0 0; color: var(--dim); font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: 14px; letter-spacing: .04em; }
-#gate :is(.tag, .note, .foot) { text-wrap: balance; }
+#gate :is(.note, .foot) { text-wrap: balance; }
 
 #gate .panel {
   padding: 16px; border: 1px solid #1d2c40; border-radius: 4px; background: var(--panel);
@@ -508,7 +507,6 @@ body.loadout #ingame { display: none; }
 @media (max-width: 980px) { #ingame .igcols { grid-template-columns: 1fr; } #gate #ingame { width: min(452px, 100%); } }
 #ingame .panel { gap: 7px; }
 body:not(.host) #ingame .hostonly { display: none; }
-#ingame .bots .note { display: none; } /* the explainer is for the setup screen */
 @media (max-height: 640px) {
   #ingame h1 { font-size: 26px; }
   #ingame .gatebar { margin-top: 8px; }
@@ -579,7 +577,6 @@ body.loadout #front, body:not(.loadout) #loadout { display: none; }
   #gate .sheet { gap: 12px; }
   #gate h1 { font-size: 32px; }
   #gate .gatebar { margin-top: 10px; }
-  #gate .tag { margin-top: 8px; }
   #gate .panel { padding: 12px 14px; gap: 7px; }
   #gate .rows { gap: 7px; }
   #gate :is(input, button) { height: 30px; padding-block: 0; }
@@ -587,9 +584,6 @@ body.loadout #front, body:not(.loadout) #loadout { display: none; }
   #gate #roommaps button { height: auto; padding: 3px; }
   #gate .row > .note { margin-top: 4px; }
   #gate .acts { margin-top: 2px; padding-top: 10px; }
-  /* A room's setup is the tallest panel: the tagline and the AI pilots'
-     explainer go before anything you would have to scroll to. */
-  body.room #front .tag, #gate .bots .note { display: none; }
 }
 
 /* --- match --- */
