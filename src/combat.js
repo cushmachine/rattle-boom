@@ -12,6 +12,8 @@ const _conv = new THREE.Vector3()  // body -> crosshair point, see shotDir
 const _head = new THREE.Vector3()  // a body's head, for headshots
 const _hup = new THREE.Vector3()
 const _hitAt = new THREE.Vector3() // where an AR round connected. Off _stop: trace owns that
+const _seen = new THREE.Vector3()  // where a hit is DRAWN (seenAt). Off _stop, _pt and _hitAt: the hits own those
+const _ah = new THREE.Vector3()
 // m over which a zoomed round's drawing closes on its true line (_launchRound).
 // Long enough that the streak comes in at an angle you can see, short enough
 // that it is on the line before anything at fighting range.
@@ -38,6 +40,7 @@ const _pt = new THREE.Vector3(), _chest = new THREE.Vector3(), _ps = new THREE.V
 const _sBody = new Array(PELLETS).fill(null)
 const _sTot = new Float64Array(PELLETS), _sHead = new Uint8Array(PELLETS), _sN = new Uint8Array(PELLETS)
 const _sAt = Array.from({ length: PELLETS }, () => new THREE.Vector3())
+const _sSeen = Array.from({ length: PELLETS }, () => new THREE.Vector3()), _sUp = new Uint8Array(PELLETS)
 // A pellet's streak: white-hot, a touch warm, and gone in 0.07 s. Not orange
 // (the pistol) and not amber (a team). Together they draw a cone of hot light.
 const PELLET_LOOK = { color: 0xfff2d8, life: 0.07, alpha: 0.5, width: 0.3 }
@@ -529,9 +532,11 @@ export class Combat {
     // _streak mutates a scratch vector of its own, so hand it the trace's point
     // and not a shared one: aliasing the two is what made the drawn bolt on a
     // HIT come out the length of the muzzle's distance from the world origin.
-    this._streak(muzzle, shot.point)
+    // A body is hit on its sphere and seen hit on its armour (seenAt).
+    const end = shot.body ? seenAt(origin, dir, shot.body, _seen) : shot.point
+    if (ahead(muzzle, end, dir)) this._streak(muzzle, end)
     if (shot.body) {
-      this.fx?.spray(shot.point, dir, 1.6)
+      this.fx?.spray(end, dir, 1.6)
       this.onBodyImpact?.(shot.body, dir)
       if (!cosmetic) this.onBodyHit?.(owner, shot.body, w.playerDamage * (shot.head ? CFG.headshotMult : 1), w, shot.point, shot.head)
     } else {
@@ -569,11 +574,13 @@ export class Combat {
       const y = (PAT_X[i] * sr + PAT_Y[i] * cr) * spread
       _pd.copy(dir).addScaledVector(_bu, x).addScaledVector(_bv, y).normalize()
       const shot = this.traceRay(origin, _pd, owner, _pt, far)
-      if (zoomed) {
-        _ps.copy(shot.point).sub(muzzle)
+      // A body is hit on its sphere and seen hit on its armour (seenAt).
+      const end = shot.body ? seenAt(origin, _pd, shot.body, _seen) : shot.point
+      if (zoomed && ahead(muzzle, end, _pd)) {
+        _ps.copy(end).sub(muzzle)
         _ps.multiplyScalar(Math.min(0.5, 4 / Math.max(1e-6, _ps.length()))).add(muzzle)
-        this._streak(_ps, shot.point, PELLET_LOOK)
-      } else this._streak(muzzle, shot.point, PELLET_LOOK)
+        this._streak(_ps, end, PELLET_LOOK)
+      } else if (ahead(muzzle, end, _pd)) this._streak(muzzle, end, PELLET_LOOK)
       if (!shot.body) {
         if (shot.surface) {
           this._pop(shot.point, 0.4)
@@ -590,7 +597,8 @@ export class Combat {
         n++
         _sBody[k] = shot.body; _sTot[k] = 0; _sHead[k] = 0; _sN[k] = 0
         _sAt[k].copy(shot.point)
-      }
+        _sSeen[k].copy(end); _sUp[k] = upper ? 1 : 0
+      } else if (upper && !_sUp[k]) { _sSeen[k].copy(end); _sUp[k] = 1 } // the spray on the chest or head, if any pellet found it
       _sTot[k] += dmg
       _sN[k]++
       if (shot.head) _sHead[k]++
@@ -598,7 +606,7 @@ export class Combat {
     for (let k = 0; k < n; k++) {
       const body = _sBody[k]
       _sBody[k] = null // do not keep a dead body alive through the scratch
-      this.fx?.spray(_sAt[k], dir, 1.6)
+      this.fx?.spray(_sSeen[k], dir, 1.6)
       this.onBodyImpact?.(body, dir)
       // The head comes off only if most of the pellets that landed went through it.
       // Whole damage: health goes over the wire rounded, and predictHit subtracts exactly.
@@ -742,7 +750,7 @@ export class Combat {
 
       if (body && bestT <= wallT) {
         _hitAt.copy(r.pos).addScaledVector(r.dir, bestT)
-        this.fx?.spray(_hitAt, r.dir, 1)
+        this.fx?.spray(seenAt(r.pos, r.dir, body, _seen), r.dir, 1)
         this.onBodyImpact?.(body, r.dir)
         const head = headHit(r.pos, r.dir, body)
         const dmg = r.w.playerDamage * (head ? CFG.headshotMult : 1)
@@ -980,11 +988,13 @@ export class Combat {
  * nothing against a 0.3 m sphere.
  */
 function headHit(origin, dir, body) {
+  return raySphere(origin, dir, headOf(body, _head), CFG.headRadius) !== null
+}
+function headOf(body, out) {
   const p = body.player
   const bone = p.model?.bones?.head
-  if (bone) bone.getWorldPosition(_head).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.1)
-  else _head.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.65)
-  return raySphere(origin, dir, _head, CFG.headRadius) !== null
+  if (bone) return bone.getWorldPosition(out).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.1)
+  return out.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.65)
 }
 
 /**
@@ -992,11 +1002,36 @@ function headHit(origin, dir, body) {
  * when there is no rig. With headHit this is the shotgun's "upper body".
  */
 function chestHit(origin, dir, body) {
+  return raySphere(origin, dir, chestOf(body, _chest), CFG.shotgunUpperRadius) !== null
+}
+function chestOf(body, out) {
   const p = body.player
   const bone = p.model?.bones?.spine2
-  if (bone) bone.getWorldPosition(_chest)
-  else _chest.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.3)
-  return raySphere(origin, dir, _chest, CFG.shotgunUpperRadius) !== null
+  if (bone) return bone.getWorldPosition(out)
+  return out.copy(p.pos).addScaledVector(_hup.set(0, 1, 0).applyQuaternion(p.orient), 0.3)
+}
+
+/**
+ * Where a round that hit `body` is SEEN to land: where its line enters the
+ * chest or the head (the shotgun's upper body), the nearer, or, missing both
+ * (a limb, or a graze of the hit sphere), where it passes nearest the body's
+ * centre. Hits are still decided on the hit sphere (playerHitRadius, 1.1 m),
+ * a generous ball for aiming, but its front is most of a metre short of the
+ * armour: the blood and sparks drawn there hung in the air, and inside 2 m it
+ * is behind the shooter's own muzzle, so the streak ran back out of the
+ * barrel (2026-12-08, the trailer's slow-motion blast).
+ */
+function seenAt(origin, dir, body, out) {
+  let t = raySphere(origin, dir, chestOf(body, _chest), CFG.shotgunUpperRadius)
+  const h = raySphere(origin, dir, headOf(body, _head), CFG.headRadius)
+  if (h !== null && (t === null || h < t)) t = h
+  if (t === null) t = Math.max(0, _ah.copy(body.player.pos).sub(origin).dot(dir))
+  return out.copy(origin).addScaledVector(dir, t)
+}
+
+/** Is `to` ahead of the muzzle along the shot? Point blank, the gun reaches past where the round lands. */
+function ahead(muzzle, to, dir) {
+  return _ah.subVectors(to, muzzle).dot(dir) > 0
 }
 
 /** Distance along the ray to the near surface of a sphere, or null. */

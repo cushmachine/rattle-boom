@@ -453,6 +453,10 @@ export class Fx {
     try { m = cloneSkinned(src) } finally { src.userData = ud }
     m.visible = true
     const mats = []
+    // The guns' materials, which the kill flash leaves alone (update): the
+    // clone still holds the live body's own until they are copied below.
+    const gunMats = new Set(), gun = new Set()
+    ud.gunRoot?.traverse(o => { if (o.material) for (const mt of [o.material].flat()) gunMats.add(mt) })
     const drop = []
     m.traverse(o => {
       if (o.isSprite || o.isLight) { drop.push(o); return }
@@ -470,6 +474,7 @@ export class Fx {
           // so a team swap on the live player never recolours a flying corpse.
           if (mt.userData.tint) armTint(c, { value: mt.userData.tint.value.clone() })
           mats.push(c)
+          if (gunMats.has(mt)) gun.add(c)
           return c
         })
         if (o.material.length === 1) o.material = o.material[0]
@@ -477,7 +482,8 @@ export class Fx {
     })
     for (const o of drop) o.parent?.remove(o)
     for (const c of mats) {
-      if (c.emissive) { c.userData.em = c.emissive.clone(); c.userData.ei = c.emissiveIntensity ?? 1 }
+      // What the flash fades back to; a material without one does not flash.
+      if (c.emissive && !gun.has(c)) { c.userData.em = c.emissive.clone(); c.userData.ei = c.emissiveIntensity ?? 1 }
       c.transparent = true
     }
     return { m, mats }
@@ -798,10 +804,15 @@ export class Fx {
       // full strength and fades out over its last 0.7 s. It used to burst into
       // sparks and droplets at the end; playtest: "the ragdoll does most of the
       // work", the burst was unnecessary.
+      // The flash is the body's, never the gun's (_clone): it lit the guns'
+      // emissive to flat white, the dead pilot's rifle a white blank for a
+      // quarter second, over a second in the trailer's slow motion
+      // (2026-12-08). Today's pilot is unlit (player.glb, KHR_materials_unlit:
+      // no emissive), so on it nothing flashes at all.
       const flash = Math.max(0, 1 - age / 0.25)
       const fade = Math.min(1, c.life / 0.7)
       for (const mt of c.mats) {
-        if (mt.emissive) {
+        if (mt.userData.em) {
           mt.emissive.setRGB(1, 1, 1).lerp(mt.userData.em, 1 - flash)
           mt.emissiveIntensity = mt.userData.ei + flash * 2.5
         }

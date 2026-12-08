@@ -24,6 +24,10 @@
 //   inverted a blast still works with shotgunNear set past shotgunFar (no NaN, no negative)
 //   rate     one blast per shotgunInterval, locked after 5 held, 1 to 3 s out
 //   others   AR, SNIPER and PISTOL still hit for what CFG says
+//   drawn    a hit's impact is drawn on the body (within 0.5 m of the chest it
+//            was aimed at), not on the 1.1 m hit sphere's front, for the
+//            shotgun at 1.2 to 24 m and the sniper and AR at 1.2 to 10 m; and
+//            no streak runs back past the muzzle, however close
 //   trigger  (first of all, through the game's own loop and real mouse events)
 //            the shotgun is semi-auto: a held button is one blast; a pull made
 //            in the cooldown fires once when it ends; a pull made in a lockout
@@ -627,6 +631,66 @@ async function run() {
     }
     return { ok: got.AR === 'ok' && got.PISTOL === 'ok', detail: `AR ${got.AR}, PISTOL ${got.PISTOL}` }
   })
+
+  // --- drawn ---------------------------------------------------------------
+  // What a hit LOOKS like, read off the fx it calls and the scene it draws
+  // into. The hit sphere (playerHitRadius, 1.1 m) is a generous ball for
+  // aiming, and the body you see sits well inside it. Drawn on the sphere's
+  // front, the blood and sparks hung in the air most of a metre short of the
+  // armour, and inside 2 m that front is behind the shooter's own muzzle, so
+  // a pellet's streak ran backward out of the barrel toward his feet
+  // (2026-12-08, the trailer's slow-motion blast).
+  const MUZZLE = new V(0.25, 0.1, 0.9) // a long gun at the shoulder: 0.9 m ahead of the body's centre
+  const f2 = n => n.toFixed(2)
+  let sprays = []
+  const chestOf = t => t.player.pos.clone().add(new V(0, AIMS.chest, 0))
+  const settle = () => combat.update(10) // every streak, pop and flash from the last shot out
+  /** How far behind the muzzle, along the shot (+z), any drawn streak reaches. */
+  function behind() {
+    let worst = 0
+    const v = new V()
+    combat.scene.updateMatrixWorld(true)
+    combat.scene.traverseVisible(o => {
+      if (!o.isMesh || o.geometry?.type !== 'CylinderGeometry') return
+      const p = o.geometry.attributes.position
+      for (let i = 0; i < p.count; i++) worst = Math.max(worst, MUZZLE.z - v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).z)
+    })
+    return worst
+  }
+  /** One shot of `w` from the origin down +z at a body `d` m out, chest aim. */
+  function drawn(w, d) {
+    settle(); sprays = []
+    const t = at('t', d, 'chest')
+    combat.bodies = [body('s', 0, 0, 0), t]
+    combat.shoot(new V(0, 0, 0), new V(0, 0, 1), MUZZLE.clone(), w, 's', false)
+    const back = behind()
+    for (let i = 0; i < 12 && !sprays.length; i++) combat.update(1 / 60) // an AR round is still flying
+    return { back, n: sprays.length, off: sprays.length ? Math.max(...sprays.map(p => p.distanceTo(chestOf(t)))) : Infinity }
+  }
+  combat.fx = { spray(p) { sprays.push(p.clone()) }, chip() {} }
+  try {
+    await check('drawn: chest aim 1.2 to 24 m, a blast lands its impact within 0.5 m of the chest and draws nothing back past the muzzle', () => {
+      const w = gun(), rows = []
+      let ok = true
+      for (const d of [1.2, 1.5, 2, 3, 6, 12, 24]) {
+        let off = 0, back = 0, n = 0
+        for (let i = 0; i < 10; i++) { const r = drawn(w, d); off = Math.max(off, r.off); back = Math.max(back, r.back); n += r.n }
+        ok &&= n === 10 && off <= 0.5 && back <= 0.1
+        rows.push(`${d} m ${f2(off)} / ${f2(back)}${n === 10 ? '' : ` (${n} impacts in 10)`}`)
+      }
+      return { ok, detail: 'worst of 10, impact off the chest / streak behind the muzzle: ' + rows.join(', ') }
+    })
+    await check('drawn: SNIPER and AR chest hits at 1.2, 1.5, 4 and 10 m land within 0.5 m of the chest; the sniper draws nothing back past the muzzle', () => {
+      const rows = []
+      let ok = true
+      for (const name of ['SNIPER', 'AR']) for (const d of [1.2, 1.5, 4, 10]) {
+        const r = drawn(weapon(name), d)
+        ok &&= r.n === 1 && r.off <= 0.5 && r.back <= 0.1
+        rows.push(`${name} ${d} m ${f2(r.off)} / ${f2(r.back)}${r.n === 1 ? '' : ` (${r.n} impacts)`}`)
+      }
+      return { ok, detail: 'impact off the chest / streak behind the muzzle: ' + rows.join(', ') }
+    })
+  } finally { combat.fx = null; settle() }
 
   // --- the table ----------------------------------------------------------
   try {

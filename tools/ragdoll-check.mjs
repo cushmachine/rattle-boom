@@ -29,6 +29,7 @@
 //   coarse   at 50 ms a step it stays finite, inside the limits, and settles
 //   cost     8 corpses at once: mean fx.update(1/60) next to 8 stiff ones,
 //            under 0.5 ms more; and what corpse() itself costs
+//   flash    the kill leaves the corpse's guns as they were: no white flash on them
 //   blocks   a body with no rig still makes a corpse, stiff, without error
 //   gone     every corpse is disposed at the end of its life
 //
@@ -384,6 +385,30 @@ try {
     const limp = best('limp'), stiff = best('stiff')
     const extra = limp.update - stiff.update
     return [extra < 0.5, { limpMs: +limp.update.toFixed(3), stiffMs: +stiff.update.toFixed(3), extraMs: +extra.toFixed(3), corpseLimpMs: +limp.corpse.toFixed(2), corpseStiffMs: +stiff.corpse.toFixed(2) }]
+  }))
+
+  // The kill flash whitened every material with an emissive, and on today's
+  // pilot those are only the guns' (player.glb is unlit): the dead pilot's
+  // rifle turned flat white for a quarter second, over a second in slow
+  // motion (2026-12-08, the trailer's hero blast).
+  await check('flash: the kill leaves every gun on the corpse as it was (emissive and its intensity), 0.4 s', () => page.evaluate(() => {
+    const { fx } = RC
+    const c = RC.corpse()
+    const gun = []
+    c.mesh.traverse(o => {
+      if (!o.material) return
+      let p = o
+      while (p && p !== c.mesh && !/-model$/.test(p.name)) p = p.parent // guns.js names a gun's holder <kind>-model
+      if (!p || p === c.mesh) return
+      for (const mt of [o.material].flat()) if (mt.emissive) gun.push([mt, mt.emissive.getHex(), mt.emissiveIntensity])
+    })
+    const changed = new Set()
+    for (let i = 0; i < 24; i++) {
+      fx.update(1 / 60)
+      for (const [mt, e, k] of gun) if (mt.emissive.getHex() !== e || mt.emissiveIntensity !== k) changed.add(mt.name || mt.uuid)
+    }
+    RC.clear()
+    return [gun.length > 0 && changed.size === 0, { gunMats: gun.length, changed: [...changed] }]
   }))
 
   await check('blocks: a body with no rig still makes a stiff corpse, without error', () => page.evaluate(() => {
