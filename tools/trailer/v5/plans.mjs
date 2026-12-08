@@ -413,21 +413,38 @@ const flier = playPlan(3, 'play-flier', {
   ],
 })
 
-// --- Over an edge: looking along an edge of rock 12 and strafing over it, off
-// its sunlit face onto the next one round, the nebula's: the world turns over
-// about the crosshair, the way the game's camera carries its roll.
-const EDGE_AT = 700
-const EDGE_A = { c: [47.3, -19.4, -8.56], n: [-0.19, 0.23, -0.95], half: 6.52 } // rock 12, in the sun
-const EDGE_B = { c: [54.92, -21.16, -3.7], n: [0.98, -0.03, -0.21] } // the next face round
-const EDGE_E = norm(cross(EDGE_A.n, EDGE_B.n)) // along the edge: D strafes toward B (_crawl's right is heading x normal)
-const EDGE_ME = add(EDGE_A.c, mul(norm(EDGE_B.n), EDGE_A.half - 1.1), mul(EDGE_E, -2.5))
-const edge = playPlan(2, 'play-edge', {
-  at: EDGE_AT, cls: 'assault', cast: FIGHT, stills: [0, 20, 32, 40, 48, 56, 64, 76, 92, 111],
-  place: { me: { at: r3(EDGE_ME), n: EDGE_A.n, heading: r3(EDGE_E), pitch: 0.08 } },
+// --- Two faces of one rock (Charles, 2026-12-08, in place of a plain sidestep
+// over an edge): the pilot on rock 12's sunlit face at its edge, an amber
+// Assault on the next face round, 6 m along the same edge, standing out from
+// it against the sky. They trade fire across the edge; the pilot sidesteps
+// over it still firing, the world rolling about his crosshair, and drops him
+// on the third beat as he comes round onto his face, 60 hp left himself.
+const DUEL_AT = 700
+const DUEL_A = { c: [47.3, -19.4, -8.56], n: [-0.19, 0.23, -0.95], half: 6.52 } // rock 12, in the sun
+const DUEL_B = { c: [54.92, -21.16, -3.7], n: [0.98, -0.03, -0.21] } // the next face round
+// Along the edge, looking up it away from the planet so he stands against
+// black sky: A strafes toward B (_crawl's right is heading x normal).
+const DUEL_E = norm(cross(DUEL_B.n, DUEL_A.n))
+const DUEL_EDGE = add(DUEL_A.c, mul(norm(DUEL_B.n), DUEL_A.half)) // the edge's middle
+const DUEL_ME = add(DUEL_EDGE, mul(DUEL_E, -3), mul(norm(DUEL_B.n), -0.9))
+const DUEL_HIM = add(DUEL_EDGE, mul(DUEL_E, 3), mul(norm(DUEL_A.n), -1.2))
+const duel = playPlan(2, 'play-duel', {
+  at: DUEL_AT, cls: 'assault', body: true, cast: FIGHT, stills: [0, 14, 28, 40, 48, 56, 64, 76, 92, 111],
+  place: {
+    me: { at: r3(DUEL_ME), n: DUEL_A.n, heading: r3(DUEL_E), pitch: 0.05 },
+    b1: { at: r3(DUEL_HIM), n: DUEL_B.n, heading: r3(mul(DUEL_E, -1)), hold: true },
+  },
+  puppets: { b1: [
+    { f: [pin(DUEL_AT, -40), pin(DUEL_AT, 120)], aim: { at: 'me', k: 50, rate: 1.2, off: [[pin(DUEL_AT, -20), 14, 9], [pin(DUEL_AT, 24), 12, 7], [pin(DUEL_AT, 46), 8, 4.5]] } },
+    { f: [pin(DUEL_AT, 0), pin(DUEL_AT, 22)], fire: true },
+    { f: [pin(DUEL_AT, 36), pin(DUEL_AT, 60)], fire: true },
+  ] },
   program: [
-    { f: [pin(EDGE_AT, -40), pin(EDGE_AT, 120)], keys: ['KeyD', 'ShiftLeft'], duty: 0.55 },
-    // Looking on down the edge, a hand on the mouse.
-    { f: [pin(EDGE_AT, -30), pin(EDGE_AT, 120)], aim: { at: r3(add(EDGE_ME, mul(EDGE_E, 300), mul(EDGE_A.n, 24))), k: 30, rate: 0.5, shake: 0.25 } },
+    // The first burst wide (low on screen is off across his face), then on him.
+    { f: [pin(DUEL_AT, -120), pin(DUEL_AT, 120)], aim: { at: 'corpse:b1', cam: true, k: 160, z: 0.75, rate: 1.3, lag: 1.3, shake: 0.12, off: [[pin(DUEL_AT, -40), -1.5, -13], [pin(DUEL_AT, 4), -1, -12], [pin(DUEL_AT, 14), 0, 0]] } },
+    { f: [pin(DUEL_AT, -4), pin(DUEL_AT, 10)], fire: true },
+    { f: [pin(DUEL_AT, -18), pin(DUEL_AT, 120)], keys: ['KeyA', 'ShiftLeft'], duty: 0.55 }, // over the edge onto his face
+    { f: [pin(DUEL_AT, 20), pin(DUEL_AT, 60)], fire: true },
   ],
 })
 
@@ -513,7 +530,7 @@ const pass = playPlan(5, 'play-pass', {
 
 const plans = {
   lattice, blocks, torus, lane, deep, 'deep-hero': hero,
-  'play-leap': leap, 'play-snipe': snipe, 'play-edge': edge, 'play-flier': flier, 'play-roll': roll, 'play-pass': pass,
+  'play-leap': leap, 'play-snipe': snipe, 'play-duel': duel, 'play-flier': flier, 'play-roll': roll, 'play-pass': pass,
 }
 for (const [file, p] of Object.entries(plans)) {
   writeFileSync(join(here, `${file}.json`), JSON.stringify(p, null, 1) + '\n')
