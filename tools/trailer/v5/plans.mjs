@@ -444,6 +444,71 @@ const duel = playPlan(2, 'play-duel', {
   ],
 })
 
+// --- The firefight: a 2v2 across the gap between rock 34's sunlit face and
+// rock 13's, 15 m, both faces in the sun. The pilot (cyan Assault) and his
+// teammate (b0, Assault, 3.5 m off to his left and a little ahead) against an
+// amber Assault (E1, b1) and an amber Marksman (E2, b3), the two 5 m apart on
+// the far face. Tracers are crossing both ways on frame 0. The pilot's first
+// burst trails E1 and the second walks onto him: E1 drops on the third beat.
+// E2's sniper rounds go wide; the teammate's walk onto E2, and the pilot
+// swings round to finish him on the fourth beat.
+const FIGHT_AT = 1200
+const FIGHT_A = { c: [43.34, 8.26, -22.29], n: [0.55, 0.77, -0.32], half: 5.15 } // rock 34, in the sun
+const FIGHT_B = { c: [49.8, 22.46, -3.85], n: [0.19, 0.23, -0.95], half: 6.52 } // rock 13, in the sun
+const FIGHT_TA = along(FIGHT_A, FIGHT_B.c), FIGHT_TB = along(FIGHT_B, FIGHT_A.c)
+const FIGHT_RA = cross(FIGHT_TA, FIGHT_A.n) // the pilot's right
+const FIGHT_RB = cross(mul(FIGHT_TB, -1), FIGHT_B.n) // the same side, as the far face is seen from here
+const FIGHT_ME = add(FIGHT_A.c, mul(FIGHT_TA, FIGHT_A.half - 2.0))
+const FIGHT_MATE = add(FIGHT_A.c, mul(FIGHT_TA, FIGHT_A.half - 1.5), mul(FIGHT_RA, -2.9))
+const FIGHT_EDGE = add(FIGHT_B.c, mul(FIGHT_TB, FIGHT_B.half - 0.9))
+const FIGHT_E1 = add(FIGHT_EDGE, mul(FIGHT_RB, 2.5)), FIGHT_E2 = add(FIGHT_EDGE, mul(FIGHT_RB, -2.5))
+const fight = playPlan(0, 'play-fight', {
+  at: FIGHT_AT, cls: 'assault', body: true, cast: FIGHT, stills: [0, 14, 28, 42, 56, 70, 84, 98, 112],
+  // Held bots do not heal, and the free bots' stray fire has been at them since
+  // the start: full health for the four of them just before the take, so the
+  // hits to kill are what the fight counts.
+  setup: `
+    const prev = BR.preRender
+    let healed = false
+    BR.preRender = dt => {
+      prev(dt)
+      if (!healed && cine.t * 60 >= ${FIGHT_AT - 100}) { healed = true; for (const id of ['b0', 'b1', 'b3']) cine.bots.get(id).hp = 100 }
+    }
+  `,
+  place: {
+    me: { at: r3(FIGHT_ME), n: FIGHT_A.n, heading: r3(sub(FIGHT_E1, FIGHT_ME)), pitch: 0 },
+    b0: { at: r3(FIGHT_MATE), n: FIGHT_A.n, heading: r3(sub(FIGHT_E2, FIGHT_MATE)), hold: true },
+    b1: { at: r3(FIGHT_E1), n: FIGHT_B.n, heading: r3(sub(FIGHT_ME, FIGHT_E1)), hold: true },
+    b3: { at: r3(FIGHT_E2), n: FIGHT_B.n, heading: r3(sub(FIGHT_ME, FIGHT_E2)), hold: true },
+  },
+  puppets: {
+    // The teammate's rounds go wide of E2 and then onto him.
+    b0: [
+      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'corpse:b3', k: 50, rate: 1.2, shake: 0.1, off: [[pin(FIGHT_AT, -60), 9, 5], [pin(FIGHT_AT, 54), 9, 5], [pin(FIGHT_AT, 65), 0, 0]] } },
+      { f: [pin(FIGHT_AT, -30), pin(FIGHT_AT, 100)], fire: true },
+    ],
+    // E1 trades with the pilot: wide, then on him.
+    b1: [
+      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'me', k: 50, rate: 1.2, off: [[pin(FIGHT_AT, -60), 12, 6], [pin(FIGHT_AT, 32), 10, 5], [pin(FIGHT_AT, 40), 0.5, 0.3]] } },
+      { f: [pin(FIGHT_AT, -30), pin(FIGHT_AT, 60)], fire: true },
+    ],
+    // E2's sniper: one round past the pilot at the start, one past the teammate.
+    b3: [
+      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'me', k: 50, rate: 1.2, off: [[pin(FIGHT_AT, -60), 7, 0], [pin(FIGHT_AT, 40), 7, 0]] } },
+      { f: [pin(FIGHT_AT, 1), pin(FIGHT_AT, 4)], fire: true },
+      { f: [pin(FIGHT_AT, 52), pin(FIGHT_AT, 55)], fire: true },
+    ],
+  },
+  program: [
+    // Wide of E1 at the start, then walking onto him; then round onto E2 with the teammate.
+    { f: [pin(FIGHT_AT, -120), pin(FIGHT_AT, 64)], aim: { at: 'corpse:b1', cam: true, k: 70, z: 0.65, rate: 1.3, shake: 0.12, off: [[pin(FIGHT_AT, -40), -5, -2], [pin(FIGHT_AT, 20), -4, -1.5], [pin(FIGHT_AT, 25), 0, 0]] } },
+    { f: [pin(FIGHT_AT, 60), pin(FIGHT_AT, 130)], aim: { at: 'corpse:b3', cam: true, k: 70, z: 0.65, rate: 1.6, shake: 0.12, off: [[pin(FIGHT_AT, 60), 6, 0], [pin(FIGHT_AT, 70), 0, 0]] } },
+    { f: [pin(FIGHT_AT, -10), pin(FIGHT_AT, 10)], fire: true },
+    { f: [pin(FIGHT_AT, 24), pin(FIGHT_AT, 64)], fire: true },
+    { f: [pin(FIGHT_AT, 76), pin(FIGHT_AT, 100)], fire: true },
+  ],
+})
+
 // --- The leap: a Breacher on a sunlit face of rock 13 puts the crosshair on
 // rock 34's, SPACE, and goes on the drop; squares up to the face in the air
 // (Q/E) and lands on the third beat, running on.
@@ -526,7 +591,7 @@ const pass = playPlan(5, 'play-pass', {
 
 const plans = {
   lattice, blocks, torus, lane, deep, 'deep-hero': hero,
-  'play-leap': leap, 'play-snipe': snipe, 'play-duel': duel, 'play-flier': flier, 'play-roll': roll, 'play-pass': pass,
+  'play-fight': fight, 'play-snipe': snipe, 'play-duel': duel, 'play-flier': flier, 'play-roll': roll, 'play-pass': pass,
 }
 for (const [file, p] of Object.entries(plans)) {
   writeFileSync(join(here, `${file}.json`), JSON.stringify(p, null, 1) + '\n')
