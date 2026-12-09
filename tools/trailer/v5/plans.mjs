@@ -4,6 +4,11 @@
 // take carrying its place on the timeline (T) and its folder (dir) so edit.mjs
 // can cut takes from several plans together.
 //
+// Cut B (v5.md, B cut) is derived from the same definitions: play-*-b.json are
+// the six gameplay plans with the lite HUD (and 113 frames for the snipe),
+// endcard-b.json the shorter end card; cut-b.json is B's own cut plan. They
+// render under shots/deep-b, and A's plans and cut.json are written as before.
+//
 //   node tools/trailer/v5/plans.mjs [scale]       scale 1 to iterate on stills; 2 (default) renders 4K down to 1080p
 //   node tools/trailer/shoot.mjs stills tools/trailer/v5/deep.json lineup-cyan
 //   node tools/trailer/shoot.mjs takes  tools/trailer/v5/deep.json
@@ -549,3 +554,61 @@ const total = cut.takes.reduce((n, t) => n + t.frames, 0)
 if (total !== 2250) throw new Error(`the cut is ${total} frames, not 2250`)
 writeFileSync(join(here, 'cut.json'), JSON.stringify(cut, null, 1) + '\n')
 console.log(`cut.json: ${cut.takes.length} takes, ${total} frames`)
+
+// ------------------------------------------------------------------ CUT B
+// A shorter cut for an A/B test (v5.md, B cut). The six gameplay plans again,
+// from the same definitions, with the lite HUD; the end card again, 3.75 s with
+// its second line in sooner and clear of the pilot; the rest are A's renders,
+// cut in (`in`) where B wants them.
+const OUT_B = join(OUT, 'deep-b')
+const B_PLAY_FRAMES = { 'play-snipe': 113 } // the rest as A's
+const playB = p => ({ ...p, out: OUT_B, takes: p.takes.map(t => ({ ...t, dir: OUT_B, gamehud: 'lite', frames: B_PLAY_FRAMES[t.name] ?? t.frames })) })
+const endA = deep.takes.find(t => t.name === 'endcard')
+// The title block sits in the top third over a soft dark pool and the camera
+// looks higher, so the pilot stands in the lower half: neither the bar nor
+// the text crosses him. Everything inside the central 1080 px.
+const endcardB = { ...deep, out: OUT_B, takes: [{
+  ...endA, name: 'endcard-b', dir: OUT_B, frames: 225, stills: [12, 42, 120, 198],
+  title: { line1: 'RATTLE BOOM', line2: 'PLAY FREE \u00b7 RATTLEBOOM.COM', at: 0, fade: 3.2, fadeLen: 0.5,
+    size1: 142, size2: 52, gap1: 26, gap2: 28, track2: 0.1, color2: '#f4f9ff', top: 70, scrim: 0.62, settle: 0.05, line2At: 0.15, line2In: 0.45,
+    shadow2: '0 0 4px rgba(0,0,0,.95), 0 3px 10px #000, 0 0 26px rgba(0,0,0,.8)' },
+  shot: { ...endA.shot, lookUp: [[0, 1.9], [3.75, 1.9]] },
+}] }
+const plansB = {
+  'play-leap-b': playB(leap), 'play-snipe-b': playB(snipe), 'play-duel-b': playB(duel), 'play-flier-b': playB(flier), 'play-roll-b': playB(roll), 'play-pass-b': playB(pass),
+  'endcard-b': endcardB,
+}
+for (const [file, p] of Object.entries(plansB)) {
+  writeFileSync(join(here, `${file}.json`), JSON.stringify(p, null, 1) + '\n')
+  console.log(`${file}.json: ${p.takes.map(t => `${t.name} ${t.frames}f`).join(', ')}`)
+}
+
+// name, source dir, in (first source frame used), frames, T (beat time, 128 BPM)
+const heroTake = hero.takes[0]
+const B = [
+  ['play-duel', OUT_B, 0, 112, 0], ['lattice', join(OUT, 'lattice'), 111, 57, 1.875], ['blocks', join(OUT, 'blocks'), 112, 56, 2.8125],
+  ['torus', join(OUT, 'torus'), 111, 56, 3.75], ['lane', join(OUT, 'lane'), 112, 56, 4.6875], ['lineup-cyan', join(OUT, 'deep'), 0, 225, 5.625],
+  ['play-snipe', OUT_B, 0, 113, 9.375], ['play-pass', OUT_B, 0, 112, 11.25], ['play-leap', OUT_B, 0, 113, 13.125],
+  ['play-roll', OUT_B, 28, 56, 15], ['play-flier', OUT_B, 28, 57, 15.9375], ['hero', join(OUT, 'deep'), 0, 225, 16.875], ['endcard-b', OUT_B, 0, 225, 20.625],
+]
+const cutB = {
+  out: join(homedir(), 'Movies', 'Rattle Boom', 'trailer-v5'),
+  fadeIn: 0, // the poster frame is the first frame: no fade from black
+  // gameGain is 3 dB under A's: the gunfire masked the drop
+  mix: { quietUntil: 9.375, lift: 16.875, titleAt: 20.625, clipDuck: -4, skip: ['PISTOL'], gameGain: -10, endFade: [22.7, 24.3] },
+  takes: B.map(([name, dir, i, frames, T]) => ({
+    name, T, frames, dir, ...(i ? { in: i } : {}),
+    ...(name === 'hero' ? { speed: heroTake.speed, sfxFocus: heroTake.sfxFocus } : {}),
+    ...(name.startsWith('play-') ? { game: true } : {}),
+  })),
+  // On-screen feature text, overlaid by edit.mjs (supers.mjs), so the wording changes with a re-encode.
+  supers: [
+    { text: 'NULL-G SHOOTER', from: 0, to: 1.875 },
+    { text: 'MULTIPLAYER', from: 11.71875, to: 13.125 },
+    { text: 'IN YOUR BROWSER', from: 15.46875, to: 16.875 },
+  ],
+}
+const totalB = cutB.takes.reduce((n, t) => n + t.frames, 0)
+if (totalB !== 1463) throw new Error(`cut B is ${totalB} frames, not 1463`)
+writeFileSync(join(here, 'cut-b.json'), JSON.stringify(cutB, null, 1) + '\n')
+console.log(`cut-b.json: ${cutB.takes.length} takes, ${totalB} frames`)

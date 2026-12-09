@@ -17,7 +17,12 @@
 // eyes): the score ducks under it the same way, and the pilot's own jump and
 // landing are heard, as the game plays them for your own body only. Its sounds
 // are made here, not recorded at the game's level, so mix.gameGain (dB,
-// default 0) sets them against the score.
+// default 0) sets them against the score. Its sounds are heard from its first
+// frame, even before mix.quietUntil (cut B opens on one); every other rendered
+// take is silent until then. A take with `in` (the source frame its cut starts
+// at, as in edit.mjs) plays its events and camera from there: an event at
+// source frame i sounds at output frame i - in, and those outside
+// [in, in + frames) are dropped.
 import { createRequire } from 'node:module'
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs'
 import { join, dirname } from 'node:path'
@@ -40,6 +45,9 @@ const LEN = plan.takes.reduce((n, t) => n + t.frames, 0) / FPS // edit.mjs cuts 
 const QUIET_UNTIL = plan.mix?.quietUntil ?? 12.5 - 2 / 60
 const TITLE_AT = plan.mix?.titleAt ?? 25
 const LIFT = plan.mix?.lift ?? 22.5
+// mix.endFade [from, to]: everything, the game's sounds with the score, fades out
+// over it. A short card ends before the slowed blast's tail has died away.
+const END_FADE = plan.mix?.endFade ?? null
 // Recorded game audio is already at the game's own level, so it goes in at unity
 // next to the score; the score gives way by 8 dB under it so the guns read.
 const CLIP_GAIN = plan.mix?.clipGain ?? 1
@@ -72,10 +80,11 @@ for (const take of plan.takes) {
   const ev = JSON.parse(readFileSync(join(dir, `${take.name}.events.json`), 'utf8'))
   const cam = JSON.parse(readFileSync(join(dir, `${take.name}.cam.json`), 'utf8'))
   const focus = take.sfxFocus ?? null // in slow motion only these bodies make a sound
+  const from = take.in ?? 0 // the first source frame the cut uses
   for (const e of ev) {
-    if (e.i < 0 || e.i >= take.frames) continue
-    const t = T + e.i / FPS
-    if (t < QUIET_UNTIL - 1e-6 || t >= TITLE_AT) continue
+    if (e.i < from || e.i >= from + take.frames) continue
+    const t = T + (e.i - from) / FPS
+    if ((t < QUIET_UNTIL - 1e-6 && !take.game) || t >= TITLE_AT) continue
     const speed = msAt(take, e.i) / (1000 / 60)
     const slow = speed < 0.98
     if (slow && focus && !focus.includes(e.id ?? e.by) && !focus.includes(e.to)) continue
@@ -93,7 +102,7 @@ for (const take of plan.takes) {
     else if (e.e === 'thrust' && e.on) {
       // The wrist thruster, for as long as it burns (to the matching off).
       const off = ev.find(x => x.e === 'thrust' && !x.on && x.i > e.i)
-      const end = Math.min(take.frames, off ? off.i : take.frames)
+      const end = Math.min(from + take.frames, off ? off.i : from + take.frames)
       cues.push({ t, kind: 'thrust', gain: 0.8 * scale, pan: 0, rate, slow, dur: (end - e.i) / FPS })
     }
   }
@@ -137,7 +146,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const page = await browser.newPage()
 page.on('pageerror', e => console.log('[page error]', e.message))
 await page.setContent('<html><body></body></html>')
-const out = await page.evaluate(async ({ cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK }) => {
+const out = await page.evaluate(async ({ cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK, END_FADE }) => {
   const SR = 48000
   const ctx = new OfflineAudioContext(2, LEN * SR, SR)
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer
@@ -157,6 +166,7 @@ const out = await page.evaluate(async ({ cues, clips, ducks, samples, music, LEN
   { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1 }
 
   const master = ctx.createGain(); master.gain.value = 1
+  if (END_FADE) { master.gain.setValueAtTime(1, END_FADE[0]); master.gain.linearRampToValueAtTime(0, END_FADE[1]) }
   const comp = ctx.createDynamicsCompressor()
   comp.threshold.value = -12; comp.knee.value = 6; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15
   master.connect(comp).connect(ctx.destination)
@@ -315,7 +325,7 @@ const out = await page.evaluate(async ({ cues, clips, ducks, samples, music, LEN
   const res = await ctx.startRendering()
   const enc = a => { const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   return { L: enc(res.getChannelData(0)), R: enc(res.getChannelData(1)), sr: SR }
-}, { cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK })
+}, { cues, clips, ducks, samples, music, LEN, QUIET_UNTIL, TITLE_AT, LIFT, CLIP_GAIN, CLIP_DUCK, END_FADE })
 await browser.close()
 
 const L = new Float32Array(new Uint8Array(Buffer.from(out.L, 'base64')).buffer)

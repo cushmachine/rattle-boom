@@ -119,7 +119,7 @@ if (mode === 'eval') {
     await ff(page, take.at - pre)
     if (take.title) await page.evaluate(t => globalThis.cine.titleSetup(t), take.title)
     if (take.hud) await page.evaluate(h => globalThis.cine.hudSetup(h), take.hud)
-    if (take.gamehud) await page.evaluate(() => globalThis.cine.gameHudSetup())
+    if (take.gamehud) await page.evaluate(lite => globalThis.cine.gameHudSetup(lite), take.gamehud === 'lite')
     if (take.cfg) await page.evaluate(c => globalThis.cine.cfg(c), take.cfg)
     await page.evaluate(s => globalThis.cine.setShot(s), take.shot)
     await page.evaluate(n => globalThis.cine.run(n), pre) // let the camera settle into its smoothing

@@ -1007,11 +1007,16 @@ cine.hudSetup = ({ subject, scale = 2.2 } = {}) => {
  * hit and kill marks are driven here from the event log, on sim time: the
  * game animates them on the wall clock, which a frame-by-frame capture does
  * not keep.
+ *
+ * `lite` keeps the crosshair and its marks, the hurt flash and the threat
+ * wedges, and drops the vitals, heat and thrust readouts and the corner key
+ * hint: the corner HUD reads as raw screen capture, and sits under a phone
+ * player's own chrome (take.gamehud: 'lite').
  */
-cine.gameHudSetup = () => {
+cine.gameHudSetup = (lite = false) => {
   const css = document.createElement('style')
   css.id = 'cine-gamehud'
-  css.textContent = `body > *:not(canvas):not(#reticle):not(#vitals):not(#keyhint):not(#hurt):not(#threats):not([id^="cine-"]) { display: none !important; }
+  css.textContent = `body > *:not(canvas):not(#reticle)${lite ? '' : ':not(#vitals):not(#keyhint)'}:not(#hurt):not(#threats):not([id^="cine-"]) { display: none !important; }
     #hitmark { animation: none !important; }`
   document.head.appendChild(css)
   cine.gameHudState = { seen: cine.events.length, t: 1e9, kill: false, reticle: document.getElementById('reticle'), mark: document.getElementById('hitmark') }
@@ -1099,33 +1104,45 @@ function hideGameDom() {
 // the arena), and one line under it. DOM over the canvas, so shoot.mjs takes
 // these frames with a screenshot. Driven by cine.title(t), t in seconds from
 // the hit, never by CSS time: the page's clock is virtual and CSS's is not.
+//
+// Options (the defaults are v5 A's card): size1, size2 (px), gap1, gap2 (px
+// above the bar and above line 2), track2 (em), color2, shadow2 (CSS
+// text-shadow), top (px from the top edge to the block, else it is centred),
+// scrim (0 to 1: a soft dark pool behind the block), settle (the title's
+// scale-down on the hit), line2At and line2In (seconds from the hit), fadeLen
+// (seconds of the fade to black, which starts at `fade`).
 
-cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9 } = {}) => {
-  cine.titleFade = fade // seconds from the hit to the start of the last second, which goes to black
+cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9, fadeLen = 1.0, size1 = 168, size2 = 46, gap1 = 36, gap2 = 38,
+  track2 = 0.24, color2 = '#a7b8cc', shadow2 = 'none', top = null, scrim = 0, settle = 0.07, line2At = 0.75, line2In = 0.7 } = {}) => {
+  cine.titleFade = fade // seconds from the hit to the start of the fade to black, which takes fadeLen
+  cine.titleOpts = { fadeLen, settle, line2At, line2In }
   hideGameDom()
   const css = document.createElement('style')
   css.textContent = `
     #cine-dim { position: fixed; inset: 0; background: #000; opacity: 0; z-index: 10; pointer-events: none; }
-    #cine-title { position: fixed; inset: 0; z-index: 11; display: grid; place-content: center; justify-items: center;
+    #cine-title { position: fixed; inset: 0; z-index: 11; display: grid; place-content: ${top == null ? 'center' : 'start center'}; justify-items: center;${top == null ? '' : ` padding-top: ${top}px;`}
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9f2ff; pointer-events: none; opacity: 0; }
-    #cine-title h1 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: 168px; line-height: 1; font-weight: 800;
+    #cine-title h1 { margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: ${size1}px; line-height: 1; font-weight: 800;
       letter-spacing: .05em; padding-left: .05em; white-space: nowrap; }
-    #cine-title .bar { height: 5px; width: 100%; margin-top: 36px; border-radius: 3px;
+    #cine-title .bar { height: 5px; width: 100%; margin-top: ${gap1}px; border-radius: 3px;
       background: linear-gradient(90deg, #2fd8ff, rgba(47,216,255,.14) 42%, rgba(255,164,46,.14) 58%, #ffa42e);
       box-shadow: -16px 0 26px -6px rgba(47,216,255,.75), 16px 0 26px -6px rgba(255,164,46,.75); }
-    #cine-title p { margin: 38px 0 0; font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: 46px;
-      letter-spacing: .24em; padding-left: .24em; text-transform: uppercase; color: #a7b8cc; white-space: nowrap; }
+    #cine-title p { margin: ${gap2}px 0 0; font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: ${size2}px;
+      letter-spacing: ${track2}em; padding-left: ${track2}em; text-transform: uppercase; color: ${color2}; text-shadow: ${shadow2}; white-space: nowrap; }
+    #cine-scrim { position: fixed; inset: 0; z-index: 10; pointer-events: none; opacity: 0;
+      background: radial-gradient(ellipse 760px 300px at 50% ${top == null ? 50 : `${top + 150}px`}, rgba(0,0,6,${scrim}) 0%, rgba(0,0,6,${scrim * 0.7}) 55%, rgba(0,0,6,0) 100%); }
     #cine-flash { position: fixed; inset: 0; z-index: 12; background: #fff; opacity: 0; pointer-events: none; }
   `
   document.head.appendChild(css)
   const dim = document.createElement('div'); dim.id = 'cine-dim'
   const flash = document.createElement('div'); flash.id = 'cine-flash'
+  const scr = document.createElement('div'); scr.id = 'cine-scrim'
   const box = document.createElement('div'); box.id = 'cine-title'
   box.innerHTML = `<h1></h1><div class="bar"></div><p></p>`
   box.querySelector('h1').textContent = line1
   box.querySelector('p').textContent = line2
-  document.body.append(dim, box, flash)
-  cine.titleEls = { dim, flash, box, h1: box.querySelector('h1'), bar: box.querySelector('.bar'), p: box.querySelector('p') }
+  document.body.append(dim, scr, box, flash)
+  cine.titleEls = { dim, flash, box, scr, h1: box.querySelector('h1'), bar: box.querySelector('.bar'), p: box.querySelector('p') }
 }
 
 cine.title = t => {
@@ -1133,18 +1150,20 @@ cine.title = t => {
   if (!e) return
   const cl = x => Math.min(1, Math.max(0, x))
   const out = k => 1 - Math.pow(1 - cl(k), 3)
-  if (t < 0) { e.box.style.opacity = 0; e.dim.style.opacity = 0; e.flash.style.opacity = 0; return }
+  const { fadeLen, settle, line2At, line2In } = cine.titleOpts
+  if (t < 0) { e.box.style.opacity = 0; e.dim.style.opacity = 0; e.flash.style.opacity = 0; e.scr.style.opacity = 0; return }
   // The hit: a white flash off the boom, the title already there and settling.
   e.flash.style.opacity = (0.55 * Math.exp(-t / 0.09)).toFixed(3)
-  const end = cl((t - (cine.titleFade ?? 3.9)) / 1.0) // the last second goes to black
+  const end = cl((t - (cine.titleFade ?? 3.9)) / fadeLen) // then it goes to black
   e.dim.style.opacity = (0.5 + 0.5 * end).toFixed(3)
   e.box.style.opacity = (1 - end).toFixed(3)
-  const s = 1.07 - 0.07 * out(t / 0.55)
+  e.scr.style.opacity = (1 - end).toFixed(3)
+  const s = 1 + settle - settle * out(t / 0.55)
   e.h1.style.transform = `scale(${s.toFixed(4)})`
   const glow = 14 + 70 * Math.exp(-t / 0.35)
   e.h1.style.textShadow = `0 0 ${glow.toFixed(1)}px rgba(140,210,255,${(0.35 + 0.5 * Math.exp(-t / 0.35)).toFixed(3)}), 0 3px 12px #000`
   e.bar.style.transform = `scaleX(${out((t - 0.04) / 0.6).toFixed(4)})`
-  const k = out((t - 0.75) / 0.7)
+  const k = out((t - line2At) / line2In)
   e.p.style.opacity = k.toFixed(3)
   e.p.style.transform = `translateY(${(10 * (1 - k)).toFixed(2)}px)`
 }
