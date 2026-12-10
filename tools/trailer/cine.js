@@ -1110,12 +1110,14 @@ function hideGameDom() {
 // text-shadow), top (px from the top edge to the block, else it is centred),
 // scrim (0 to 1: a soft dark pool behind the block), settle (the title's
 // scale-down on the hit), line2At and line2In (seconds from the hit), fadeLen
-// (seconds of the fade to black, which starts at `fade`).
+// (seconds of the fade to black, which starts at `fade`). `line3`, if given,
+// goes under line 2, brighter and shadowed (size3, gap3, color3, line3At,
+// line3In).
 
-cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9, fadeLen = 1.0, size1 = 168, size2 = 46, gap1 = 36, gap2 = 38,
-  track2 = 0.24, color2 = '#a7b8cc', shadow2 = 'none', top = null, scrim = 0, settle = 0.07, line2At = 0.75, line2In = 0.7 } = {}) => {
+cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', line3 = '', fade = 3.9, fadeLen = 1.0, size1 = 168, size2 = 46, size3 = 40, gap1 = 36, gap2 = 38, gap3 = 30,
+  track2 = 0.24, color2 = '#a7b8cc', color3 = '#e9f2ff', shadow2 = 'none', top = null, scrim = 0, settle = 0.07, line2At = 0.75, line2In = 0.7, line3At = 1.6, line3In = 0.7 } = {}) => {
   cine.titleFade = fade // seconds from the hit to the start of the fade to black, which takes fadeLen
-  cine.titleOpts = { fadeLen, settle, line2At, line2In }
+  cine.titleOpts = { fadeLen, settle, line2At, line2In, line3At, line3In }
   hideGameDom()
   const css = document.createElement('style')
   css.textContent = `
@@ -1129,6 +1131,7 @@ cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9, fadeLen = 1.
       box-shadow: -16px 0 26px -6px rgba(47,216,255,.75), 16px 0 26px -6px rgba(255,164,46,.75); }
     #cine-title p { margin: ${gap2}px 0 0; font-family: 'Chakra Petch', ui-monospace, monospace; font-weight: 500; font-size: ${size2}px;
       letter-spacing: ${track2}em; padding-left: ${track2}em; text-transform: uppercase; color: ${color2}; text-shadow: ${shadow2}; white-space: nowrap; }
+    #cine-title p.l3 { margin-top: ${gap3}px; font-size: ${size3}px; font-weight: 600; color: ${color3}; text-shadow: 0 0 3px rgba(0,0,0,.9), 0 2px 10px #000; }
     #cine-scrim { position: fixed; inset: 0; z-index: 10; pointer-events: none; opacity: 0;
       background: radial-gradient(ellipse 760px 300px at 50% ${top == null ? 50 : `${top + 150}px`}, rgba(0,0,6,${scrim}) 0%, rgba(0,0,6,${scrim * 0.7}) 55%, rgba(0,0,6,0) 100%); }
     #cine-flash { position: fixed; inset: 0; z-index: 12; background: #fff; opacity: 0; pointer-events: none; }
@@ -1138,11 +1141,12 @@ cine.titleSetup = ({ line1 = 'RATTLE BOOM', line2 = '', fade = 3.9, fadeLen = 1.
   const flash = document.createElement('div'); flash.id = 'cine-flash'
   const scr = document.createElement('div'); scr.id = 'cine-scrim'
   const box = document.createElement('div'); box.id = 'cine-title'
-  box.innerHTML = `<h1></h1><div class="bar"></div><p></p>`
+  box.innerHTML = `<h1></h1><div class="bar"></div><p></p>${line3 ? '<p class="l3"></p>' : ''}`
   box.querySelector('h1').textContent = line1
   box.querySelector('p').textContent = line2
+  if (line3) box.querySelector('.l3').textContent = line3
   document.body.append(dim, scr, box, flash)
-  cine.titleEls = { dim, flash, box, scr, h1: box.querySelector('h1'), bar: box.querySelector('.bar'), p: box.querySelector('p') }
+  cine.titleEls = { dim, flash, box, scr, h1: box.querySelector('h1'), bar: box.querySelector('.bar'), p: box.querySelector('p'), p3: box.querySelector('.l3') }
 }
 
 cine.title = t => {
@@ -1150,7 +1154,7 @@ cine.title = t => {
   if (!e) return
   const cl = x => Math.min(1, Math.max(0, x))
   const out = k => 1 - Math.pow(1 - cl(k), 3)
-  const { fadeLen, settle, line2At, line2In } = cine.titleOpts
+  const { fadeLen, settle, line2At, line2In, line3At, line3In } = cine.titleOpts
   if (t < 0) { e.box.style.opacity = 0; e.dim.style.opacity = 0; e.flash.style.opacity = 0; e.scr.style.opacity = 0; return }
   // The hit: a white flash off the boom, the title already there and settling.
   e.flash.style.opacity = (0.55 * Math.exp(-t / 0.09)).toFixed(3)
@@ -1166,4 +1170,8 @@ cine.title = t => {
   const k = out((t - line2At) / line2In)
   e.p.style.opacity = k.toFixed(3)
   e.p.style.transform = `translateY(${(10 * (1 - k)).toFixed(2)}px)`
+  if (!e.p3) return
+  const k3 = out((t - line3At) / line3In)
+  e.p3.style.opacity = k3.toFixed(3)
+  e.p3.style.transform = `translateY(${(10 * (1 - k3)).toFixed(2)}px)`
 }

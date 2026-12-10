@@ -9,6 +9,9 @@
 // first 0.8 s (plan.fadeIn, in seconds; 0 for no fade from black); the end
 // card fades itself out (cine.title). A rendered take with `in` starts that many
 // frames into its file (cut B takes a second from the middle of a flyover).
+// A rendered take's `hold`, [frame, ...] in its own file's numbering, puts the
+// frame before over each one: a single-frame glitch the render could not
+// avoid (clish RB-6, a gun or a body flashing to a huge white square).
 //
 // plan.supers, [{ text, from, to }] in seconds: on-screen feature text laid over
 // the cut (supers.mjs renders it in Chromium, so PLAYWRIGHT_DIR is needed). It
@@ -43,9 +46,10 @@ const takes = [...plan.takes].sort((a, b) => a.T - b.T)
 const FADE_IN = plan.fadeIn ?? 0.8
 const inputs = takes.flatMap(t => t.clip ? ['-ss', String(t.clip.in ?? 0), '-i', t.clip.src] : ['-i', join(t.dir ?? plan.out, 'takes', `${t.name}.mp4`)]) // t.dir: a take shot under another plan
 const BT709 = 'colorspace=iprimaries=bt709:itrc=bt709:all=bt709:range=tv:format=yuv420p'
+const held = (k, t) => (t.hold ?? []).map((f, j) => `split[h${k}_${j}a][h${k}_${j}b];[h${k}_${j}a][h${k}_${j}b]freezeframes=first=${f}:last=${f}:replace=${f - 1},`).join('')
 const parts = takes.map((t, k) => t.clip
   ? `[${k}:v]fps=60,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,tpad=stop_mode=clone:stop=-1,trim=start_frame=0:end_frame=${t.frames},setpts=PTS-STARTPTS,${BT709}[v${k}]`
-  : `[${k}:v]trim=start_frame=${t.in ?? 0}:end_frame=${(t.in ?? 0) + t.frames},setpts=PTS-STARTPTS,fps=60,setsar=1,${BT709}[v${k}]`)
+  : `[${k}:v]${held(k, t)}trim=start_frame=${t.in ?? 0}:end_frame=${(t.in ?? 0) + t.frames},setpts=PTS-STARTPTS,fps=60,setsar=1,${BT709}[v${k}]`)
 const total = takes.reduce((n, t) => n + t.frames, 0)
 
 // The supers: frames from seconds, an end within a frame of a cut snapped to it.

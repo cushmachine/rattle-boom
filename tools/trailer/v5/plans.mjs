@@ -200,7 +200,7 @@ const deep = plan('deep', [
     name: 'endcard', T: 30, at: 60, frames: 450, stills: [0, 30, 112, 225, 337, 400, 449],
     // v4's card: the title hits on the take's first frame (the score's boom on
     // bar 17's downbeat); the last second goes to black, all black by frame 449.
-    title: { line1: 'RATTLE BOOM', line2: 'Browser-based multiplayer null-g shooter', at: 0, fade: 6.48 },
+    title: { line1: 'RATTLE BOOM', line2: 'Browser-based multiplayer null-g shooter', line3: 'Play free \u2014 rattleboom.com', at: 0, fade: 6.48 },
     shot: {
       type: 'hero', subject: 'b6', up0: r3(CARD.n), back: r3(mul(CARD.d, -1)),
       theta: [[0, 18], [7.5, -16]],
@@ -446,7 +446,7 @@ const duel = playPlan(2, 'play-duel', {
 
 // --- The firefight: a 2v2 across the gap between rock 34's sunlit face and
 // rock 13's, 15 m, both faces in the sun. The pilot (cyan Assault) and his
-// teammate (b0, Assault, 3.5 m off to his left and a little ahead) against an
+// teammate (b0, Assault, 3 m off to his left and a little ahead; both strafe as they fire) against an
 // amber Assault (E1, b1) and an amber Marksman (E2, b3), the two 5 m apart on
 // the far face. Tracers are crossing both ways on frame 0. The pilot's first
 // burst trails E1 and the second walks onto him: E1 drops on the third beat.
@@ -484,12 +484,15 @@ const fight = playPlan(0, 'play-fight', {
   puppets: {
     // The teammate's rounds go wide of E2 and then onto him.
     b0: [
-      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'corpse:b3', k: 50, rate: 1.2, shake: 0.1, off: [[pin(FIGHT_AT, -60), 9, 5], [pin(FIGHT_AT, 54), 9, 5], [pin(FIGHT_AT, 65), 0, 0]] } },
+      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'corpse:b3', k: 50, rate: 1.2, shake: 0.1, off: [[pin(FIGHT_AT, -60), 9, 5], [pin(FIGHT_AT, 57), 9, 5], [pin(FIGHT_AT, 68), 0, 0]] } },
       { f: [pin(FIGHT_AT, -30), pin(FIGHT_AT, 100)], fire: true },
+      // He strafes against the pilot: in toward the middle while the pilot goes right, back out as the pilot crosses, then holds.
+      { f: [pin(FIGHT_AT, -14), pin(FIGHT_AT, 4)], keys: ['KeyD'], walk: true },
+      { f: [pin(FIGHT_AT, 22), pin(FIGHT_AT, 44)], keys: ['KeyA'], walk: true },
     ],
     // E1 trades with the pilot: wide, then on him.
     b1: [
-      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'me', k: 50, rate: 1.2, off: [[pin(FIGHT_AT, -60), 12, 6], [pin(FIGHT_AT, 32), 10, 5], [pin(FIGHT_AT, 40), 0.5, 0.3]] } },
+      { f: [pin(FIGHT_AT, -60), pin(FIGHT_AT, 130)], aim: { at: 'me', k: 50, rate: 1.2, off: [[pin(FIGHT_AT, -60), 12, 6], [pin(FIGHT_AT, 30), 10, 5], [pin(FIGHT_AT, 38), 0.5, 0.3]] } },
       { f: [pin(FIGHT_AT, -30), pin(FIGHT_AT, 60)], fire: true },
     ],
     // E2's sniper: one round past the pilot at the start, one past the teammate.
@@ -501,10 +504,15 @@ const fight = playPlan(0, 'play-fight', {
   },
   program: [
     // Wide of E1 at the start, then walking onto him; then round onto E2 with the teammate.
-    { f: [pin(FIGHT_AT, -120), pin(FIGHT_AT, 64)], aim: { at: 'corpse:b1', cam: true, k: 70, z: 0.65, rate: 1.3, shake: 0.12, off: [[pin(FIGHT_AT, -40), -5, -2], [pin(FIGHT_AT, 20), -4, -1.5], [pin(FIGHT_AT, 25), 0, 0]] } },
+    { f: [pin(FIGHT_AT, -120), pin(FIGHT_AT, 64)], aim: { at: 'corpse:b1', cam: true, k: 110, z: 0.75, rate: 1.5, shake: 0.12, off: [[pin(FIGHT_AT, -40), -5, -2], [pin(FIGHT_AT, 16), -4, -1.5], [pin(FIGHT_AT, 19), 0, 0]] } },
     { f: [pin(FIGHT_AT, 60), pin(FIGHT_AT, 130)], aim: { at: 'corpse:b3', cam: true, k: 70, z: 0.65, rate: 1.6, shake: 0.12, off: [[pin(FIGHT_AT, 60), 6, 0], [pin(FIGHT_AT, 70), 0, 0]] } },
+    // He jinks as he fires: right, then back across, then right again.
+    { f: [pin(FIGHT_AT, -20), pin(FIGHT_AT, 16)], keys: ['KeyD'] },
+    { f: [pin(FIGHT_AT, 16), pin(FIGHT_AT, 52)], keys: ['KeyA'] },
+    { f: [pin(FIGHT_AT, 52), pin(FIGHT_AT, 84)], keys: ['KeyD'] },
+    { f: [pin(FIGHT_AT, 84), pin(FIGHT_AT, 110)], keys: ['KeyA'] },
     { f: [pin(FIGHT_AT, -10), pin(FIGHT_AT, 10)], fire: true },
-    { f: [pin(FIGHT_AT, 24), pin(FIGHT_AT, 64)], fire: true },
+    { f: [pin(FIGHT_AT, 18), pin(FIGHT_AT, 64)], fire: true },
     { f: [pin(FIGHT_AT, 76), pin(FIGHT_AT, 100)], fire: true },
   ],
 })
@@ -603,6 +611,9 @@ for (const [file, p] of Object.entries(plans)) {
 // was shot (dir), and the hero's speed ramp and sound focus. A `game` take is
 // a pilot's own eyes standing in for gameplay footage: the score ducks under
 // it as under a clip, and the pilot's own jump and landing are heard.
+// Single frames held over in the edit (edit.mjs, hold): the white-square
+// flash of clish RB-6 in these renders (2026-12-10), in each take's own frames.
+const HOLDS = { 'lineup-cyan': [189], 'play-fight': [93], 'play-pass': [66] }
 const cut = {
   out: join(homedir(), 'Movies', 'Rattle Boom', 'trailer-v5'),
   // The pistol stays out of it (Charles, 2026-11-17): the cast's Breachers draw
@@ -613,6 +624,7 @@ const cut = {
     name: t.name, T: t.T, frames: t.frames, dir: t.dir,
     ...(t.speed ? { speed: t.speed, sfxFocus: t.sfxFocus } : {}),
     ...(t.gamehud ? { game: true } : {}),
+    ...(HOLDS[t.name] ? { hold: HOLDS[t.name] } : {}),
   })),
 }
 const total = cut.takes.reduce((n, t) => n + t.frames, 0)
