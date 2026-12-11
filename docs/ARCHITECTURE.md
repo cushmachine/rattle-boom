@@ -61,7 +61,7 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
   - **Clients own:** Local physics, hit detection, and state snapshots (`s`, `fire`, `hit`, `spot`, `died`), with server-side ownership checks (`_owns`), payload size caps (`MAX_FRAME = 4096`), damage clamping (`MAX_HIT_DMG = 300`), and `PROTOCOL` version gating (`src/net.js`).
 - **Bot ownership:** The room host simulates all AI pilots (`src/bots.js`) and broadcasts their state inside batched `s` packets. If the host leaves, the server elects the next human and transfers bot ownership seamlessly.
 - **Origin & DoS defenses:** WebSocket upgrade and same-origin (`allowedOrigin`) checks run in the Worker entrypoint before waking any Durable Object, and un-greeted WebSockets are evicted after `HELLO_TIMEOUT` (`10 s`) so idle connections cannot squat room slots or prevent room retirement.
-- **Play stats:** On each join and leave the server records the room code, map, mode, class, country, human and bot counts, seconds played and whether the player got a body (`Room._play`), with no IP and no name. It goes to the Worker logs everywhere and to Analytics Engine (`PLAYS`) only on the production config.
+- **Play stats:** On each join and leave the server records the room code, map, mode, class, country, human and bot counts, seconds in the room and whether the player got a body (`Room._play`), with no IP and no name. It goes to the Worker logs everywhere and to Analytics Engine (`PLAYS`) only on the production config.
 
 ---
 

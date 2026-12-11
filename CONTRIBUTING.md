@@ -33,6 +33,7 @@ Before opening a pull request:
 4. **Worker room & protocol checks:** Against `npm run dev` (`http://localhost:8787`), you can run:
    - `node tools/check-classes.mjs http://localhost:8787`
    - `node tools/check-teams.mjs http://localhost:8787`
+   - `node tools/check-plays.mjs` (starts its own `wrangler dev`; run `npm run build` first)
 
 See [tools/README.md](tools/README.md) for the full list of helper scripts.
 

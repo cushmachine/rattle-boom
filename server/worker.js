@@ -59,6 +59,7 @@ import { PROTOCOL } from '../src/net.js'
 import { CLASS_KEYS as CLASSES, MODE_KEYS as MODES, MAP_KEYS as MAPS } from '../src/constants.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
+const ROOM_PATH = /^\/room\/([A-Za-z0-9]{3,12})$/ // the socket; the code is the room's name
 // Rounds are timed (2026-10-23; shortened to 3 min 2026-12-04). There is no
 // kill limit: the round runs ROUND_SECONDS from START or from the last
 // intermission, and then the most kills win — a side's total in Team, a
@@ -195,8 +196,11 @@ export class Room extends DurableObject {
     await this.ctx.storage.put({ nextId: this.nextId, seed: this.seed })
     // No name yet: `hello` carries it. The attachment is what survives
     // hibernation, so everything we know about a socket lives on it.
-    // The country rides along for the play stats (see _play).
-    this._setMeta(server, { id, name: 'pilot', joined: now, ready: false, country: req.cf?.country ?? 'XX' })
+    // The room code and country ride along for the play stats (see _play).
+    // The code is on the socket because ctx.id.name is not promised after a
+    // hibernated room wakes for a close.
+    const room = new URL(req.url).pathname.match(ROOM_PATH)[1].toUpperCase()
+    this._setMeta(server, { id, name: 'pilot', joined: now, ready: false, room, country: req.cf?.country ?? 'XX' })
     this.ctx.acceptWebSocket(server)
     const deadline = now + HELLO_TIMEOUT
     const curAlarm = await this.ctx.storage.getAlarm()
@@ -506,7 +510,6 @@ export class Room extends DurableObject {
     // means the same arena.
     const humans = this._humans(ws).length
     const empty = !humans
-    this._play('leave', me, humans, Math.round((Date.now() - me.joined) / 1000))
     if (empty) {
       this.bots = []
       this.scores = {}
@@ -518,6 +521,7 @@ export class Room extends DurableObject {
       this.manual = false
       this.votes = {}
     } else this._balance(ws)
+    this._play('leave', me, humans, Math.round((Date.now() - me.joined) / 1000))
     // The team totals stay: a side's kills are the side's, not the leaver's.
     await this.ctx.storage.put({
       scores: this.scores, bots: this.bots, round: this.round, teamKills: this.teamKills,
@@ -671,11 +675,11 @@ export class Room extends DurableObject {
    * where PLAYS is bound (production only). No IP, no name. SQL depends on the
    * column order: index1 room; blob1 play, blob2 map, blob3 mode, blob4 class,
    * blob5 country; double1 humans and double2 bots after the event, double3
-   * seconds since joined, double4 1 if the player ever got a body.
+   * seconds since the socket opened (lobby included), double4 1 if the player ever got a body.
    */
   _play(play, me, humans, seconds = 0) {
     const ev = {
-      play, room: this.ctx.id.name, map: this.map, mode: this.mode, cls: me.cls, country: me.country,
+      play, room: me.room, map: this.map, mode: this.mode, cls: me.cls, country: me.country,
       humans, bots: this.bots.length, seconds, played: me.in ? 1 : 0,
     }
     console.log(JSON.stringify(ev))
@@ -686,7 +690,7 @@ export class Room extends DurableObject {
         blobs: [play, ev.map, ev.mode, ev.cls, ev.country],
         doubles: [humans, ev.bots, seconds, ev.played],
       })
-    } catch {}
+    } catch (e) { console.error('play stats:', e.message) }
   }
 
   /** Connected, greeted humans, oldest first. `without` is a socket on its way out. */
@@ -886,7 +890,7 @@ export default {
     // /room/<code> is the socket. Everything else is the static game, which
     // the assets binding serves before this handler ever runs.
     const url = new URL(req.url)
-    const m = url.pathname.match(/^\/room\/([A-Za-z0-9]{3,12})$/)
+    const m = url.pathname.match(ROOM_PATH)
     if (m) {
       // Reject non-WebSocket and disallowed origins before waking a Durable Object.
       if (req.headers.get('Upgrade') !== 'websocket') {

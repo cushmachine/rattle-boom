@@ -12,6 +12,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 ### Worker / Protocol Tests (Node 22+, against `npm run dev`)
 - `check-classes.mjs` — Verifies class selection, `PROTOCOL` rejection, and room hello/welcome handshake.
 - `check-teams.mjs` — Verifies team balancing, host settings debounce, map switching, and round lifecycle.
+- `check-plays.mjs` — Starts its own `wrangler dev` on the production config, joins and leaves two rooms, and checks each play-stats log line's fields (no IP, no name).
 - `class-sim.mjs` — Headless weapon/class TTK and balance simulation.
 
 ### Asset Checks (Node 22+, no browser; runs in CI)
