@@ -20,47 +20,14 @@ import { writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FPS, add, sub, mul, dot, cross, norm, lerp, clamp01, smooth, r3, rad, sph, track, travelled, quarters, pin, along, FIGHT, BEAT3, playPlan as kitPlay } from '../plan-kit.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const SCALE = +(process.argv[2] ?? 2)
 const OUT = join(homedir(), 'Movies', 'Rattle Boom', 'trailer-v5', 'shots')
-const FPS = 60
-
-// ------------------------------------------------------------------ vectors
-const add = (...vs) => vs.reduce((a, b) => a.map((x, i) => x + b[i]))
-const sub = (a, b) => a.map((x, i) => x - b[i])
-const mul = (a, k) => a.map(x => x * k)
-const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0)
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-const norm = a => mul(a, 1 / Math.hypot(...a))
-const lerp = (a, b, k) => typeof a === 'number' ? a + (b - a) * k : a.map((x, i) => x + (b[i] - x) * k)
-const clamp01 = x => Math.min(1, Math.max(0, x))
-const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x) }
-const r3 = a => a.map(x => Math.round(x * 1000) / 1000)
-const rad = d => d * Math.PI / 180
-/** Point at distance r, azimuth az (deg, +x toward +z) and elevation el (deg) round c. */
-const sph = (c, r, az, el) => add(c, mul([Math.cos(rad(el)) * Math.cos(rad(az)), Math.sin(rad(el)), Math.cos(rad(el)) * Math.sin(rad(az))], r))
 
 // DEEP's sky (src/world.js SUN, PLANET, NEBULA): what a line-up is framed against.
 const PLANET = norm([-0.25, -0.92, 0.3]), NEBULA = norm([1, 0.25, 0.15])
-
-/**
- * A camera track: c(t) gives { pos, look, up?, roll? (deg) } for t in seconds;
- * sampled every 1/30 s into a path with no easing. Roll turns the up about the
- * line of sight, positive tipping the top of the frame to the right.
- */
-function track(dur, c, { fov } = {}) {
-  const n = Math.max(2, Math.round(dur * 30)), points = [], looks = [], ups = []
-  for (let i = 0; i <= n; i++) {
-    const { pos, look, up = [0, 1, 0], roll = 0 } = c(i / n * dur)
-    const f = norm(sub(look, pos)), u = norm(sub(up, mul(f, dot(up, f)))), right = cross(f, u)
-    points.push(r3(pos)); looks.push(r3(look)); ups.push(r3(add(mul(u, Math.cos(rad(roll))), mul(right, Math.sin(rad(roll))))))
-  }
-  return { type: 'path', dur, ease: false, points, looks, ups, ...(fov ? { fov } : {}) }
-}
-
-/** Distance travelled by t under a speed curve v(t), by the midpoint rule. */
-const travelled = (v, t) => { const h = 1 / 240; let s = 0; for (let x = 0; x < t; x += h) s += v(Math.min(t, x + h / 2)) * Math.min(h, t - x); return s }
 
 // The flyovers start at sim frame 1, as they were shot (any `at` frames the same
 // now that cine clears the start screen's view offset every frame).
@@ -68,8 +35,6 @@ const plan = (map, takes, extra = {}) => {
   const out = join(OUT, map)
   return { seed: 7, map, out, scale: SCALE, cast: { count: 0 }, ...extra, takes: takes.map(t => ({ dir: out, preroll: 0, ...t })) }
 }
-/** Output frames to look at while iterating: first, quarters, last. */
-const quarters = n => [0, Math.round(n / 4), Math.round(n / 2), Math.round(3 * n / 4), n - 1]
 
 // ------------------------------------------------------------------ 1 LATTICE
 // From outside, a slow approach on the girder web with the nebula behind it,
@@ -344,19 +309,7 @@ const hero = plan('deep', [{
 // overshoot, a tremor). Each is its own plan, as its cast and marks are its
 // own. A key moment lands on the bar's third beat, output frame 56.
 const PLAY_FRAMES = [113, 112, 113, 112, 113, 112]
-const BEAT3 = 56
-/** The pilot's (or a puppet's) program frame whose input is drawn on output frame i of a take that starts at `at`. */
-const pin = (at, i) => at + 3 + i
-const playPlan = (k, name, { at, cls, team = 0, body = false, program, cast, place, puppets, setup, stills, cfg }) => ({
-  seed: 7, map: 'deep', out: join(OUT, 'deep'), scale: SCALE, cast, setup, place, puppets,
-  pilot: { cls, team, body, program },
-  takes: [{
-    name, T: 15 + k * 1.875, at, frames: PLAY_FRAMES[k], dir: join(OUT, 'deep'), gamehud: true, cfg,
-    shot: { type: 'gamecam', subject: 'me' }, stills: stills ?? [0, 28, BEAT3, 84, PLAY_FRAMES[k] - 1],
-  }],
-})
-/** Eight in the fight, four a side, classes mixed; marks and puppets come off these. */
-const FIGHT = { count: 8, teams: [0, 1, 0, 1, 0, 1, 0, 1], classes: ['assault', 'assault', 'marksman', 'marksman', 'breacher', 'breacher', 'assault', 'marksman'] }
+const playPlan = (k, name, p) => kitPlay({ map: 'deep', out: join(OUT, 'deep'), scale: SCALE, name, T: 15 + k * 1.875, frames: PLAY_FRAMES[k], ...p })
 
 // --- the sniper: scoped on a gold pilot crossing a lit face of rock 3, 52 m
 // off, the planet behind him; the crosshair comes onto his head, a hair past
@@ -364,7 +317,6 @@ const FIGHT = { count: 8, teams: [0, 1, 0, 1, 0, 1, 0, 1], classes: ['assault', 
 const SNIPE_AT = 600
 const SNIPE_P = { c: [43.3, -4.11, 16.32], n: [0.54, 0.04, -0.84], half: 5.15 } // rock 35, in the sun
 const SNIPE_Q = { c: [27.42, -34.52, 16.06], n: [0.13, -0.22, -0.97], half: 4.21 } // rock 3, 34 m off, the planet beyond
-const along = (F, to) => { const v = sub(to, F.c); return norm(sub(v, mul(F.n, dot(v, F.n)))) } // across a face toward a point
 const SNIPE_ME = add(SNIPE_P.c, mul(along(SNIPE_P, SNIPE_Q.c), SNIPE_P.half - 1.2))
 const SNIPE_ACROSS = norm(cross(SNIPE_Q.n, sub(SNIPE_Q.c, SNIPE_ME))) // across his line of sight, along his face
 const snipe = playPlan(1, 'play-snipe', {
