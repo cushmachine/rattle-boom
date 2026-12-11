@@ -18,5 +18,7 @@
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Play stats: one data point per join and leave (Room._play in server/worker.js). Self-hosters get the log line only.
+  "analytics_engine_datasets": [{ "binding": "PLAYS", "dataset": "rattle_boom_plays" }],
   "observability": { "enabled": true }
 }
