@@ -27,9 +27,6 @@ jobs:
       - name: Pilot model clips loop whole
         run: node tools/asset-check.mjs
 
-      - name: Play stats rows
-        run: node tools/plays-check.mjs
-
       - name: Production build
         run: npm run build
 

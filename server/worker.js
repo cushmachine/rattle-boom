@@ -56,7 +56,6 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { PROTOCOL } from '../src/net.js'
-import { record } from './plays.js'
 import { CLASS_KEYS as CLASSES, MODE_KEYS as MODES, MAP_KEYS as MAPS } from '../src/constants.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
@@ -196,9 +195,8 @@ export class Room extends DurableObject {
     await this.ctx.storage.put({ nextId: this.nextId, seed: this.seed })
     // No name yet: `hello` carries it. The attachment is what survives
     // hibernation, so everything we know about a socket lives on it.
-    // The room code and country ride along for the play stats (see plays.js).
-    const room = new URL(req.url).pathname.match(/^\/room\/([A-Za-z0-9]{3,12})$/)?.[1].toUpperCase() ?? ''
-    this._setMeta(server, { id, name: 'pilot', joined: now, ready: false, room, country: req.cf?.country ?? 'XX' })
+    // The country rides along for the play stats (see _play).
+    this._setMeta(server, { id, name: 'pilot', joined: now, ready: false, country: req.cf?.country ?? 'XX' })
     this.ctx.acceptWebSocket(server)
     const deadline = now + HELLO_TIMEOUT
     const curAlarm = await this.ctx.storage.getAlarm()
@@ -267,10 +265,7 @@ export class Room extends DurableObject {
           ...this._arena(), host: this._host()?.id ?? me.id,
         }))
         this._broadcastRoster()
-        record(this.env, {
-          play: 'join', room: me.room, map: this.map, mode: this.mode, cls: me.cls, country: me.country,
-          humans: this._humans().length, bots: this.bots.length, seconds: 0, played: 0,
-        })
+        this._play('join', me, this._humans().length)
         return
       }
 
@@ -511,10 +506,7 @@ export class Room extends DurableObject {
     // means the same arena.
     const humans = this._humans(ws).length
     const empty = !humans
-    record(this.env, {
-      play: 'leave', room: me.room, map: this.map, mode: this.mode, cls: me.cls, country: me.country,
-      humans, bots: this.bots.length, seconds: Math.round((Date.now() - me.joined) / 1000), played: me.in ? 1 : 0,
-    })
+    this._play('leave', me, humans, Math.round((Date.now() - me.joined) / 1000))
     if (empty) {
       this.bots = []
       this.scores = {}
@@ -673,6 +665,29 @@ export class Room extends DurableObject {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /**
+   * Play stats: one log line per join and leave, and one Analytics Engine row
+   * where PLAYS is bound (production only). No IP, no name. SQL depends on the
+   * column order: index1 room; blob1 play, blob2 map, blob3 mode, blob4 class,
+   * blob5 country; double1 humans and double2 bots after the event, double3
+   * seconds since joined, double4 1 if the player ever got a body.
+   */
+  _play(play, me, humans, seconds = 0) {
+    const ev = {
+      play, room: this.ctx.id.name, map: this.map, mode: this.mode, cls: me.cls, country: me.country,
+      humans, bots: this.bots.length, seconds, played: me.in ? 1 : 0,
+    }
+    console.log(JSON.stringify(ev))
+    // A stats write must never cost anyone a join.
+    try {
+      this.env.PLAYS?.writeDataPoint({
+        indexes: [ev.room],
+        blobs: [play, ev.map, ev.mode, ev.cls, ev.country],
+        doubles: [humans, ev.bots, seconds, ev.played],
+      })
+    } catch {}
+  }
 
   /** Connected, greeted humans, oldest first. `without` is a socket on its way out. */
   _humans(without = null) {
