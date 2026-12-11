@@ -4,3 +4,5 @@ dist/
 .wrangler/
 .claude/
 tools/trailer/v5/*.json
+.env*
+.dev.vars*
