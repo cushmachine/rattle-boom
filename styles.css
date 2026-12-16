@@ -762,17 +762,20 @@ body:not(.dropin) #dropin { display: none; }
 body.dropin :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock) { display: none; }
 #dropin {
   position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
-  cursor: pointer; background: rgba(5, 7, 12, .52); user-select: none;
+  cursor: pointer; user-select: none;
+  background: radial-gradient(ellipse 60% 45% at center, rgba(5, 7, 12, .5), rgba(5, 7, 12, .12));
 }
 #dropin h2 {
   margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 5vw, 44px);
   letter-spacing: .14em; color: var(--accent); text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
 }
 #dropin p { margin: 8px 0 0; font-size: 13px; letter-spacing: .2em; color: var(--ink); text-shadow: 0 1px 3px #000; }
-#dropin .dibtn {
-  display: inline-block; margin-top: 22px; padding: 10px 24px; border-radius: 3px;
-  background: var(--accent); color: #05070c; font-weight: 700; letter-spacing: .2em;
-  box-shadow: 0 0 22px rgba(255, 179, 71, .35);
+/* Words, not a button: the whole screen is the click. */
+#dropin .digo {
+  display: block; margin-top: 26px; font-size: 14px; font-weight: 700; letter-spacing: .32em;
+  color: var(--accent); text-shadow: 0 0 14px rgba(255, 179, 71, .4), 0 1px 3px #000;
+  animation: digo 1.4s ease-in-out infinite alternate;
 }
-#dropin:hover .dibtn { background: #ffc66e; }
+@keyframes digo { from { opacity: .45 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { #dropin .digo { animation: none; } }
 #dropin small { display: block; margin-top: 12px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
