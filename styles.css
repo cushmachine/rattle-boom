@@ -271,6 +271,8 @@ body.peek #keyhint { opacity: 0; }
   pointer-events: none;
 }
 #down.on { display: grid; }
+/* No crosshair over your own death: there is nothing to aim. */
+body.down #reticle { display: none; }
 #down b { display: block; font-size: 40px; letter-spacing: .38em; color: #ff5478;
           font-weight: 400; text-shadow: 0 0 18px #ff3d6e, 0 2px 6px #000; }
 #down span { display: block; margin-top: 10px; color: var(--dim); letter-spacing: .2em; }
@@ -748,11 +750,33 @@ body.intermission :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side
 #intermission .imacts button.primary { color: #05070c; background: var(--accent); border-color: var(--accent); font-weight: 700; }
 #intermission .imacts button.primary:hover { background: #ffc66e; }
 body:not(.host) #intermission .hostonly { display: none; }
-@media (max-height: 640px) {
-  #intermission { padding-block: 14px; }
-  #intermission .isheet { gap: 10px; }
+/* The same screen, tighter, so eight rows and eight maps are all on it
+   without a scroll. 1000, not a laptop's 720: at full size the sheet is
+   900 px tall in a deathmatch and 1000 in a team game, so maps 5-8 were
+   below the fold (2026-12-16). The map art takes what height is left. */
+@media (max-height: 1000px) {
+  #intermission { padding-block: 12px; }
+  #intermission .isheet { gap: 8px; }
+  #intermission #imhead { font-size: 28px; }
+  #intermission #imsub { margin-top: 2px; }
+  #intermission .gatebar { margin-top: 8px; }
   #intermission .ipanel { padding: 10px 14px; }
+  #imboard h3 { margin-bottom: 4px; }
+  #imboard td { padding: 0; }
+  #imboard .side { margin-top: 6px; }
+  #imboard .side header em { font-size: 18px; }
+  #intermission .ivhead { margin-bottom: 6px; }
   #intermission #immaps button { padding: 5px; gap: 3px; }
+  /* The top line goes, for its height: the number and the votes sit in the
+     art's corners, "current" at the end of the map's name. */
+  #intermission #immaps button .mtop { display: contents; }
+  #intermission #immaps button kbd { position: absolute; top: 8px; left: 8px; background: #060b14; }
+  #intermission #immaps button .vc { position: absolute; top: 8px; right: 8px; }
+  #intermission #immaps button .mart { grid-area: 1 / 1; height: clamp(44px, 50vh - 308px, 86px); }
+  #intermission #immaps button .mapsvg { height: 100%; }
+  #intermission #immaps button .mlbl { grid-area: 2 / 1; }
+  #intermission #immaps button .cur { grid-area: 2 / 1; place-self: start end; line-height: 15px; }
+  #intermission #imstatus { margin-top: 6px; }
 }
 
 /* --- drop-in prompt after intermission ---
