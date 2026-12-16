@@ -17,8 +17,8 @@ const MODES = ['attached', 'approach', 'crouch', 'flying']
 // jitter headroom: late enough that there is nearly always a snapshot either
 // side to blend between, early enough that a crossing body is where you see it.
 const DELAY = 110
-/** ms without a snapshot before a remote body is gone: hidden, and unshootable (match.js). */
-export const STALE = 3000
+/** ms without a snapshot before a remote body is gone (present). */
+const STALE = 3000
 const r2 = v => Math.round(v * 100) / 100
 const r3 = v => Math.round(v * 1000) / 1000
 
@@ -157,6 +157,15 @@ export class Avatar {
     this.player.mesh.visible = this.tag.visible = this.halo.visible = false
   }
 
+  /**
+   * Is there a body here to see and to shoot? One answer for both (match.js):
+   * a silent pilot (tabbed away, dropped) used to stand there frozen with every
+   * round going through it.
+   */
+  present(now) {
+    return this.buf.length > 0 && !this.down && this.hideUntil <= now && now - this.seen < STALE
+  }
+
   update(dt, now) {
     const p = this.player
     const b = this.buf
@@ -198,13 +207,8 @@ export class Avatar {
     p._pose(dt, { firing: this.firing })
     p.mesh.position.copy(p.pos)
     p.mesh.quaternion.copy(p.orient)
-    // A silent body (tabbed away, dropped) cannot be shot, so it is not drawn
-    // either: it stood there frozen and every round went through it.
-    const gone = this.down || this.hideUntil > now || now - this.seen >= STALE
-    p.mesh.visible = !gone
-    const shown = revealed(this, now)
-    this.tag.visible = !gone && shown
-    this.halo.visible = !gone && shown
+    p.mesh.visible = this.present(now)
+    this.tag.visible = this.halo.visible = p.mesh.visible && revealed(this, now)
     // Over the head along the body's own up — there is no world up to use.
     this.tag.position.copy(p.pos).addScaledVector(_a.set(0, 1, 0).applyQuaternion(_b.copy(p.orient)), 1.0)
   }

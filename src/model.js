@@ -66,7 +66,7 @@ const TUCK_BONES = {
 const PLAYER_GLB = new URL('../assets/player.glb', import.meta.url).href
 
 const LOADS = {}
-const GUN_WAIT = 4000 // ms a new body waits, unseen, for its textured guns (attachModel)
+const GUN_WAIT = 4000 // ms your own body waits, unseen, for its textured guns (attachModel)
 const LOGGED = new Set()
 
 export async function attachModel(player, url = PLAYER_GLB) {
@@ -189,15 +189,14 @@ export async function attachModel(player, url = PLAYER_GLB) {
   if (first) console.info(`[model] ${url} loaded.`,
     `${gltf.animations.length} clips, mapped:`, report)
   // The textured guns (guns.js), when their files are there. Not awaited: the
-  // body plays on with the primitives until they land. But it is not SEEN
-  // with them: the first body of a page load stood on the start screen with
-  // a block gun that swapped for the real one a moment later (2026-12-16,
-  // Charles: it "looks buggy"). Hidden until dressed, so it appears once and
-  // whole. Every later body dresses off the cached files within a tick. A
-  // stalled download shows it with the primitives after GUN_WAIT rather than
-  // never.
+  // body plays on with the primitives until they land. But your own is not
+  // SEEN with them: it stood on the start screen with a block gun that swapped
+  // for the real one a moment later (2026-12-16, Charles: it "looks buggy").
+  // Hidden until dressed, so it appears once and whole; a stalled download
+  // shows it with the primitives after GUN_WAIT rather than never. Nobody
+  // else's is hidden: on a slow line that was an enemy shooting unseen.
   if (player.mesh.userData.guns) {
-    root.visible = false
+    root.visible = player.local === false
     const show = () => { root.visible = true }
     const late = setTimeout(show, GUN_WAIT)
     player.gunsReady = dressGuns(player.mesh.userData.guns, player).then(() => {

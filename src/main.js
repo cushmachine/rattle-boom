@@ -345,7 +345,10 @@ const fx = new Fx(scene, world)
 // the first time ever", after the textured guns and the side colours roughly
 // doubled the count). So whenever a body finishes dressing — rig, guns, side —
 // compile the whole scene, hidden guns included, and a corpse of that kind of
-// body, off the frame (compileAsync), a moment after the last one lands.
+// body, off the frame, a moment after the last one lands. compile and not
+// compileAsync, which is the same call and then a poll for a promise nobody
+// here waits on: a body gone before its programs were ready (the host taking a
+// bot out) threw in that poll (2026-12-16).
 //
 // Compiled for the target the frame actually draws into: the bloom composer's
 // buffer, which is linear and untoned (the OutputPass tone-maps at the end).
@@ -356,9 +359,8 @@ const toWarm = new Set()
 const compileOffFrame = (obj, target = scene) => {
   const was = renderer.getRenderTarget()
   renderer.setRenderTarget(composer?.readBuffer ?? null)
-  const done = renderer.compileAsync(obj, camera, target) // parameters are read here, synchronously
+  renderer.compile(obj, camera, target)
   renderer.setRenderTarget(was)
-  return done.catch(() => {})
 }
 const warmUp = p => {
   toWarm.add(p)
@@ -649,10 +651,12 @@ const makeMatch = () => new Match({
       const modeLabel = MODES[net.mode]?.label ?? ''
       document.getElementById('diround').textContent = mapLabel
       document.getElementById('dimap').textContent = modeLabel
-      // Lock still held: straight into play. Gone (ESC in the break): the
-      // drop-in prompt, and until the click nothing can hurt you.
-      if (started && !isIn()) awaitLock = true
-      match.away = awaitLock
+      // Lock still held: straight into play. Gone (ESC in the break): out of
+      // the round, and nothing can hurt you, until you take it back. The
+      // drop-in prompt asks for that click, unless you are in the menu: that
+      // stays, with its RESUME, rather than change under your hand.
+      match.away = started && !isIn()
+      awaitLock = match.away && !intermissionMenu
       intermissionMenu = false
       input.dropMouse()
     },
@@ -697,7 +701,7 @@ if (match) {
     onResume: () => {
       if (switching) return
       if (roundOver()) intermissionMenu = false
-      else enter()
+      enter() // in the break too: with the lock back, the next round needs no click
     },
     onSwitch: code => switchRoom(code),
     onCreate: () => switchRoom(newRoomCode()),
@@ -876,9 +880,11 @@ renderer.setAnimationLoop(now => {
     pauseLoop(dt)
   } else {
     document.body.classList.remove('intermission')
-    if (nowIn) awaitLock = false
+    if (nowIn) {
+      awaitLock = false
+      if (match) match.away = false
+    }
     const drop = started && awaitLock && !nowIn
-    if (match) match.away = drop
     document.body.classList.toggle('dropin', drop)
     showMenu(!nowIn && !drop)
     if (!started) backdrop(dt)

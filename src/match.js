@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
-import { Avatar, pack, wear, STALE } from './avatar.js'
+import { Avatar, pack, wear } from './avatar.js'
 import { Bot } from './bots.js'
 import { weaponByName, WEAPON_NAMES, passiveOf } from './combat.js'
 import { sfx } from './audio.js'
@@ -84,9 +84,10 @@ export class Match {
     // Once in, it stays true: ESC back to the lobby leaves the body out there,
     // because a menu you could hide in would be a free escape from any fight.
     this.deployed = false
-    // main.js: the drop-in prompt is up (a new round and no pointer lock), so
-    // your body cannot be hurt, and is sent as down: hidden and no target on
-    // every screen, the host's bots included.
+    // main.js: a round started and you have not taken the pointer back yet, at
+    // the drop-in prompt or in the menu. Your body cannot be hurt, and is sent
+    // as down: hidden and no target on every screen, the host's bots included.
+    // Once in, ESC is no such escape: see deployed.
     this.away = false
     this.wantSide = null // main.js: your side for your next life, if it waits
 
@@ -144,6 +145,9 @@ export class Match {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       if (!document.body.classList.contains('intermission')) return
       if (document.querySelector('dialog[open]')) return
+      // With the cursor free the keys may be somebody else's: a note being
+      // typed into the feedback panel votes for nothing and starts no round.
+      if (!document.pointerLockElement && e.target !== document.body && !e.target.closest?.('#intermission')) return
       // The lock is held through the break, so there is no cursor for START
       // NOW: ENTER is it. A focused button on the sheet takes its own ENTER.
       if (e.key === 'Enter') { if (!e.target.closest?.('#intermission button')) this._skipClick(); return }
@@ -186,7 +190,7 @@ export class Match {
       const old = body.last ?? a.player.pos.clone()
       body.vel.copy(a.player.pos).sub(old).divideScalar(Math.max(dt, 1e-3))
       body.last = (body.last ?? new THREE.Vector3()).copy(a.player.pos)
-      body.alive = !a.down && !(a.hideUntil > now) && now - a.seen < STALE && a.buf.length > 0
+      body.alive = a.present(now)
     }
 
     const bodies = this.combat.bodies

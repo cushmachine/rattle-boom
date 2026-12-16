@@ -1,8 +1,9 @@
 // Round turn-over check (2026-12-16): the pointer lock is held through the
 // end-of-round break, so the next round starts in play; votes are number keys
 // and the host's START NOW is ENTER; ESC frees the pointer and brings up the
-// menu, and that pilot gets the drop-in prompt, unhurt until the click; a
-// dropped room says DISCONNECTED in the menu, not LIVE. It builds, then starts
+// menu, and that pilot is out of the next round, unhurt, until the pointer is
+// back, in the menu or at the drop-in prompt; a dropped room says DISCONNECTED
+// in the menu, not LIVE. It builds, then starts
 // its own `wrangler dev` with 8 s rounds and 4 s breaks:
 //
 //   PLAYWRIGHT_DIR=<dir with playwright> node tools/round-check.mjs
@@ -149,34 +150,81 @@ try {
   const early = await atRound(page, 1500).then(() => true, () => false)
   check(early && left > 2, `b. ENTER as host ends the break, with ${left?.toFixed(1)} s still on it`)
 
-  // c. ESC in the break: the menu, then the drop-in prompt, and nothing hurts.
-  await atBreak(page)
-  await page.evaluate(() => document.exitPointerLock())
-  await page.waitForFunction(() => document.body.classList.contains('menu'), null, { timeout: 2000 }).catch(() => {})
-  s = await snap(page)
-  check(!s.lock && s.over && s.body.includes('menu') && !s.body.includes('intermission') && s.liveShown,
-    'c. ESC in the break: the lock goes and the menu comes up')
+  // c. ESC in the break frees the pointer. Until it is back you are out of the
+  // round and nothing hurts, in the menu or at the prompt.
   await page.evaluate(() => {
     window.__down = null
     const send = BR.net.send.bind(BR.net)
     BR.net.send = m => { if (m.t === 's') window.__down = m.b.find(b => b.id === BR.net.you)?.d; send(m) }
   })
+  /** The browser takes the lock on ESC; the page hears of it, and the menu opens. */
+  const esc = async () => {
+    await page.evaluate(() => document.exitPointerLock())
+    await page.waitForFunction(() => document.body.classList.contains('menu'), null, { timeout: 2000 }).catch(() => {})
+  }
+  /** Out of the round: not alive here, no damage, down on everybody else's screen. */
+  const outOf = async where => {
+    await page.waitForFunction(() => window.__down === 1, null, { timeout: 2000 }).catch(() => {})
+    s = await snap(page)
+    const lost = await hurtMe(page)
+    check(!s.alive && lost === 0 && await page.evaluate(() => window.__down) === 1, `c. ${where}: alive ${s.alive}, damage taken ${lost}`)
+  }
+  const backIn = async how => {
+    await page.waitForFunction(() => BR.match.me.alive && window.__down === 0, null, { timeout: 3000 }).catch(() => {})
+    s = await snap(page)
+    const lost = await hurtMe(page)
+    check(s.lock && s.alive && !s.body.includes('dropin') && !s.body.includes('menu') && lost === 60, `c. ${how}: in, alive ${s.alive}, damage taken ${lost}`)
+  }
+
+  await atBreak(page)
+  await esc()
+  s = await snap(page)
+  check(!s.lock && s.over && s.body.includes('menu') && !s.body.includes('intermission') && s.liveShown,
+    'c. ESC in the break: the lock goes and the menu comes up')
   await atRound(page)
   await settle(page)
-  await sleep(200)
   s = await snap(page)
-  check(s.body.includes('dropin') && !s.body.includes('menu'), 'c. next round without the lock: the drop-in prompt')
-  let lost = await hurtMe(page)
-  const sent = await page.evaluate(() => window.__down)
-  check(!s.alive && lost === 0 && sent === 1, `c. at the prompt: alive ${s.alive}, damage taken ${lost}, sent as down ${sent}`)
-  await page.click('#dropin')
-  await page.waitForFunction(() => BR.match.me.alive, null, { timeout: 3000 }).catch(() => {})
-  await sleep(200)
+  check(s.body.includes('menu') && !s.body.includes('dropin'), 'c. next round from the menu: the menu stays, no prompt over it')
+  await outOf('in that menu')
+  await page.click('#resume')
+  await backIn('RESUME')
+
+  // Back to the sheet, cursor free: keys typed elsewhere are not the sheet's.
+  await atBreak(page)
+  await esc()
+  await sleep(150) // past the ESC that took the lock (main.js, unlockedAt)
+  await page.keyboard.press('Escape')
+  await atBreak(page)
+  await page.evaluate(() => { const i = document.createElement('input'); i.id = 'note'; i.style.cssText = 'position:fixed;top:0;left:0;z-index:99'; document.body.append(i); i.focus() })
+  await page.keyboard.type('3')
+  await page.keyboard.press('Enter')
+  await sleep(300)
   s = await snap(page)
-  lost = await hurtMe(page)
-  const back = await page.evaluate(() => window.__down)
-  check(s.lock && s.alive && !s.body.includes('dropin') && lost === 60 && back === 0,
-    `c. after the click: alive ${s.alive}, damage taken ${lost}, sent as down ${back}`)
+  check(s.over && s.vote === null, `c. 3 and ENTER typed in a text field: no vote (${s.vote}), the break goes on`)
+  await page.evaluate(() => document.getElementById('note').remove())
+  await atRound(page)
+  await settle(page)
+  s = await snap(page)
+  check(s.body.includes('dropin') && !s.body.includes('menu'), 'c. next round from the sheet without the lock: the drop-in prompt')
+  await outOf('at the prompt')
+  await page.keyboard.press('Escape')
+  await settle(page)
+  s = await snap(page)
+  check(s.body.includes('menu') && !s.body.includes('dropin'), 'c. ESC at the prompt: the menu')
+  await outOf('in the menu from the prompt')
+  await page.click('#resume')
+  await backIn('RESUME')
+
+  // RESUME in the break takes the lock back, so the round needs no click.
+  await atBreak(page)
+  await esc()
+  await page.click('#resume')
+  await atBreak(page)
+  s = await snap(page)
+  check(s.lock && s.over, 'c. RESUME in the break: the sheet again, with the lock')
+  await atRound(page)
+  await settle(page)
+  await backIn('the round after it')
 
   // d. The room drops, mid-round and in a break.
   const gone = async p => {

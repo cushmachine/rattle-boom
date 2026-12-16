@@ -14,8 +14,8 @@
 //   respawn  down at A, then up at B 21 m away: every step after that word
 //            draws it at B, never on the way there, and no footstep is read
 //            out of the jump (2026-12-16: it showed at A, then streaked)
-//   reset    Avatar.reset() empties the buffer and hides the body; a round
-//            start and a new arena (setWorld) do it to every avatar
+//   reset    a round start and a new arena (setWorld) empty every avatar's
+//            buffer and hide it (Avatar.reset)
 //
 // Exits 1 on any FAIL. Playwright is found as in tools/maps-check.mjs.
 import { createRequire } from 'node:module'
@@ -117,11 +117,6 @@ try {
     check('and the jump is not read as a stride', () => [stepped === 0, { stepped }])
 
     // --- reset
-    run(0.5, [snap('r1', A), snap('r2', B)])
-    one.reset?.()
-    check('Avatar.reset() empties the buffer and hides the body', () => [
-      typeof one.reset === 'function' && one.buf.length === 0 && hidden(one), { buffered: one.buf.length, drawn: drawn(one) }])
-
     const all = () => [one, two].every(a => a.buf.length === 0 && hidden(a))
     run(0.5, [snap('r1', A), snap('r2', B)])
     emit('round', { round: { over: false } })

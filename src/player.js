@@ -707,7 +707,7 @@ export class Player {
     // on the edge hangs half off the rock (2026-12-16, Charles: it "looks
     // buggy" on the start screen). Pull the point in toward the face's middle
     // and come down on it again.
-    const mid = !pick && hit?.object === star ? this.world.faceCentre(star, hit.point, hit.normal) : null
+    const mid = !pick && hit ? this.world.faceCentre(star, hit.point, hit.normal) : null
     if (mid) {
       const at = mid.lerp(hit.point, centred ? 0 : SPAWN_SPREAD).addScaledVector(hit.normal, 2)
       hit = this.world.sweepOn(star, at, hit.normal.clone().negate(), 4) ?? hit
