@@ -25,6 +25,11 @@
 // them. In is for good: ESC back to the lobby
 // leaves the body out there (match.js, deployed), so it keeps its slot.
 //
+// A room starts with company (2026-12-16): the first human into a room with no
+// humans and no bots, brand new or emptied, finds START_BOTS AI pilots, so
+// pressing START alone is not an empty arena. From then on the count is the
+// host's, 0 included.
+//
 // The room's GAME and MAP are the host's (2026-10-23, protocol 5). The first
 // hello proposes them (a `?map=`/`?mode=` link, or the creator's last pick);
 // after that only the host changes them, with `settings`. Before the host
@@ -59,6 +64,7 @@ import { PROTOCOL } from '../src/net.js'
 import { CLASS_KEYS as CLASSES, MODE_KEYS as MODES, MAP_KEYS as MAPS } from '../src/constants.js'
 
 const CAP = 8            // bodies in a room, humans and bots together
+const START_BOTS = 3     // AI pilots the first human into a room finds (2026-12-16)
 const ROOM_PATH = /^\/room\/([A-Za-z0-9]{3,12})$/ // the socket; the code is the room's name
 // Rounds are timed (2026-10-23; shortened to 3 min 2026-12-04). There is no
 // kill limit: the round runs ROUND_SECONDS from START or from the last
@@ -258,6 +264,12 @@ export class Room extends DurableObject {
         if (this.mode === 'team') me.team ??= this._joinSide()
         me.ready = true
         this._setMeta(ws, me)
+        // Company for a first arrival. Only now that this human has a side and
+        // is counted, so the bots are dealt round them.
+        if (this._humans().length === 1 && !this.bots.length) {
+          for (let i = 0; i < START_BOTS; i++) this._addBot()
+          await this.ctx.storage.put({ bots: this.bots, scores: this.scores, nextId: this.nextId })
+        }
         // A human always gets in if there is a body to give up: bots make room.
         await this._fit()
         if (this._balance()) await this.ctx.storage.put('bots', this.bots)
@@ -404,16 +416,7 @@ export class Room extends DurableObject {
         // that has to run them.
         if (this._host()?.id !== me.id) return
         const want = Math.max(0, Math.min(CAP - this._playing().length, msg.n | 0))
-        while (this.bots.length < want) {
-          const used = new Set(this.bots.map(b => b.name))
-          const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
-          // A fair pick each, so a room of bots is a mix of all the classes.
-          const bot = { id: 'b' + this.nextId++, name, cls: CLASSES[(Math.random() * CLASSES.length) | 0] }
-          // A new bot evens the sides up.
-          if (this.mode === 'team') bot.team = this._smaller()
-          this.bots.push(bot)
-          this.scores[bot.id] = { k: 0, d: 0, name, bot: true }
-        }
+        while (this.bots.length < want) this._addBot()
         while (this.bots.length > want) this._dropBot()
         this._balance()
         await this.ctx.storage.put({ bots: this.bots, scores: this.scores, nextId: this.nextId })
@@ -506,8 +509,9 @@ export class Room extends DurableObject {
     const voted = me.id in this.votes
     if (voted) delete this.votes[me.id]
     // Nobody left: forget the bots too, so an empty room does not come back
-    // populated by strangers a week later. The seed stays — the link still
-    // means the same arena.
+    // with the last crowd's count a week later; the next one in gets what a
+    // new room does (hello). The seed stays — the link still means the same
+    // arena.
     const humans = this._humans(ws).length
     const empty = !humans
     if (empty) {
@@ -833,6 +837,18 @@ export class Room extends DurableObject {
       moved = true
     }
     return moved
+  }
+
+  /** One bot in, on the smaller side in team mode. The caller persists. */
+  _addBot() {
+    const used = new Set(this.bots.map(b => b.name))
+    const name = BOT_NAMES.find(n => !used.has(n)) ?? 'Bot ' + this.nextId
+    // A fair pick each, so a room of bots is a mix of all the classes.
+    const bot = { id: 'b' + this.nextId++, name, cls: CLASSES[(Math.random() * CLASSES.length) | 0] }
+    // A new bot evens the sides up.
+    if (this.mode === 'team') bot.team = this._smaller()
+    this.bots.push(bot)
+    this.scores[bot.id] = { k: 0, d: 0, name, bot: true }
   }
 
   /**

@@ -16,7 +16,9 @@
 // one early (`end`) or switch the arena now (`settings` with `now`), and the
 // result is VICTORY/DEFEAT/DRAW on the score as it stands. Since protocol 7:
 // `side` places a body by hand (the host a bot, anybody themselves, nobody
-// another human), and after that the room moves nobody on its own.
+// another human), and after that the room moves nobody on its own. Since
+// 2026-12-16 the first human into a room with no humans and no bots finds three
+// AI pilots there.
 //
 //   npm run dev                       (or wrangler dev on any port)
 //   node tools/check-teams.mjs [http://localhost:8787]
@@ -78,6 +80,13 @@ const sides = roster => [0, 1].map(t => roster.filter(r => r.team === t).length)
 const fair = roster => Math.abs(sides(roster)[0] - sides(roster)[1]) <= 1 && roster.every(r => r.team === 0 || r.team === 1)
 const show = roster => roster.map(r => `${r.id}${r.bot ? '(bot)' : ''}:${r.team}`).join(' ')
 const roster = (c, test, ms) => c.next(m => m.t === 'roster' && test(m.roster), ms).then(m => m.roster, () => null)
+const bots = ro => ro.filter(x => x.bot)
+// For a test that builds its bots up from none: send a new room's three away.
+async function noBots(c) {
+  c.send({ t: 'bots', n: 0 })
+  await c.next(m => m.t === 'roster' && !bots(m.roster).length)
+  c.drain()
+}
 
 // ---- Team room -------------------------------------------------------------
 const T = code('TM')
@@ -87,8 +96,10 @@ check(wa.mode === 'team', `first hello { mode: team } -> welcome.mode = ${wa.mod
 check(Array.isArray(wa.teams) && wa.teams.join() === '0,0', `welcome.teams = ${JSON.stringify(wa.teams)}`)
 check(!('limit' in wa) && !wa.round.ends && Number.isFinite(wa.now), 'welcome: no kill limit, no clock before START, the room\'s time')
 check(entry(wa.roster, wa.you)?.team === 0, 'first human -> CYAN (0)')
+check(bots(wa.roster).length === 3 && sides(wa.roster).join() === '2,2' && bots(wa.roster).every(x => wa.scores[x.id]?.bot),
+  `a new room: 3 bots with score rows, 2v2 round the first human: ${show(wa.roster)}`)
 
-a.drain()
+await noBots(a)
 a.send({ t: 'bots', n: 3 })
 let r = await roster(a, ro => ro.filter(x => x.bot).length === 3)
 check(r && sides(r).join() === '2,2', `1 human + 3 bots -> 2v2: ${r && show(r)}`)
@@ -131,9 +142,8 @@ a.send({ t: 'start' })
 const go = await b.next(m => m.t === 'round' && m.started).catch(() => null)
 await a.next(m => m.t === 'round' && m.started) // the host's copy, so the push below waits for the END
 check(go?.round?.n === 1 && !go.round.over && go.teams?.join() === '0,0', `the host's START -> round 1 from 0: ${JSON.stringify(go?.round)}`)
-const bots = r.filter(x => x.bot)
 const friendOf = (id, t) => r.find(x => x.id !== id && x.team === t)
-const v = bots[0]
+const v = bots(r)[0]
 const mate = friendOf(v.id, v.team)
 const foe = friendOf(v.id, 1 - v.team)
 a.drain(); b.drain()
@@ -389,7 +399,7 @@ if (retire > 0) {
   rb.send({ t: 'bots', n: 1 })
   rb.send({ t: 'start' })
   await rb.next(m => m.t === 'round' && m.started)
-  const ro = await roster(rb, x => x.some(y => y.bot))
+  const ro = await roster(rb, x => bots(x).length === 1) // not the three it arrived to
   const foe = ro.find(x => x.bot && x.team !== entry(ro, rwb.you)?.team)
   rb.send({ t: 'died', id: rwb.you, by: foe.id })
   await rb.next(m => m.t === 'died')
@@ -461,6 +471,7 @@ const D = code('DM')
 const p = client(D, { name: 'P', map: 'blocks', mode: 'dm' })
 const wp = await p.hello()
 check(wp.mode === 'dm' && !wp.teams, `dm room: mode ${wp.mode}, no teams`)
+check(bots(wp.roster).length === 3, `a new dm room: 3 bots (${bots(wp.roster).length})`)
 p.send({ t: 'bots', n: 2 })
 r = await roster(p, ro => ro.filter(x => x.bot).length === 2)
 check(r && r.every(x => !('team' in x)), 'dm roster has no team field')
@@ -478,6 +489,7 @@ o.ws.close()
 const E = code('EV')
 const e = client(E, { name: 'E', map: 'blocks', mode: 'team' })
 await e.hello({ enter: false })
+await noBots(e)
 for (const n of [1, 2, 3]) {
   e.drain()
   e.send({ t: 'bots', n })
@@ -486,6 +498,27 @@ for (const n of [1, 2, 3]) {
   check(er && (want ? sides(er).join() === want : fair(er)), `host in setup + ${n} bot(s) -> sides within one: ${er && show(er)}`)
 }
 e.ws.close()
+
+// ---- A new room's company ---------------------------------------------------
+// The host's 0 stands while anybody is there; a room that empties and is opened
+// again starts like a new one.
+{
+  const N = code('NB')
+  const na = client(N, { name: 'A', map: 'blocks', mode: 'team' })
+  await na.hello()
+  await noBots(na)
+  const nb = client(N, { name: 'B' })
+  const nwb = await nb.hello()
+  check(!bots(nwb.roster).length, `the host's 0 stands: a second human brings no bots: ${show(nwb.roster)}`)
+  na.ws.close()
+  nb.ws.close()
+  await new Promise(r => setTimeout(r, 300))
+  const nc = client(N, { name: 'C' })
+  const nwc = await nc.hello()
+  check(bots(nwc.roster).length === 3 && entry(nwc.roster, nwc.you)?.team === 0 && sides(nwc.roster).join() === '2,2',
+    `an emptied room: 3 bots again, 2v2 round the first one back: ${show(nwc.roster)}`)
+  nc.ws.close()
+}
 
 // ---- Next-map vote & skip --------------------------------------------------
 {
