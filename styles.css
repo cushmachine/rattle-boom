@@ -660,9 +660,9 @@ body.menu #side { display: none; }
   pointer-events: none; text-shadow: 0 1px 3px #000; }
 
 /* --- end-of-round pause & next-map vote ---
-   Shown while net.round.over is true and the player has deployed. Pointer
-   lock is released so every pilot can click (or press 1-7) to vote on the
-   next map while the arena pauses behind it. */
+   Shown while net.round.over is true and the player has deployed. The pointer
+   lock is kept, so the vote is the number keys and START NOW is ENTER; ESC frees
+   the cursor to click instead. */
 body:not(.intermission) #intermission { display: none; }
 body.intermission :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock, #banner, #board) { display: none; }
 #intermission {
@@ -756,8 +756,8 @@ body:not(.host) #intermission .hostonly { display: none; }
 }
 
 /* --- drop-in prompt after intermission ---
-   Pointer lock requires a click gesture after the intermission releases it.
-   One click anywhere drops you straight back into the new round. */
+   Only for a pilot who freed the pointer during the break: getting the lock
+   back takes a click, and one anywhere drops you into the new round. */
 body:not(.dropin) #dropin { display: none; }
 body.dropin :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clock) { display: none; }
 #dropin {

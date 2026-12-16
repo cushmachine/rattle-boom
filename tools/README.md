@@ -13,6 +13,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `check-classes.mjs` — Verifies class selection, `PROTOCOL` rejection, and room hello/welcome handshake.
 - `check-teams.mjs` — Verifies team balancing, host settings debounce, map switching, and round lifecycle.
 - `check-plays.mjs` — Starts its own `wrangler dev` on the production config, joins and leaves two rooms, and checks each play-stats log line's fields (no IP, no name).
+- `round-check.mjs` — Headless browser (`PLAYWRIGHT_DIR`), builds and starts its own `wrangler dev` with 8 s rounds: the pointer lock held through the break, number-key vote and ENTER, ESC to the menu and a protected drop-in, and DISCONNECTED in the menu.
 - `class-sim.mjs` — Headless weapon/class TTK and balance simulation.
 
 ### Asset Checks (Node 22+, no browser; runs in CI)

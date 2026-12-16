@@ -87,6 +87,14 @@ export class Input {
 
   reset() {
     this.keys.clear()
+    this.dropMouse()
+  }
+
+  /**
+   * Forget what the mouse has done: the lock is held through the end-of-round
+   * break (main.js), and none of its moving or clicking is the new round's.
+   */
+  dropMouse() {
     this.firing = false
     this.pulledAt = 0
     this.ads = false

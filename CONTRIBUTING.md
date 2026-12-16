@@ -34,6 +34,7 @@ Before opening a pull request:
    - `node tools/check-classes.mjs http://localhost:8787`
    - `node tools/check-teams.mjs http://localhost:8787`
    - `node tools/check-plays.mjs` (starts its own `wrangler dev`; run `npm run build` first)
+   - `PLAYWRIGHT_DIR=/path/to/dir node tools/round-check.mjs` (round end to round start; builds and starts its own `wrangler dev`)
 
 See [tools/README.md](tools/README.md) for the full list of helper scripts.
 
