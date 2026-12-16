@@ -13,6 +13,10 @@ const HALF_PI = Math.PI / 2
 // Land looking slightly up. At zero pitch the crosshair rests on the rock
 // you are already standing on, which is never somewhere you can jump to.
 const REST_PITCH = 0.2
+// How far from a face's middle a spawn may land, as a fraction of the way to
+// where the random probe hit (player.spawn). 0.6 keeps a body at least 40% of
+// the face's half-width in from the edge, and still spreads two spawns apart.
+const SPAWN_SPREAD = 0.6
 
 const MOVE_KEYS = ['KeyW', 'KeyS', 'KeyA', 'KeyD']
 
@@ -681,7 +685,12 @@ export class Player {
     return { object: stone, point: sp.point.clone(), normal: sp.normal.clone() }
   }
 
-  spawn(star) {
+  /**
+   * Stand on `star`. `centred` puts you in the middle of the face (the start
+   * screens, where the body is the picture); otherwise anywhere in its middle
+   * part, so two bodies spawning on one rock at once do not stand in each other.
+   */
+  spawn(star, { centred = false } = {}) {
     // A sniper stone has its own spawn points, on its floor: dropped anywhere
     // on the hull you could land inside a wall or under the slab.
     const sp = star.userData.spawns
@@ -690,7 +699,19 @@ export class Player {
     const from = pick
       ? pick.point.clone().addScaledVector(n, 3)
       : star.position.clone().addScaledVector(n, star.userData.radius * 1.8)
-    const hit = this.world.sweep(from, n.clone().negate(), pick ? 6 : star.userData.radius * 2.5)
+    let hit = pick
+      ? this.world.sweep(from, n.clone().negate(), 6)
+      : this.world.sweepOn(star, from, n.clone().negate(), star.userData.radius * 2.5)
+
+    // A random probe lands anywhere on a face, the edge included, and a body
+    // on the edge hangs half off the rock (2026-12-16, Charles: it "looks
+    // buggy" on the start screen). Pull the point in toward the face's middle
+    // and come down on it again.
+    const mid = !pick && hit?.object === star ? this.world.faceCentre(star, hit.point, hit.normal) : null
+    if (mid) {
+      const at = mid.lerp(hit.point, centred ? 0 : SPAWN_SPREAD).addScaledVector(hit.normal, 2)
+      hit = this.world.sweepOn(star, at, hit.normal.clone().negate(), 4) ?? hit
+    }
 
     this.vel.set(0, 0, 0)
     this.impactSpeed = 0
@@ -702,6 +723,7 @@ export class Player {
       .addScaledVector(n, Math.sin(REST_PITCH)).normalize()
     this.timer = 0
     this.landT = null // _attach starts a settle; the fallback has none to finish
+    this._restPose()
 
     if (hit && hit.object === star) {
       this._attach(hit)
@@ -722,6 +744,23 @@ export class Player {
     alignUp(this.orient, this.normal)
     this._seedHeading()
     this.mode = 'attached'
+  }
+
+  /**
+   * A spawn is a teleport, so the body is standing the moment it is there: not
+   * unfolding out of whatever the last life, or the constructor's tuck, left
+   * it in. That unfolding played on the start screen whenever the rig loaded
+   * faster than the pose eased (2026-12-16).
+   */
+  _restPose() {
+    Object.assign(this.pose, { prone: CFG.stance, crouch: 0, tuck: 0, aim: 0, carry: 0, stand: 1 })
+    this.aimHold = 0
+    const m = this.model, idle = m?.actions.attached
+    if (idle && m.current !== 'attached') {
+      m.mixer.stopAllAction()
+      idle.reset().play()
+      m.current = 'attached'
+    }
   }
 
   /**

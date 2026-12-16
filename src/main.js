@@ -585,7 +585,7 @@ function startStar() {
 }
 
 buildTuner()
-player.spawn(startStar())
+player.spawn(startStar(), { centred: true }) // the start screen's: middle of the face
 
 /** Freeze local controls & overlays when the round ends for the vote pause. */
 function enterPause() {
@@ -795,7 +795,7 @@ function setArena(map, seed, mode, respawn = true) {
   // Out of the old arena. In the game the round's respawn follows at once
   // (match._round); in the lobby this is the backdrop's new rock.
   if (respawn) {
-    player.spawn(startStar())
+    player.spawn(startStar(), { centred: !started })
     resetCamera()
   }
   aim = null
@@ -839,7 +839,11 @@ let last = performance.now()
 let lastDt = 0
 
 renderer.setAnimationLoop(now => {
-  const dt = Math.min(0.05, (now - last) / 1000) // clamp so an alt-tab can't teleport you
+  // Clamped above so an alt-tab can't teleport you, and below because the
+  // first frame's timestamp can come before the `last` taken when this file
+  // ran: a negative step eased the pose the wrong way (a tuck past 1, the gun
+  // below low ready) on the start screen's first frame.
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
   last = now
   lastDt = dt
 

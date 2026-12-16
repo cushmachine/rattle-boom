@@ -1039,6 +1039,21 @@ export class World {
     return best ? { object: best.object, point: best.point.clone(), normal: worldNormal(best) } : null
   }
 
+  /**
+   * sweep against one object alone: where a ray meets `obj`, whatever else is
+   * in the way. A spawn probe asks this — the body is put ON that rock, and a
+   * neighbour between the probe and it (about one spawn in 300) used to send
+   * the spawn to its fallback, hanging in the air off a corner.
+   */
+  sweepOn(obj, origin, dir, dist) {
+    const ray = this.ray
+    ray.set(origin, dir)
+    ray.near = 0
+    ray.far = dist
+    const h = ray.intersectObject(obj, false)[0]
+    return h ? { object: h.object, point: h.point.clone(), normal: worldNormal(h) } : null
+  }
+
   /** What the crosshair is pointing at. */
   aim(camera) {
     this.ray.setFromCamera(CENTER, camera)
@@ -1223,6 +1238,23 @@ export class World {
   /** Where you come back. Draws on the PLAY stream — see the constructor. */
   randomStar() {
     return this.stars[(this.play() * this.stars.length) | 0]
+  }
+
+  /**
+   * The middle of the face of rock `mesh` that `point` lies on, facing
+   * `normal`, in world space. Every face is fanned from its own centroid
+   * (polysGeometry), so it is the first corner of each of the face's
+   * triangles. Null if no triangle faces that way.
+   */
+  faceCentre(mesh, point, normal) {
+    const q = _q.copy(point).sub(mesh.position)
+    let best = null, bestD = Infinity
+    for (const t of hullTris(mesh)) {
+      if (t.outward.dot(normal) < 0.999) continue
+      const d = t.closestPointToPoint(q, _cp).distanceToSquared(q)
+      if (d < bestD) { bestD = d; best = t }
+    }
+    return best ? best.a.clone().add(mesh.position) : null
   }
 }
 
