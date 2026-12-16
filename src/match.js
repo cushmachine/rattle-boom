@@ -84,6 +84,10 @@ export class Match {
     // Once in, it stays true: ESC back to the lobby leaves the body out there,
     // because a menu you could hide in would be a free escape from any fight.
     this.deployed = false
+    // main.js: the drop-in prompt is up (a new round and no pointer lock), so
+    // your body cannot be hurt, and is sent as down: hidden and no target on
+    // every screen, the host's bots included.
+    this.away = false
     this.wantSide = null // main.js: your side for your next life, if it waits
 
     combat.localId = net.you
@@ -140,6 +144,9 @@ export class Match {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       if (!document.body.classList.contains('intermission')) return
       if (document.querySelector('dialog[open]')) return
+      // The lock is held through the break, so there is no cursor for START
+      // NOW: ENTER is it. A focused button on the sheet takes its own ENTER.
+      if (e.key === 'Enter') { if (!e.target.closest?.('#intermission button')) this._skipClick(); return }
       const i = +e.key - 1
       if (Number.isInteger(i) && i >= 0 && i < mapKeys.length) this.vote(mapKeys[i])
     }
@@ -171,7 +178,7 @@ export class Match {
       this._drawFeed(now)
       return
     }
-    this.me.alive = this.deployed && !this.combat.down
+    this.me.alive = this.deployed && !this.away && !this.combat.down
 
     for (const a of this.avatars.values()) {
       a.update(dt, now)
@@ -210,7 +217,7 @@ export class Match {
       // the sniper for a Marksman, so a slot index means a different gun on
       // every client that does not know your class.
       const list = this.deployed ? [pack(this.net.you, this.player, {
-        w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
+        w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down || this.away ? 1 : 0,
         h: Math.round(this.combat.hp), // so a shooter can tell its round is the lethal one
       })] : []
       for (const b of this.bots.values()) {
@@ -386,7 +393,7 @@ export class Match {
       this._spot(body.id, owner)
     }
     if (body.id === this.net.you) {
-      if (this.deployed) this.combat.hurt(dmg, src, owner, head)
+      if (this.deployed && !this.away) this.combat.hurt(dmg, src, owner, head)
     } else if (this.bots.has(body.id)) {
       const bot = this.bots.get(body.id)
       const was = bot.down
@@ -425,7 +432,7 @@ export class Match {
       const s = v3(m.src)
       if (Number.isFinite(s.x + s.y + s.z)) src = s
     }
-    if (m.to === this.net.you) { if (this.deployed) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
+    if (m.to === this.net.you) { if (this.deployed && !this.away) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
     if (!bot) return
     const was = bot.down

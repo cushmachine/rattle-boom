@@ -467,8 +467,9 @@ combat.onWeapon = w => {
 // is also what input.held() reads.
 let started = false
 let intermissionMenu = false // ESC menu opened during an intermission pause
-let awaitLock = false        // new round started after intermission; one click locks back in
-const roundOver = () => !!net?.round?.over
+let awaitLock = false        // new round started after intermission without the lock; one click locks back in
+// A dropped room has no round to be between: its last word was "over" forever.
+const roundOver = () => !!net?.open && !!net.round?.over
 const isIn = () => input.locked || input.suppressGate
 const inGame = () => started && isIn() && !roundOver()
 if (net) document.body.classList.add('room')
@@ -587,12 +588,15 @@ function startStar() {
 buildTuner()
 player.spawn(startStar(), { centred: true }) // the start screen's: middle of the face
 
-/** Freeze local controls & overlays when the round ends for the vote pause. */
+/**
+ * Freeze local controls & overlays when the round ends for the vote pause. The
+ * pointer lock is KEPT (2026-12-16): Chrome only gives one back within a few
+ * seconds of a click, so letting go here meant a click to get into every next
+ * round, with the bots already shooting.
+ */
 function enterPause() {
   intermissionMenu = false
   awaitLock = false
-  if (document.pointerLockElement) document.exitPointerLock()
-  input.locked = false
   input.reset()
   aim = null
   sfx.thrust(0)
@@ -645,8 +649,12 @@ const makeMatch = () => new Match({
       const modeLabel = MODES[net.mode]?.label ?? ''
       document.getElementById('diround').textContent = mapLabel
       document.getElementById('dimap').textContent = modeLabel
-      if (started && !isIn() && !intermissionMenu) awaitLock = true
+      // Lock still held: straight into play. Gone (ESC in the break): the
+      // drop-in prompt, and until the click nothing can hurt you.
+      if (started && !isIn()) awaitLock = true
+      match.away = awaitLock
       intermissionMenu = false
+      input.dropMouse()
     },
     onDisconnect: () => {
       intermissionMenu = false
@@ -695,13 +703,23 @@ if (match) {
     onCreate: () => switchRoom(newRoomCode()),
   })
   document.getElementById('immenu').addEventListener('click', () => { if (roundOver()) intermissionMenu = true })
+  // The ESC that frees a locked pointer is the browser's and need not reach the
+  // page, so in the break it is losing the lock that opens the menu.
+  let unlockedAt = 0
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement || !started || !roundOver()) return
+    intermissionMenu = true
+    unlockedAt = performance.now()
+  })
   const dropBtn = document.getElementById('dropin')
   dropBtn.addEventListener('click', () => { if (!switching) enter() })
   dropBtn.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !switching) { e.preventDefault(); enter() } })
   addEventListener('keydown', e => {
     if (e.code !== 'Escape' || e.repeat || document.querySelector('dialog[open]')) return
-    if (started && roundOver()) intermissionMenu = !intermissionMenu
-    else if (awaitLock) awaitLock = false
+    if (started && roundOver()) {
+      // Where the page does get that ESC, the lock above has already answered it.
+      if (!document.pointerLockElement && performance.now() - unlockedAt > 100) intermissionMenu = !intermissionMenu
+    } else if (awaitLock) awaitLock = false
   })
 }
 
@@ -852,7 +870,6 @@ renderer.setAnimationLoop(now => {
   const paused = started && roundOver()
   setFeedbackVisible(!nowIn || paused)
   if (paused) {
-    if (document.pointerLockElement) document.exitPointerLock()
     document.body.classList.remove('dropin')
     document.body.classList.toggle('intermission', !intermissionMenu)
     showMenu(intermissionMenu)
@@ -861,6 +878,7 @@ renderer.setAnimationLoop(now => {
     document.body.classList.remove('intermission')
     if (nowIn) awaitLock = false
     const drop = started && awaitLock && !nowIn
+    if (match) match.away = drop
     document.body.classList.toggle('dropin', drop)
     showMenu(!nowIn && !drop)
     if (!started) backdrop(dt)
@@ -1002,12 +1020,14 @@ function showMenu(on) {
   else camera.clearViewOffset()
 }
 
-// `spent` is this pull's blast already gone, or refused (a lockout), and only
-// the button coming up clears it: so a pull made in the cooldown fires once when
-// it ends IF the button is still down (a tap let go before then is lost), one
-// made in a lockout is lost, and a button held through a swap, a death or a
-// respawn waits for a new pull.
-let spent = false
+// A click is input.pulledAt until a round leaves for it, so one shorter than a
+// frame still fires, and one made in a cooldown is remembered (2026-12-16): if
+// the gun is ready within PULL_BUFFER of the click it fires then, and one still
+// held fires whenever the gun is ready; let go earlier than that, it is gone. A
+// lockout or being down drops it, and a swap or a respawn takes it, so it never
+// fires a new gun or in a new life. Holding the button is the other way to fire,
+// on every gun but the semi-auto.
+const PULL_BUFFER = 0.2 // s
 let heldGun = 0, heldLife = 0
 
 function play(dt) {
@@ -1026,18 +1046,16 @@ function play(dt) {
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // to the impact, by the match (flashHit, via its ui.onHit).
-  // A swap or a revive spends the pull: a click waiting for the cooldown must
-  // not fire in the new life or with the new gun.
   if (combat.weaponIndex !== heldGun || combat.lives !== heldLife) {
     heldGun = combat.weaponIndex; heldLife = combat.lives
-    input.pulled = false; spent = input.firing
+    input.pulledAt = 0
   }
-  if (!input.firing || input.pulled) spent = false
-  const pull = input.firing || (combat.weapon.semi && input.pulled)
-  input.pulled = false
-  if (combat.down) spent = pull
-  else if (combat.weapon.semi) { if (pull && !spent) spent = combat.fire(player) || combat.locked }
-  else if (input.firing) { spent = true; combat.fire(player) }
+  const gun = combat.weapon
+  // `last` is this frame's time, the one the cooldown has been stepped to.
+  const early = !input.firing && gun.cooldown > 0 && (last - input.pulledAt) / 1000 + gun.cooldown > PULL_BUFFER
+  if (early || combat.locked || combat.down) input.pulledAt = 0
+  const wants = input.pulledAt || (input.firing && !gun.semi)
+  if (wants && !combat.down && combat.fire(player)) input.pulledAt = 0
   match?.update(dt)
   fadeBody()
   updateOwnDeath()
@@ -1478,10 +1496,11 @@ const igLiveWrap = document.getElementById('iglivewrap')
 const igLive = document.getElementById('iglive')
 let clockText = null
 let igClockText = null
-let igLiveOver = null
+let igLiveText = null
 function updateClock() {
   const over = roundOver()
-  const left = net?.timeLeft ?? null
+  const gone = !!net && !net.open // the room dropped: nothing is live and no clock runs
+  const left = gone ? null : net?.timeLeft ?? null
   const text = left == null ? '' : clock(left)
   if (text !== clockText) {
     clockText = text
@@ -1494,10 +1513,11 @@ function updateClock() {
     igClockText = igText
     igClock.textContent = igText
   }
-  if (over !== igLiveOver) {
-    igLiveOver = over
-    igLiveWrap.classList.toggle('paused', over)
-    igLive.textContent = over ? 'INTERMISSION · round paused' : 'LIVE · the room keeps playing'
+  const live = gone ? 'DISCONNECTED — reload to rejoin' : over ? 'INTERMISSION · round paused' : 'LIVE · the room keeps playing'
+  if (live !== igLiveText) {
+    igLiveText = live
+    igLiveWrap.classList.toggle('paused', over || gone)
+    igLive.textContent = live
   }
 }
 

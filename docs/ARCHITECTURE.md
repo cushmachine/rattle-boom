@@ -59,6 +59,7 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
 - **Trust model:** Client-authoritative relay designed for low-latency friend rooms (see [SECURITY.md](../SECURITY.md)).
   - **Server owns:** Room seed, map/mode settings, host election, player/bot roster (capped at `CAP = 8`), team balancing, 3-minute round clock, intermission map votes, and scores.
   - **Clients own:** Local physics, hit detection, and state snapshots (`s`, `fire`, `hit`, `spot`, `died`), with server-side ownership checks (`_owns`), payload size caps (`MAX_FRAME = 4096`), damage clamping (`MAX_HIT_DMG = 300`), and `PROTOCOL` version gating (`src/net.js`).
+- **The break between rounds (`src/main.js`):** The pointer lock is held through it (Chrome only gives one back shortly after a click), so votes are number keys, the host's START NOW is ENTER, and whatever the mouse did is dropped at the next round. A player who freed the pointer with ESC gets a drop-in prompt at round start and until they click is unhurt and sent as down, which hides the body from every client, the host's bots included.
 - **Bot ownership:** The first human into a room with no humans and no bots gets 3 AI pilots; after that the host sets the count. The room host simulates all AI pilots (`src/bots.js`) and broadcasts their state inside batched `s` packets. If the host leaves, the server elects the next human and transfers bot ownership seamlessly.
 - **Origin & DoS defenses:** WebSocket upgrade and same-origin (`allowedOrigin`) checks run in the Worker entrypoint before waking any Durable Object, and un-greeted WebSockets are evicted after `HELLO_TIMEOUT` (`10 s`) so idle connections cannot squat room slots or prevent room retirement.
 - **Play stats:** On each join and leave the server records the room code, map, mode, class, country, human and bot counts, seconds in the room and whether the player got a body (`Room._play`), with no IP and no name. It goes to the Worker logs everywhere and to Analytics Engine (`PLAYS`) only on the production config.
@@ -75,4 +76,4 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
 
 ## 6. Console Dev Handle
 
-In local dev (or offline solo play), `window.BR` exposes `{ player, world, camera, scene, renderer, input, CFG, dt, started, wantClass }` for inspection and headless verification scripts (`tools/`).
+In local dev (or offline solo play), `window.BR` exposes `{ player, world, camera, scene, renderer, input, CFG, net, match, dt, started, wantClass }` for inspection and headless verification scripts (`tools/`).

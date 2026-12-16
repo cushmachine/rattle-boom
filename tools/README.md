@@ -13,6 +13,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `check-classes.mjs` — Verifies class selection, `PROTOCOL` rejection, and room hello/welcome handshake.
 - `check-teams.mjs` — Verifies the AI pilots a new room starts with, team balancing, host settings debounce, map switching, and round lifecycle.
 - `check-plays.mjs` — Starts its own `wrangler dev` on the production config, joins and leaves two rooms, and checks each play-stats log line's fields (no IP, no name).
+- `round-check.mjs` — Headless browser (`PLAYWRIGHT_DIR`), builds and starts its own `wrangler dev` with 8 s rounds: the pointer lock held through the break, number-key vote and ENTER, ESC to the menu and a protected drop-in, and DISCONNECTED in the menu.
 - `class-sim.mjs` — Headless weapon/class TTK and balance simulation.
 
 ### Asset Checks (Node 22+, no browser; runs in CI)
@@ -25,7 +26,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
 - `pose-check.mjs` — Verifies every gun lies on the aim at every pitch, standing and walking, the aim cap, and that the walk keeps striding.
 - `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies, disposal, and no kill flash on the corpse's guns.
-- `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff, and that hits are drawn on the body with no streak running back past the muzzle.
+- `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff, and that hits are drawn on the body with no streak running back past the muzzle. Also the trigger on every gun: a click shorter than a frame fires once, one in the last 0.2 s of a cooldown fires when it ends.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
 - `step.js` — Shared stepping helpers for headless checks.
 
