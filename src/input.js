@@ -14,7 +14,7 @@ export class Input {
     this.locked = document.pointerLockElement === canvas
     this.suppressGate = false // tuning panel is up: the cursor is free, but it is not the menu
     this.firing = false
-    this.pulled = false       // a mousedown since the last read, so a click shorter than a frame still counts
+    this.pulledAt = 0         // performance.now() of a click not yet fired or dropped (main.js, play)
     this.ads = false          // right mouse held: zoom
     this.onJump = () => {}
     this.onToggleTune = () => {}
@@ -32,7 +32,7 @@ export class Input {
     })
 
     document.addEventListener('mousedown', e => {
-      if (this.locked && e.button === 0) this.firing = this.pulled = true
+      if (this.locked && e.button === 0) { this.firing = true; this.pulledAt = performance.now() }
       if (this.locked && e.button === 2) this.ads = true // held, not toggled
     })
     document.addEventListener('mouseup', e => {
@@ -88,7 +88,7 @@ export class Input {
   reset() {
     this.keys.clear()
     this.firing = false
-    this.pulled = false
+    this.pulledAt = 0
     this.ads = false
     this.dx = 0
     this.dy = 0

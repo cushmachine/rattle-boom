@@ -30,10 +30,11 @@
 //            no streak runs back past the muzzle, however close
 //   trigger  (first of all, through the game's own loop and real mouse events)
 //            the shotgun is semi-auto: a held button is one blast; a pull made
-//            in the cooldown fires once when it ends; a pull made in a lockout
-//            is spent; a trigger held through a swap or a death fires nothing
-//            until it is released; a click shorter than a frame still fires.
-//            The AR, sniper and pistol still repeat at their own interval
+//            in a lockout is spent; a trigger held through a swap or a death
+//            fires nothing until it is released. On every gun a click shorter
+//            than a frame fires once, and a click in a cooldown fires when it
+//            ends if that is within 0.2 s, button up or not, and otherwise
+//            never. The AR, sniper and pistol still repeat at their own interval
 //   crosshair  (next, through the game's own loop: main.js resolveAim sets
 //            combat.aimPoint, then Combat.fire) a rigless body stands on the
 //            player's face, the crosshair is put on its chest or its centre,
@@ -144,11 +145,15 @@ async function runTrigger() {
       await fresh(0); press(); await wait(2500); release()
       return { ok: shots.length === 1, detail: `${shots.length} blasts` }
     })
-    await test('shotgun: pulled in the cooldown and held, fires once when it ends, no more', async () => {
-      await fresh(0); sg.cooldown = 0.6
+    await test('shotgun: pulled 100 ms before ready and held, fires once when it ends, no more', async () => {
+      await fresh(0); sg.cooldown = 0.1
       const t0 = performance.now(); press(); await wait(2200); release()
       const at = shots.length ? shots[0].t - t0 : -1
-      return { ok: shots.length === 1 && at >= 450, detail: `${shots.length} blasts, the first ${at.toFixed(0)} ms after the pull (cooldown 600)` }
+      return { ok: shots.length === 1 && at >= 50, detail: `${shots.length} blasts, the first ${at.toFixed(0)} ms after the pull (cooldown 100)` }
+    })
+    await test('shotgun: pulled 600 ms before ready and held, never fires', async () => {
+      await fresh(0); sg.cooldown = 0.6; press(); await wait(1500); release()
+      return { ok: shots.length === 0, detail: `${shots.length} blasts` }
     })
     await test('shotgun: pulled in a lockout and held, nothing when it ends', async () => {
       await fresh(0); sg.heat = 1; sg.locked = true
@@ -189,7 +194,7 @@ async function runTrigger() {
       return { ok: shots.length === 0, detail: `${shots.length} blasts` }
     })
     await test('shotgun: held in the cooldown through a round respawn (no death), nothing', async () => {
-      await fresh(0); sg.cooldown = 0.6; press(); await frames(3)
+      await fresh(0); sg.cooldown = 0.1; press()
       c.onRespawn?.(); c.revive(); await wait(1200); release()
       return { ok: shots.length === 0, detail: `${shots.length} blasts` }
     })
@@ -211,7 +216,42 @@ async function runTrigger() {
       await wait(600)
       return { ok: shots.length === 0, detail: `${shots.length} blasts` }
     })
-    // The others: held, still a stream at the gun's own interval.
+    // The others: a click is never lost to a frame or to the last of a cooldown.
+    const withGun = (name, fn) => async () => {
+      const keep = c.weapons[1]
+      c.weapons[1] = weapon(name)
+      try { await fresh(1); return await fn(c.weapons[1]) }
+      finally { c.weapons[1] = keep; c.selectWeapon(0) }
+    }
+    const click = () => { press(); release() }
+    for (const name of ['AR', 'PISTOL', 'SNIPER']) {
+      await test(`${name}: a click shorter than a frame fires once`, withGun(name, async () => {
+        click(); await wait(600)
+        return { ok: shots.length === 1, detail: `${shots.length} rounds` }
+      }))
+      await test(`${name}: clicked 100 ms before ready and let go, fires once when ready`, withGun(name, async w => {
+        w.cooldown = 0.1
+        const t0 = performance.now(); click(); await wait(900)
+        const at = shots.length ? shots[0].t - t0 : -1
+        return { ok: shots.length === 1 && at >= 50 && at < 400, detail: `${shots.length} rounds, ${at.toFixed(0)} ms after the click (cooldown 100)` }
+      }))
+      await test(`${name}: clicked 300 ms before ready and let go, never fires`, withGun(name, async w => {
+        w.cooldown = 0.3; click(); await wait(900)
+        return { ok: shots.length === 0, detail: `${shots.length} rounds` }
+      }))
+      await test(`${name}: a click waiting on a cooldown is lost to a swap, and to a respawn`, withGun(name, async w => {
+        w.cooldown = 0.1; click(); c.selectWeapon(0); sg.cooldown = 0; await wait(500)
+        const swapped = shots.length
+        await fresh(1); w.cooldown = 0.1; click(); c.onRespawn?.(); c.revive(); await wait(500)
+        return { ok: swapped === 0 && shots.length === 0, detail: `after the swap ${swapped}, after the respawn ${shots.length}` }
+      }))
+      await test(`${name}: clicked in a lockout that ends 100 ms later, dropped`, withGun(name, async w => {
+        w.heat = CFG.heatReset + 0.1 * w.coolRate * CFG.ventBoost; w.locked = true; w.sinceShot = 1e3
+        click(); await wait(800)
+        return { ok: !w.locked && shots.length === 0, detail: `${shots.length} rounds, lockout ${w.locked ? 'NEVER ENDED' : 'ended'}` }
+      }))
+    }
+    // Held, still a stream at the gun's own interval.
     for (const [name, want] of [['AR', CFG.fireInterval], ['PISTOL', CFG.pistolInterval], ['SNIPER', CFG.sniperInterval]]) {
       await test(`${name}: held, repeats at its own interval (${want} s)`, async () => {
         const keep = c.weapons[1]

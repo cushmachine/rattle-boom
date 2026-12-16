@@ -1002,12 +1002,13 @@ function showMenu(on) {
   else camera.clearViewOffset()
 }
 
-// `spent` is this pull's blast already gone, or refused (a lockout), and only
-// the button coming up clears it: so a pull made in the cooldown fires once when
-// it ends IF the button is still down (a tap let go before then is lost), one
-// made in a lockout is lost, and a button held through a swap, a death or a
-// respawn waits for a new pull.
-let spent = false
+// A click is input.pulledAt until a round leaves for it, so one shorter than a
+// frame still fires, and one made in a cooldown is remembered (2026-12-16): if
+// the gun is ready within PULL_BUFFER of the click it fires then, button up or
+// not, and otherwise the click is gone. A lockout or being down drops it, and a
+// swap or a respawn takes it, so it never fires a new gun or in a new life.
+// Holding the button is the other way to fire, on every gun but the semi-auto.
+const PULL_BUFFER = 0.2 // s
 let heldGun = 0, heldLife = 0
 
 function play(dt) {
@@ -1026,18 +1027,16 @@ function play(dt) {
   // No hit test here any more: fire() only says whether a round LEFT. An AR
   // round is still in the air for up to 0.7 s, so the hit flash is pushed back
   // to the impact, by the match (flashHit, via its ui.onHit).
-  // A swap or a revive spends the pull: a click waiting for the cooldown must
-  // not fire in the new life or with the new gun.
   if (combat.weaponIndex !== heldGun || combat.lives !== heldLife) {
     heldGun = combat.weaponIndex; heldLife = combat.lives
-    input.pulled = false; spent = input.firing
+    input.pulledAt = 0
   }
-  if (!input.firing || input.pulled) spent = false
-  const pull = input.firing || (combat.weapon.semi && input.pulled)
-  input.pulled = false
-  if (combat.down) spent = pull
-  else if (combat.weapon.semi) { if (pull && !spent) spent = combat.fire(player) || combat.locked }
-  else if (input.firing) { spent = true; combat.fire(player) }
+  const gun = combat.weapon
+  // `last` is this frame's time, the one the cooldown has been stepped to.
+  const early = gun.cooldown > 0 && (last - input.pulledAt) / 1000 + gun.cooldown > PULL_BUFFER
+  if (early || combat.locked || combat.down) input.pulledAt = 0
+  const wants = input.pulledAt || (input.firing && !gun.semi)
+  if (wants && !combat.down && combat.fire(player)) input.pulledAt = 0
   match?.update(dt)
   fadeBody()
   updateOwnDeath()

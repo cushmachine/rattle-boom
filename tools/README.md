@@ -24,7 +24,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
 - `pose-check.mjs` — Verifies every gun lies on the aim at every pitch, standing and walking, the aim cap, and that the walk keeps striding.
 - `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies, disposal, and no kill flash on the corpse's guns.
-- `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff, and that hits are drawn on the body with no streak running back past the muzzle.
+- `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff, and that hits are drawn on the body with no streak running back past the muzzle. Also the trigger on every gun: a click shorter than a frame fires once, one in the last 0.2 s of a cooldown fires when it ends.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
 - `step.js` — Shared stepping helpers for headless checks.
 
