@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
-import { Avatar, pack, wear } from './avatar.js'
+import { Avatar, pack, wear, STALE } from './avatar.js'
 import { Bot } from './bots.js'
 import { weaponByName, WEAPON_NAMES, passiveOf } from './combat.js'
 import { sfx } from './audio.js'
@@ -63,7 +63,6 @@ export function homeStars(world, team) {
 }
 
 const SEND_HZ = 20
-const STALE = 3000 // ms without a snapshot before a remote body stops being shootable
 
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2])
 const arr = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100]
@@ -507,9 +506,7 @@ export class Match {
     this.world = world
     for (const a of this.avatars.values()) {
       a.player.world = world
-      a.buf.length = 0
-      a.player.mesh.visible = false
-      a.tag.visible = false
+      a.reset()
     }
     for (const b of this.bots.values()) {
       b.world = b.player.world = world
@@ -593,6 +590,9 @@ export class Match {
       this._imTimerText = null
       this.ui.board.classList.remove('on')
       this.ui.respawn()
+      // Everybody is somewhere else now, on the same map too: nothing is drawn
+      // from last round's snapshots.
+      for (const a of this.avatars.values()) a.reset()
       for (const b of this.bots.values()) b.spawn()
       this.ui.onRoundStart?.(r)
       const left = this.net.timeLeft
