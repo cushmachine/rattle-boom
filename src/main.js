@@ -1446,7 +1446,11 @@ function updateVitals(dt) {
   if (crit !== hudCache.crit) { hudCache.crit = crit; hpBar.classList.toggle('crit', crit) }
   if (warn !== hudCache.warn) { hudCache.warn = warn; hpBar.classList.toggle('warn', warn) }
   if (regen !== hudCache.regen) { hudCache.regen = regen; hpBar.classList.toggle('regen', regen) }
-  if (combat.down !== hudCache.down) { hudCache.down = combat.down; downPanel.classList.toggle('on', combat.down) }
+  if (combat.down !== hudCache.down) {
+    hudCache.down = combat.down
+    downPanel.classList.toggle('on', combat.down)
+    document.body.classList.toggle('down', combat.down) // the crosshair goes (styles.css)
+  }
 
   // A held floor under 30% so "nearly dead" is a state you can feel and not
   // just a colour in the corner; the hit flash rides on top of it.

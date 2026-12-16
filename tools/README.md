@@ -19,6 +19,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `asset-check.mjs` — Verifies every pilot model clip's tracks end together, so a loop never plays its stride and then stands still.
 
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
+- `avatar-check.mjs` — Verifies how other players' bodies are drawn: hidden and unshootable after 3 s without a snapshot, never drawn between death spot and spawn, and reset at a round start or new arena.
 - `maps-check.mjs` — Tests wall landings, seam/rim crawling, 40,000-sample seat continuity, map-specific sightlines/bounds, and ordered map-switch determinism (`ONLY=<map>` filters to one map).
 - `land.mjs` — Measures landing settle times and camera roll rates.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
