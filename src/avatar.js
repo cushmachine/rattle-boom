@@ -17,6 +17,8 @@ const MODES = ['attached', 'approach', 'crouch', 'flying']
 // jitter headroom: late enough that there is nearly always a snapshot either
 // side to blend between, early enough that a crossing body is where you see it.
 const DELAY = 110
+/** ms without a snapshot before a remote body is gone (present). */
+const STALE = 3000
 const r2 = v => Math.round(v * 100) / 100
 const r3 = v => Math.round(v * 1000) / 1000
 
@@ -131,12 +133,37 @@ export class Avatar {
     }
     if (snap.aim.lengthSq() > 1e-8) snap.aim.normalize()
     else snap.aim.set(0, 0, -1)
-    // A jump in time this big is a respawn or a stall: don't blend across it.
+    // A respawn, a stall or a jump this big: don't blend across it. A respawn
+    // is read off `d`, because a spawn can be well under 30 m from the death,
+    // and the body, drawn DELAY behind the word that it is up again, showed at
+    // the death spot and then streaked (2026-12-16).
     const last = this.buf[this.buf.length - 1]
-    if (last && last.pos.distanceTo(snap.pos) > 30 && snap.mode !== 'flying') this.buf.length = 0
+    if (last && ((last.d && !snap.d) || now - this.seen >= STALE ||
+      (last.pos.distanceTo(snap.pos) > 30 && snap.mode !== 'flying'))) this._forget()
     this.buf.push(snap)
     if (this.buf.length > 30) this.buf.shift()
     this.seen = now
+  }
+
+  /** Drop what has been heard: the next snapshot is a fresh placing, not a move. */
+  _forget() {
+    this.buf.length = 0
+    this._placed = false // or the jump reads as a stride (update, `stepped`)
+  }
+
+  /** Out of sight until the next snapshot: a new arena or a new round. */
+  reset() {
+    this._forget()
+    this.player.mesh.visible = this.tag.visible = this.halo.visible = false
+  }
+
+  /**
+   * Is there a body here to see and to shoot? One answer for both (match.js):
+   * a silent pilot (tabbed away, dropped) used to stand there frozen with every
+   * round going through it.
+   */
+  present(now) {
+    return this.buf.length > 0 && !this.down && this.hideUntil <= now && now - this.seen < STALE
   }
 
   update(dt, now) {
@@ -180,11 +207,8 @@ export class Avatar {
     p._pose(dt, { firing: this.firing })
     p.mesh.position.copy(p.pos)
     p.mesh.quaternion.copy(p.orient)
-    const gone = this.down || this.hideUntil > now
-    p.mesh.visible = !gone
-    const shown = revealed(this, now)
-    this.tag.visible = !gone && shown
-    this.halo.visible = shown
+    p.mesh.visible = this.present(now)
+    this.tag.visible = this.halo.visible = p.mesh.visible && revealed(this, now)
     // Over the head along the body's own up — there is no world up to use.
     this.tag.position.copy(p.pos).addScaledVector(_a.set(0, 1, 0).applyQuaternion(_b.copy(p.orient)), 1.0)
   }

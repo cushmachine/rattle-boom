@@ -174,11 +174,18 @@ try {
     [near(lb.dv, lb.thrustDv * 1.25 * 1.25, 0.03) && near(la.dv, la.thrustDv, 0.03), { breacher: lb.dv / lb.thrustDv, assault: la.dv / la.thrustDv }])
   await Promise.all(lungePages.map(p => p.close()))
 
+  // A new room's AI pilots would fire over the shots counted here.
+  const noBots = async host => {
+    await host.evaluate(() => BR.net.send({ t: 'bots', n: 0 }))
+    await host.waitForFunction(() => !BR.net.roster.some(r => r.bot), null, { timeout: 45000 })
+  }
+
   // ============================================================ DM room: QUIET + SPOTTER
   {
     const room = code('PQD')
     const url = k => `${WR}/?room=${room}&map=blocks&class=${k}`
     const p1 = await open(url('assault'), 'Asl') // the host
+    await noBots(p1)
     const [p2, p3] = await Promise.all([open(url('marksman'), 'Mks'), open(url('breacher'), 'Brc')])
     await p1.evaluate(() => BR.net.send({ t: 'start' }))
     await Promise.all([p1, p2, p3].map(goIn))
@@ -275,14 +282,15 @@ try {
     const room = code('PQT')
     const url = k => `${WR}/?room=${room}&map=blocks&mode=team&class=${k}`
     const S = await open(url('assault'), 'Spot') // host
+    await noBots(S)
     const [E, T] = [await open(url('breacher'), 'Enemy'), await open(url('marksman'), 'Mate')]
     const ids = {}
     for (const [k, p] of [['S', S], ['E', E], ['T', T]]) ids[k] = await p.evaluate(() => BR.net.you)
     // Sides by hand: S and T one side, E the other (before anyone is in).
     const want = { S: 0, T: 0, E: 1 }
     for (const [k, p] of [['S', S], ['E', E], ['T', T]]) await p.evaluate(t => BR.net.send({ t: 'side', id: BR.net.you, team: t }), want[k])
-    await S.waitForFunction(([ids, want]) => Object.entries(ids).every(([k, id]) => BR.net.teamOf(id) === want[k]), [ids, want], { timeout: 15000 })
-    for (const p of [E, T]) await p.waitForFunction(([ids, want]) => Object.entries(ids).every(([k, id]) => BR.net.teamOf(id) === want[k]), [ids, want], { timeout: 15000 })
+    await S.waitForFunction(([ids, want]) => Object.entries(ids).every(([k, id]) => BR.net.teamOf(id) === want[k]), [ids, want], { timeout: 45000 })
+    for (const p of [E, T]) await p.waitForFunction(([ids, want]) => Object.entries(ids).every(([k, id]) => BR.net.teamOf(id) === want[k]), [ids, want], { timeout: 45000 })
     await S.evaluate(() => BR.net.send({ t: 'start' }))
     await Promise.all([S, E, T].map(goIn))
     await Promise.all([S, E, T].map(instrument))
@@ -393,7 +401,7 @@ try {
         const v = m.bots.get(body.id), ob = m.bots.get(owner)
         const before = v?.spotUntil ?? 0
         const ret = orig(owner, body, dmg, w, at, head)
-        if (v && ob && v.team !== ob.team) {
+        if (v && ob && v.team !== ob.team && !v.down) { // a hit that kills marks nothing (Match._spot)
           const moved = (v.spotUntil ?? 0) > before
           if (ob.cls !== 'assault') marks.nonAssault.push(moved)
           else if (ob.team === myTeam) marks.mine.push(moved)

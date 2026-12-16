@@ -63,7 +63,6 @@ export function homeStars(world, team) {
 }
 
 const SEND_HZ = 20
-const STALE = 3000 // ms without a snapshot before a remote body stops being shootable
 
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2])
 const arr = v => [Math.round(v.x * 100) / 100, Math.round(v.y * 100) / 100, Math.round(v.z * 100) / 100]
@@ -85,6 +84,11 @@ export class Match {
     // Once in, it stays true: ESC back to the lobby leaves the body out there,
     // because a menu you could hide in would be a free escape from any fight.
     this.deployed = false
+    // main.js: a round started and you have not taken the pointer back yet, at
+    // the drop-in prompt or in the menu. Your body cannot be hurt, and is sent
+    // as down: hidden and no target on every screen, the host's bots included.
+    // Once in, ESC is no such escape: see deployed.
+    this.away = false
     this.wantSide = null // main.js: your side for your next life, if it waits
 
     combat.localId = net.you
@@ -141,6 +145,12 @@ export class Match {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
       if (!document.body.classList.contains('intermission')) return
       if (document.querySelector('dialog[open]')) return
+      // With the cursor free the keys may be somebody else's: a note being
+      // typed into the feedback panel votes for nothing and starts no round.
+      if (!document.pointerLockElement && e.target !== document.body && !e.target.closest?.('#intermission')) return
+      // The lock is held through the break, so there is no cursor for START
+      // NOW: ENTER is it. A focused button on the sheet takes its own ENTER.
+      if (e.key === 'Enter') { if (!e.target.closest?.('#intermission button')) this._skipClick(); return }
       const i = +e.key - 1
       if (Number.isInteger(i) && i >= 0 && i < mapKeys.length) this.vote(mapKeys[i])
     }
@@ -172,7 +182,7 @@ export class Match {
       this._drawFeed(now)
       return
     }
-    this.me.alive = this.deployed && !this.combat.down
+    this.me.alive = this.deployed && !this.away && !this.combat.down
 
     for (const a of this.avatars.values()) {
       a.update(dt, now)
@@ -180,7 +190,7 @@ export class Match {
       const old = body.last ?? a.player.pos.clone()
       body.vel.copy(a.player.pos).sub(old).divideScalar(Math.max(dt, 1e-3))
       body.last = (body.last ?? new THREE.Vector3()).copy(a.player.pos)
-      body.alive = !a.down && !(a.hideUntil > now) && now - a.seen < STALE && a.buf.length > 0
+      body.alive = a.present(now)
     }
 
     const bodies = this.combat.bodies
@@ -211,7 +221,7 @@ export class Match {
       // the sniper for a Marksman, so a slot index means a different gun on
       // every client that does not know your class.
       const list = this.deployed ? [pack(this.net.you, this.player, {
-        w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down ? 1 : 0,
+        w: WEAPON_NAMES.indexOf(this.combat.weapon.name), f: this.player.aimHold > 0 ? 1 : 0, d: this.combat.down || this.away ? 1 : 0,
         h: Math.round(this.combat.hp), // so a shooter can tell its round is the lethal one
       })] : []
       for (const b of this.bots.values()) {
@@ -387,7 +397,7 @@ export class Match {
       this._spot(body.id, owner)
     }
     if (body.id === this.net.you) {
-      if (this.deployed) this.combat.hurt(dmg, src, owner, head)
+      if (this.deployed && !this.away) this.combat.hurt(dmg, src, owner, head)
     } else if (this.bots.has(body.id)) {
       const bot = this.bots.get(body.id)
       const was = bot.down
@@ -426,7 +436,7 @@ export class Match {
       const s = v3(m.src)
       if (Number.isFinite(s.x + s.y + s.z)) src = s
     }
-    if (m.to === this.net.you) { if (this.deployed) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
+    if (m.to === this.net.you) { if (this.deployed && !this.away) this.combat.hurt(m.dmg, src, m.by, !!m.hs); return }
     const bot = this.bots.get(m.to)
     if (!bot) return
     const was = bot.down
@@ -507,9 +517,7 @@ export class Match {
     this.world = world
     for (const a of this.avatars.values()) {
       a.player.world = world
-      a.buf.length = 0
-      a.player.mesh.visible = false
-      a.tag.visible = false
+      a.reset()
     }
     for (const b of this.bots.values()) {
       b.world = b.player.world = world
@@ -593,6 +601,9 @@ export class Match {
       this._imTimerText = null
       this.ui.board.classList.remove('on')
       this.ui.respawn()
+      // Everybody is somewhere else now, on the same map too: nothing is drawn
+      // from last round's snapshots.
+      for (const a of this.avatars.values()) a.reset()
       for (const b of this.bots.values()) b.spawn()
       this.ui.onRoundStart?.(r)
       const left = this.net.timeLeft
