@@ -8,7 +8,8 @@ import { attachModel, bodyReady } from './model.js'
 import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
-import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, classPref, modePref } from './lobby.js'
+import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, setEnterHandler, classPref, modePref } from './lobby.js'
+import { IS_MOBILE, MOBILE_GRAPHICS, preserveMobileParam } from './mobile.js'
 import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { MAPS, applyMap, mapFromLocation, savedMap, resolveMap } from './maps.js'
@@ -25,7 +26,7 @@ try {
   if (el) el.textContent = `WebGL is unavailable in this browser (${err.message}).`
   throw err
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_MOBILE ? MOBILE_GRAPHICS.dprCap : 2))
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 1.05
@@ -110,7 +111,7 @@ function applySky() {
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? world.backdrop
-  scene.background = outside ? nebula(renderer, outside) : roomBackground
+  scene.background = outside ? nebula(renderer, outside, IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : 90
   scene.fog.far = s ? 700 : 420
@@ -269,7 +270,7 @@ try {
   const pr = renderer.getPixelRatio()
   const rt = new THREE.WebGLRenderTarget(Math.max(1, innerWidth * pr), Math.max(1, innerHeight * pr), {
     type: THREE.HalfFloatType,
-    samples: 4,
+    samples: IS_MOBILE ? MOBILE_GRAPHICS.bloomSamples : 4,
   })
   composer = new EffectComposer(renderer, rt)
   composer.addPass(new RenderPass(scene, camera))
@@ -329,8 +330,10 @@ input.onToggleTune = () => {
   // Pointer lock owns the mouse, so the panel is unreachable while it's on.
   // Hand the cursor back for as long as the panel is up.
   input.suppressGate = tuneOpen
-  if (tuneOpen) document.exitPointerLock()
-  else Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {})
+  if (!IS_MOBILE) {
+    if (tuneOpen) document.exitPointerLock()
+    else Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {})
+  }
 }
 
 // Sprays on every body hit, corpses on every kill. Combat throws the sprays;
@@ -599,6 +602,7 @@ player.spawn(startStar(), { centred: true }) // the start screen's: middle of th
 function enterPause() {
   intermissionMenu = false
   awaitLock = false
+  touch?.onResetControls?.()
   input.reset()
   aim = null
   sfx.thrust(0)
@@ -664,6 +668,7 @@ const makeMatch = () => new Match({
       intermissionMenu = false
       awaitLock = false
       if (document.pointerLockElement) document.exitPointerLock()
+      touch?.exit?.()
       input.reset()
       document.body.classList.remove('intermission', 'dropin')
     },
@@ -758,6 +763,7 @@ async function switchRoom(code) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', net.code)
+  preserveMobileParam(u)
   history.replaceState(history.state, '', u)
   setArena(net.map, net.seed, net.mode)
   combat.revive()
@@ -773,6 +779,7 @@ async function switchRoom(code) {
   // Whatever happened to the pointer meanwhile, you start the new room on its
   // screen: setup (START for its host), or ENTER THE FIGHT and the loadout.
   if (document.pointerLockElement) document.exitPointerLock()
+  touch?.onResetControls?.()
   input.locked = false
 }
 
@@ -848,6 +855,31 @@ const BR = {
   preRender: null, // set to fn(dt) to move things after the sim and before the draw (tools/trailer's camera)
 }
 if (isLocalDev || !net) globalThis.BR = BR
+
+// Mobile touch/gyro controller: dynamically imported ONLY on coarse-pointer
+// mobile devices (or ?mobile). Desktop browsers never load src/touch.js.
+let touch = null
+if (IS_MOBILE) {
+  const { installTouch } = await import('./touch.js')
+  touch = installTouch({
+    input,
+    canvas: renderer.domElement,
+    reticle,
+    weapSlots,
+    downPill,
+    downHint,
+    board: document.getElementById('board'),
+    onSelectClass: k => loadout.pick(k),
+    onOpenMenu: () => { if (roundOver()) intermissionMenu = true },
+    onToggleTune: () => input.onToggleTune(),
+    hasTune: tuneKey,
+    roundOver,
+    isInGame: inGame,
+    isDown: () => combat.down,
+  })
+  setEnterHandler(() => touch.enter())
+  BR.touch = touch
+}
 // A settings change that arrived while this file was still awaiting the room
 // and the bloom import: the room's seed has moved on from the one the world
 // above was built from. Here and not straight after `const match`, because a
@@ -1068,6 +1100,7 @@ function play(dt) {
   fx.update(dt)
   updatePlume(dt)
   updateReticle()
+  touch?.sync()
   updateHud(dt)
   updateVitals(dt)
 }

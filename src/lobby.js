@@ -5,6 +5,7 @@ import { CLASSES } from './combat.js'
 import { MODES } from './match.js'
 import { choice } from './prefs.js'
 import { setFeedbackUser } from './feedback.js'
+import { preserveMobileParam } from './mobile.js'
 
 /** A class key: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
@@ -33,6 +34,7 @@ function goRoom(code, map = null, mode = null) {
   // Only a NEW room needs to be told; an existing one already has its own.
   if (map) u.searchParams.set('map', map)
   if (mode) u.searchParams.set('mode', mode)
+  preserveMobileParam(u)
   location.href = u
 }
 
@@ -154,7 +156,12 @@ export function wireMenu() {
  * the rest — the first time, that is your spawn. Chrome rejects a re-lock made
  * too soon after Esc; swallow it, the button can just be pressed again.
  */
+let _enterOverride = null
+/** Mobile/touch hook: replace requestPointerLock entry without touching desktop. */
+export function setEnterHandler(fn) { _enterOverride = fn }
+
 export function enter() {
+  if (_enterOverride) { _enterOverride(); return }
   const canvas = document.querySelector('canvas')
   if (!canvas?.requestPointerLock) {
     const msg = 'Rattle Boom needs a desktop browser with mouse & keyboard.'
@@ -241,6 +248,7 @@ export async function joinFromLocation() {
 export function leaveRoom() {
   const u = new URL(location.href)
   u.search = ''
+  preserveMobileParam(u)
   location.href = u
 }
 

@@ -127,9 +127,9 @@ let baked = null
  * The nebula as a cube texture, round `centre` (a unit direction). Bakes on
  * the first call and returns the same texture after that.
  */
-export function nebula(renderer, centre) {
+export function nebula(renderer, centre, size = SIZE) {
   if (baked) return baked
-  const target = new THREE.WebGLCubeRenderTarget(SIZE, {
+  const target = new THREE.WebGLCubeRenderTarget(size, {
     colorSpace: THREE.SRGBColorSpace,
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
