@@ -20,14 +20,20 @@ function showButtons(on) {
   for (const b of document.querySelectorAll('[data-feedback]')) b.hidden = !on
 }
 
+function widgetApi() {
+  const fn = window.mortarFeedback ?? window.clishFeedback
+  return typeof fn === 'function' ? fn : null
+}
+
 function apply() {
-  if (typeof window.clishFeedback !== 'function') return
+  const fn = widgetApi()
+  if (!fn) return
   showButtons(true)
-  window.clishFeedback({ user, hidden: !visible })
+  fn({ user, hidden: !visible })
 }
 
 function inject() {
-  if (typeof window.clishFeedback === 'function') return apply()
+  if (widgetApi()) return apply()
   if (document.getElementById(SCRIPT_ID)) return
   const s = document.createElement('script')
   s.id = SCRIPT_ID
@@ -56,7 +62,7 @@ export function setFeedbackVisible(next) {
   const want = !!next
   if (want === visible) return
   visible = want
-  if (typeof window.clishFeedback === 'function') return apply()
+  if (widgetApi()) return apply()
   if (want && FEEDBACK_HOSTS.includes(location.hostname)) inject()
 }
 
@@ -65,12 +71,13 @@ export function setFeedbackUser(next) {
   const clean = next?.trim() || undefined
   if (clean === user) return
   user = clean
-  if (typeof window.clishFeedback === 'function') window.clishFeedback({ user })
+  widgetApi()?.({ user })
 }
 
 /** Open the feedback panel when the widget is loaded. */
 export function openFeedback() {
-  if (typeof window.clishFeedback !== 'function') return false
-  window.clishFeedback({ user, open: true })
+  const fn = widgetApi()
+  if (!fn) return false
+  fn({ user, open: true })
   return true
 }
