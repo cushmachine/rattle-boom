@@ -133,8 +133,8 @@ const SURFACE = /* glsl */ `
   stAo = kA.a;
   diffuseColor.rgb = kB.rgb * vVar.x * (0.62 + 0.76 * gF.a) * (0.8 + 0.4 * gN.a);
   metalnessFactor = kB.a;
-  roughnessFactor = clamp(kA.b + vVar.y + (gF.b - 0.5) * 0.55 + (gN.b - 0.5) * 0.16 - 0.07, 0.10, 1.0);
-  vec2 slope = stSlope(kA.rg) + stSlope(gN.rg) * 0.045;
+  roughnessFactor = clamp(kA.b + vVar.y + (gF.b - 0.5) * 0.55 + (gN.b - 0.5) * 0.16 - 0.06, 0.17, 1.0);
+  vec2 slope = stSlope(kA.rg) + stSlope(gN.rg) * 0.03;
 #endif
 #ifdef ST_ROCK
   vec4 kA = texture2D(uA, vS), kB = texture2D(uB, vS);
@@ -172,7 +172,7 @@ const LIGHT = /* glsl */ `
 vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
 #if defined(ST_WALL) || defined(ST_STENCIL)
 {
-  irradiance = vec3(dot(irradiance, vec3(0.33))) * vec3(1.0, 1.0, 1.03) * 4.4;  // a grey working light, so the paint keeps its colour
+  irradiance = vec3(dot(irradiance, vec3(0.33))) * vec3(1.0, 1.0, 1.03) * 5.4;  // a grey working light, so the paint keeps its colour
   irradiance += uNeon * stNeon(vSec.xy, vec2(dot(wN.xz, vSec.zw), wN.y), uTube.w < 0.5 ? uTube.xyz : vec3(-uTube.x, uTube.x, uTube.z));
   float s = vLoc.y - abs(vLoc.x);                       // the lit seam at the panel's end
   irradiance += uNeon * 0.20 / (s * s * 2.2 + 0.32);

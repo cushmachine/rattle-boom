@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
-import { bakeStation, MODULES, SHEET, STONE, STENCIL } from './station-art.js'
+import { stationArt, MODULES, SHEET, STONE, STENCIL } from './station-art.js'
 
 // TORUS, dressed (the high look, src/gfx.js). World._wheel still builds the
 // room: its flat walls and its cubes are what everything lands on, crawls over
@@ -108,7 +108,7 @@ function pack(nu, nv, rng, skip = () => false) {
   }
   for (let j = 1; j < nv - 1; j++) for (let i = 0; i < nu; i++) {
     if (full.has(`${i} ${j}`) || skip(i, j)) continue
-    const order = rng() < 0.42 ? [[4, 4], [4, 2], [2, 4]] : rng() < 0.6 ? [[4, 2], [2, 4]] : rng() < 0.5 ? [[2, 4], [4, 2]] : []
+    const order = rng() < 0.3 ? [[4, 4], [4, 2], [2, 4]] : rng() < 0.6 ? [[4, 2], [2, 4]] : rng() < 0.5 ? [[2, 4], [4, 2]] : []
     const [w, h] = order.find(([a, b]) => free(i, j, a, b)) ?? [2, 2]
     for (let a = i; a < i + w; a++) for (let b = j; b < j + h; b++) full.add(`${a} ${b}`)
     out.push({ i, j, w, h, name: pick(rng, SIZES[w === h ? `${w}x${h}` : '4x2']) })
@@ -127,16 +127,11 @@ function sheetUv(name, turn, flip, cut = 1) {
 }
 
 /** Fill the wall whose point at (s, t), both 0-1, is S(s, t). */
-function plate(sheet, S, n, nu, nv, rng, at, skip, tone = 1) {
-  // Seen from the front, does s run right when t runs up? Lettering has to know.
-  const o = S(0, 0), mirrored = S(1, 0).sub(o).cross(S(0, 1).sub(o)).dot(n) < 0
+function plate(sheet, S, n, nu, nv, rng, at, skip) {
   for (const m of pack(nu, nv, rng, skip)) {
     const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => S((m.i + a * m.w) / nu, (m.j + b * m.h) / nv))
-    const lying = m.w >= m.h, lettered = m.name === 'big' || m.name === 'twin'
-    const turn = (lying ? 0 : 1) + (rng() < 0.5 && !lettered ? 2 : 0)
-    const flip = lettered ? mirrored : rng() < 0.5
-    const uv = sheetUv(m.name, turn, flip, m.h === 1 ? m.w / 4 : 1)
-    sheet.quad(pts, n, uv, at, [tone * (0.78 + 0.44 * rng()), (rng() - 0.5) * 0.2, 0, rng()])
+    const uv = sheetUv(m.name, (m.w >= m.h ? 0 : 1) + (rng() < 0.5 ? 2 : 0), rng() < 0.5, m.h === 1 ? m.w / 4 : 1)
+    sheet.quad(pts, n, uv, at, [0.74 + 0.52 * rng(), (rng() - 0.5) * 0.2, 0, rng()])
   }
 }
 
@@ -429,7 +424,7 @@ export class Station {
       this.scene.add(field)
       // The room's light count is fixed, so each gate keeps its lamp: nearer
       // than on the bare map, where it hung inside the hub, and dimmer.
-      const lamp = new THREE.PointLight(color, 190, 46, 1.8)
+      const lamp = new THREE.PointLight(_c.set(color).lerp(new THREE.Color(0xffffff), 0.2), 150, 46, 1.8)
       lamp.position.copy(P(Ro - 5, 0, 0))
       this.scene.add(lamp)
     })
@@ -545,32 +540,44 @@ export class Station {
   // ----------------------------------------------------------------- the light
 
   /**
-   * Once the scene's lights are in place (main.js lightStation): paint the
-   * textures, then stand a camera in the middle of each piece and take its
-   * reflection. The stones are left out of it. A wall's reflection is put back
-   * where the walls are (station-mat.js stHit), and a stone in it would be
-   * smeared along the hull.
-   *
-   * Every draw here is into the same kind of target the game draws into, with
-   * the reflection's place already taken by a black one, so these are the very
-   * programs the first frame needs.
+   * Ask the driver for every program the station needs, all at once, with a
+   * black reflection standing in for the ones light() will take. It builds them
+   * side by side and off the main thread; the promise is for when it is done.
+   * (Not three's compileAsync: that one throws if a material goes before its
+   * program is in, and bodies are still arriving.)
+   * Needs the scene's lights, which are part of every program.
+   */
+  ready(renderer) {
+    this.black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
+    this.black.texture.mapping = THREE.CubeUVReflectionMapping
+    this.pmrem = new THREE.PMREMGenerator(renderer)
+    for (const p of this.probes) for (const m of p.mats) m.envMap = this.black.texture
+    // Into a target like the game's (main.js compileOffFrame says why).
+    const was = renderer.getRenderTarget()
+    renderer.setRenderTarget(this.black)
+    renderer.clear()
+    renderer.compile(this.scene, new THREE.PerspectiveCamera())
+    this.pmrem.compileCubemapShader()
+    this.paint = stationArt(renderer)
+    renderer.setRenderTarget(was)
+    return new Promise(done => {
+      const look = () => renderer.info.programs.every(p => p.isReady()) ? done() : setTimeout(look, 10)
+      look()
+    })
+  }
+
+  /**
+   * Once the scene's lights are in place (main.js): paint the textures, then
+   * stand a camera in the middle of each piece and take its reflection. The
+   * stones are left out of it. A wall's reflection is put back where the walls
+   * are (station-mat.js stHit), and a stone in it would be smeared along the
+   * hull. If ready() has not been waited for, this waits.
    */
   light(renderer, arena) {
     const t0 = performance.now()
-    const black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
-    black.texture.mapping = THREE.CubeUVReflectionMapping
-    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType })
-    const eye = new THREE.CubeCamera(0.1, 300, cube), pmrem = new THREE.PMREMGenerator(renderer)
-    const was = renderer.getRenderTarget()
-    renderer.setRenderTarget(black); renderer.clear()
-    for (const p of this.probes) for (const m of p.mats) m.envMap = black.texture
-    // Ask for every program at once and only then draw with any: the driver
-    // builds them side by side, and the first draw waits for the slowest
-    // instead of for each in turn.
-    renderer.compile(this.scene, eye.children[0])
-    pmrem.compileCubemapShader()
-    const art = this.art = bakeStation(renderer)
-    renderer.setRenderTarget(was)
+    if (!this.paint) this.ready(renderer)
+    const { black, pmrem } = this
+    const art = this.art = this.paint()
     for (const m of this.mats) {
       const s = m.station, stone = m.userData.kind === 'ROCK'
       s.uA.value = stone ? art.stoneA : art.kitA
@@ -585,21 +592,22 @@ export class Station {
     // so for its portrait it is lit as a tube is.
     const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))]
     for (const m of lit) m.color.multiplyScalar(HOT)
-    this.laps = [performance.now() - t0]
+    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
     for (const p of this.probes) {
       eye.position.copy(p.pos)
       eye.update(renderer, this.scene)
       const rt = pmrem.fromCubemap(cube.texture)
       this.targets.push(rt)
       p.env = rt.texture
-      this.laps.push(performance.now() - t0)
     }
     for (const m of lit) m.color.multiplyScalar(1 / HOT)
     for (const o of off) o.visible = true
     for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.4 }
     this.envs = new Set(this.probes.map(p => p.env))
+    this.world.envMap = this.probes[0].env // the painted one World made was never drawn
     pmrem.dispose(); cube.dispose(); black.dispose()
-    this.cost = performance.now() - t0
+    this.black = this.pmrem = this.paint = null
+    this.cost = performance.now() - t0 // ms, for whoever is measuring
   }
 
   _eighth(p) { return ((Math.round(Math.atan2(p.z, p.x) / (Math.PI / 4)) % 8) + 8) % 8 }

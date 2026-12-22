@@ -92,9 +92,12 @@ function drawKit() {
       p.fill(along ? cutBox(x + a, y + 6, d, h - 12) : cutBox(x + 6, y + a, w - 12, d), DEEP + 22 + k * 24, { r: 0.4, m: 0.8, c: INK.dark })
     }
   }
-  const words = (t, x, y, s, c = INK.white, a = 0.85) => {
-    p.c.globalAlpha = a; p.c.fillStyle = c; p.c.font = `700 ${s}px "Arial Narrow", Arial, sans-serif`
-    p.c.textBaseline = 'middle'; p.c.fillText(t, x, y); p.c.globalAlpha = 1
+  // A maker's plate, too small to read: these pieces come up dozens of times,
+  // turned every way, and a word on one was a word on them all.
+  const label = (x, y) => {
+    p.ink(cutBox(x, y, 104, 44, 4), INK.white)
+    for (let i = 0; i < 4; i++) p.ink(cutBox(x + 8, y + 7 + i * 9, 34 + (i * 37) % 23, 4), INK.black)
+    for (let i = 0; i < 9; i++) p.ink(cutBox(x + 72 + i * 3, y + 7, 1 + i % 2, 30), INK.black)
   }
   const hazard = (x, y, w, h, s = 26) => {
     for (const g of [p.c]) {
@@ -120,7 +123,7 @@ function drawKit() {
     bolts(x + 58, y + 30, w - 116, h - 60, 8, 0, 7)
     slats(x + 130, y + 760, 230, 92, 6, true)
     p.ink(cutBox(x + 130, y + 700, 300, 12), INK.ochre)
-    words('07-A', x + 130, y + 150, 58); words('PRESSURE HULL', x + 130, y + 200, 24, INK.white, 0.6)
+    label(x + 130, y + 130)
   }
   { // two plates and a channel between
     const [x, y, w, h] = at('twin')
@@ -131,7 +134,7 @@ function drawKit() {
     bolts(x + w * 0.6 + 42, y + 34, w * 0.4 - 72, h - 68, 3, 4, 7)
     slats(x + w * 0.6 + 86, y + 110, w * 0.4 - 160, 110, 5)
     plate(x + w * 0.6 + 86, y + 290, w * 0.4 - 160, 110, { from: PLATE, to: UP, cut: 14, edge: 6, c: INK.base })
-    words('24', x + 80, y + h - 96, 76, INK.white, 0.5)
+    label(x + 70, y + h - 110)
   }
   { // the big grille
     const [x, y, w, h] = at('vent')
@@ -241,7 +244,7 @@ const KIT_FRAG = NOISE + /* glsl */ `
 uniform sampler2D tShape, tInk;
 uniform int uPass;
 const float DEPTH = 0.12, SIZE = ${SHEET.toFixed(1)}, PX = 1.0 / ${N}.0;
-float swell(vec2 u) { return vn(u * 8.0, vec2(8.0)) + 0.5 * vn(u * 17.0 + 3.0, vec2(17.0)) + 0.2 * vn(u * 41.0 + 5.0, vec2(41.0)); }
+float swell(vec2 u) { return vn(u * 8.0, vec2(8.0)) + 0.5 * vn(u * 17.0 + 3.0, vec2(17.0)) + 0.07 * vn(u * 41.0 + 5.0, vec2(41.0)); }
 float H(vec2 uv, float lod) { return textureLod(tShape, uv, lod).r; }
 void main() {
   vec3 s = textureLod(tShape, vUv, 0.0).rgb;
@@ -264,7 +267,7 @@ void main() {
     vec2 slope = mix(d, w, 0.45) * DEPTH / (2.5 * PX * SIZE);
     // Nothing this size is quite flat: a slow swell, which is what bends a reflection.
     vec2 q = vec2(0.002, 0.0);
-    slope += vec2(swell(vUv + q.xy) - swell(vUv - q.xy), swell(vUv + q.yx) - swell(vUv - q.yx)) * 0.6;
+    slope += vec2(swell(vUv + q.xy) - swell(vUv - q.xy), swell(vUv + q.yx) - swell(vUv - q.yx)) * 0.38;
     vec3 n = normalize(vec3(-slope, 1.0));
     float rough = s.g + (cloud - 0.5) * 0.36 + (fine - 0.5) * 0.1;
     rough = mix(rough, 0.3, bare * 0.8) + (1.0 - ao) * 0.3;
@@ -292,10 +295,9 @@ void main() {
   gl_FragColor = vec4(sign(n) * sqrt(abs(n)) * 0.5 + 0.502, clamp(0.5 + (cloud - 0.5) * 1.6 - nick * 0.2, 0.0, 1.0), clamp(0.5 + (fbm(vUv * 11.0 + 31.0, vec2(11.0)) - 0.5) * 1.5 + nick * 0.2, 0.0, 1.0));
 }`
 
-// Stone, STONE metres to the tile. PASS 0: slope.xy, roughness, occlusion. PASS 1: colour, height.
+// Stone, STONE metres to the tile: its height, once, and then what follows from it.
 export const STONE = 4
-const STONE_FRAG = NOISE + /* glsl */ `
-uniform int uPass;
+const HEIGHT_FRAG = NOISE + /* glsl */ `
 // Distance to the nearest wall between cells: broken faces, with cracks along them.
 vec3 cells(vec2 p, vec2 per) {
   vec2 i = floor(p), f = fract(p), mg, mr; float md = 8.0;
@@ -322,6 +324,13 @@ float height(vec2 u) {
   float pit = vn(u * 46.0, vec2(46.0));
   return h - 0.05 * smoothstep(0.72, 0.9, pit);
 }
+void main() { gl_FragColor = vec4(height(vUv), 0.0, 0.0, 1.0); }`
+
+// PASS 0: slope.xy, roughness, occlusion. PASS 1: colour, height.
+const STONE_FRAG = NOISE + /* glsl */ `
+uniform int uPass;
+uniform sampler2D tHeight;
+float height(vec2 u) { return textureLod(tHeight, u, 0.0).r; }
 void main() {
   vec2 e = vec2(1.0 / 1024.0, 0.0);
   float h = height(vUv);
@@ -375,45 +384,56 @@ const canvasTex = (c, srgb = false) => {
   return t
 }
 
-/** Paint all of it. Returns the textures and a dispose() that frees every one. */
-export function bakeStation(renderer) {
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null)
+/**
+ * Asks the driver for the painting's programs, and returns the function that
+ * does it: that waits for them if it has to, and gives back the textures with a
+ * dispose() that frees every one.
+ */
+export function stationArt(renderer) {
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null), cam = new THREE.Camera()
   quad.frustumCulled = false
-  const cam = new THREE.Camera(), made = []
-  const was = renderer.getRenderTarget()
-  const paint = (mat, size, uPass, srgb) => {
-    const rt = new THREE.WebGLRenderTarget(size, size, {
-      depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
-      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-      colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace,
-    })
-    if (mat.uniforms.uPass) mat.uniforms.uPass.value = uPass
-    quad.material = mat
-    renderer.setRenderTarget(rt)
-    renderer.render(quad, cam)
-    made.push(rt)
-    return rt.texture
-  }
-  const shader = (fragmentShader, uniforms) => new THREE.ShaderMaterial({
+  const shader = (fragmentShader, uniforms = {}) => new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   })
   const kit = shader(KIT_FRAG, { tShape: { value: null }, tInk: { value: null }, uPass: { value: 0 } })
-  const grain = shader(GRAIN_FRAG, {}), stone = shader(STONE_FRAG, { uPass: { value: 0 } })
-  for (const m of [kit, grain, stone]) { quad.material = m; renderer.compile(quad, cam) } // all asked for before any is waited on
-  const pen = drawKit()
-  const tShape = kit.uniforms.tShape.value = canvasTex(pen.hc), tInk = kit.uniforms.tInk.value = canvasTex(pen.cc, true)
-  const out = {
-    kitA: paint(kit, N, 0), kitB: paint(kit, N, 1, true),
-    grain: paint(grain, 512, 0),
-    stoneA: paint(stone, 1024, 0), stoneB: paint(stone, 1024, 1, true),
-    stencil: canvasTex(drawStencils(), true),
+  const stone = shader(STONE_FRAG, { tHeight: { value: null }, uPass: { value: 0 } })
+  const grain = shader(GRAIN_FRAG), height = shader(HEIGHT_FRAG), all = [kit, grain, height, stone]
+  for (const m of all) { quad.material = m; renderer.compile(quad, cam) }
+
+  return () => {
+    const made = []
+    const draw = (mat, size, { pass = 0, srgb = false, type = THREE.UnsignedByteType } = {}) => {
+      const rt = new THREE.WebGLRenderTarget(size, size, {
+        type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+        wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+        colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace,
+      })
+      if (mat.uniforms.uPass) mat.uniforms.uPass.value = pass
+      quad.material = mat
+      renderer.setRenderTarget(rt)
+      renderer.render(quad, cam)
+      made.push(rt)
+      return rt.texture
+    }
+    const was = renderer.getRenderTarget()
+    const pen = drawKit()
+    kit.uniforms.tShape.value = canvasTex(pen.hc)
+    kit.uniforms.tInk.value = canvasTex(pen.cc, true)
+    stone.uniforms.tHeight.value = draw(height, 1024, { type: THREE.HalfFloatType })
+    const out = {
+      kitA: draw(kit, N), kitB: draw(kit, N, { pass: 1, srgb: true }),
+      grain: draw(grain, 512),
+      stoneA: draw(stone, 1024), stoneB: draw(stone, 1024, { pass: 1, srgb: true }),
+      stencil: canvasTex(drawStencils(), true),
+    }
+    out.stencil.anisotropy = 8
+    renderer.setRenderTarget(was)
+    kit.uniforms.tShape.value.dispose(); kit.uniforms.tInk.value.dispose()
+    made.shift().dispose() // the stone's height
+    for (const m of all) m.dispose()
+    quad.geometry.dispose()
+    out.dispose = () => { for (const rt of made) rt.dispose(); out.stencil.dispose() }
+    return out
   }
-  out.stencil.anisotropy = 8
-  renderer.setRenderTarget(was)
-  for (const m of [kit, grain, stone]) m.dispose()
-  quad.geometry.dispose()
-  tShape.dispose(); tInk.dispose()
-  out.dispose = () => { for (const rt of made) rt.dispose(); out.stencil.dispose() }
-  return out
 }

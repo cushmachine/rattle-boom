@@ -366,8 +366,16 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         float plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
         float F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough) * pow(1.0 - nv, 4.0);
         vec3 fill = textureCubeUV(uShine, N, 1.0).rgb;
-        float form = 0.50 + 0.26 * nv + 0.24 * clamp(dot(N, normalize(vec3(0.3, 0.8, 0.2))), -0.6, 1.0);
-        outgoingLight = outgoingLight * (form + fill * 1.3) + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * 1.8;
+        float form = 0.62 + 0.34 * nv + 0.24 * clamp(dot(N, normalize(vec3(0.3, 0.8, 0.2))), -0.6, 1.0);
+        // Up close it is lit like the room. Across the room it is a mark to find,
+        // so the shading lets go and the outline comes up in the side's own colour.
+        float far = smoothstep(5.0, 22.0, length(toP));
+        vec3 own = outgoingLight / (0.25 + max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)));
+        vec3 lit = outgoingLight * (mix(form, 1.5, far) + fill * 1.0);
+        lit += own * pow(1.0 - nv, 2.5) * mix(0.10, 0.45, far);
+        outgoingLight = lit + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(1.8, 0.8, far);
+        float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+        outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
       }`
 
 /** The suit's shader, with whatever it has on. */

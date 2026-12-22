@@ -161,7 +161,10 @@ const contactShadow = new THREE.Mesh(
 )
 contactShadow.visible = false
 scene.add(contactShadow)
-world.station?.light(renderer, arenaObjects) // here, once every light is in the scene
+if (world.station) { // here, once every light is in the scene
+  await world.station.ready(renderer)
+  world.station.light(renderer, arenaObjects)
+}
 const _rimBeyond = new THREE.Vector3()
 const _Z = new THREE.Vector3(0, 0, 1)
 
@@ -821,6 +824,8 @@ function setArena(map, seed, mode, respawn = true) {
   const before = scene.children.slice()
   world = new World(scene, seed)
   arenaObjects = scene.children.filter(o => !before.includes(o))
+  applySky()
+  world.station?.light(renderer, arenaObjects) // before the swap: world.envMap is its to give
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
   const swapEnvOn = root => root?.traverse(o => {
     for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
@@ -835,8 +840,6 @@ function setArena(map, seed, mode, respawn = true) {
   oldStation?.dispose()
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
-  applySky()
-  world.station?.light(renderer, arenaObjects)
   if (world.station || oldStation) for (const p of allBodies()) if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
   applyRatio()
   BR.modeKey = modeKey
