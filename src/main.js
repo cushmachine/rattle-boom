@@ -172,10 +172,10 @@ function followLamp() {
   const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
   // On polished plate these two were a pool of blue light round your feet.
-  lamp.intensity = vis ? (world.station ? 4 : 12) : 0
+  lamp.intensity = vis ? (world.station ? 2.5 : 12) : 0
   _rimBeyond.copy(player.pos).sub(camera.position)
   const hasRim = vis && _rimBeyond.lengthSq() > 1e-6
-  rimLamp.intensity = hasRim ? (world.station ? 2 : 32) : 0
+  rimLamp.intensity = hasRim ? (world.station ? 0.7 : 32) : 0
   if (hasRim) {
     _rimBeyond.normalize()
     rimLamp.position.copy(player.pos).addScaledVector(_rimBeyond, 2.2).addScaledVector(player.normal, 1.3)

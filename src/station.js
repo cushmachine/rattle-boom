@@ -277,7 +277,7 @@ export class Station {
       const sheet = this.sheets[8 + a], P = (d, z, y) => e.clone().multiplyScalar(d).addScaledVector(x, z).setY(y)
       const at = p => {
         const d = p.dot(e), i = Math.min(2, Math.max(0, Math.floor(d / 14 - 1e-3)))
-        return { sec: [p.dot(x), p.y, x.x, x.z], loc: [d - (i + 0.5) * 14, d < 14 ? 7 : 7, FAR, 0] }
+        return { sec: [p.dot(x), p.y, x.x, x.z], loc: [d - (i + 0.5) * 14, 7, FAR, 0] }
       }
       // Asked per wall, not per point: a point on a joint belongs to both sides.
       const span = i => p => { const o = at(p), d = p.dot(e), c = (i + 0.5) * 14; o.loc[0] = Math.max(-7, d - c); return o }
@@ -602,7 +602,7 @@ export class Station {
     }
     for (const m of lit) m.color.multiplyScalar(1 / HOT)
     for (const o of off) o.visible = true
-    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.4 }
+    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
     this.envs = new Set(this.probes.map(p => p.env))
     this.world.envMap = this.probes[0].env // the painted one World made was never drawn
     pmrem.dispose(); cube.dispose(); black.dispose()
