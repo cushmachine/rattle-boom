@@ -1,0 +1,61 @@
+import { IS_MOBILE } from './mobile.js'
+
+// How much the picture may cost.
+//
+//   low    the look the game launched with, and its cost
+//   high   TORUS dressed as a real station (src/station.js). The other maps are
+//          the same either way.
+//
+// High on a desktop, low on a phone, and ?gfx=low|high says otherwise.
+const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gfx')
+export const GFX_HIGH = asked === 'high' || (asked !== 'low' && !IS_MOBILE)
+
+/**
+ * The way down when high is too much for a machine: fewer pixels, 2x to 1.5x to
+ * 1x. Fed the time since the last frame, it answers with a new pixel ratio on
+ * the frame it wants one, and null on every other. Resizing the targets is all a
+ * step costs: no shader and no wall is rebuilt.
+ *
+ * It only ever goes down, so it cannot flap. It looks at whole windows of time
+ * and wants two slow ones running, so a kill, a load or a tab coming back is not
+ * a slow machine. And a step that bought nothing is the last one taken: then the
+ * pixels were not what was slow (a 30 Hz screen, a busy processor), and going on
+ * would blur the game for nothing.
+ */
+export class RatioSteps {
+  constructor(top, { steps = [1.5, 1], slow = 24, window = 2500, rest = 1500, gain = 0.93 } = {}) {
+    this.ratio = top
+    this.left = steps.filter(r => r < top)
+    Object.assign(this, { slow, window, rest, gain })
+    this.hold = rest
+    this.was = null // the window that asked for the last step
+    this._clear()
+  }
+
+  _clear() { this.t = 0; this.n = 0; this.over = 0; this.bad = 0 }
+
+  /** `ms` since the last frame, and whether anyone is playing it. */
+  frame(ms, playing = true) {
+    if (!this.left.length) return null
+    // A frame longer than this is a hidden tab or a load, not a frame rate.
+    if (!playing || !(ms > 0) || ms > 400) { this._clear(); this.hold = this.rest; return null }
+    if (this.hold > 0) { this.hold -= ms; return null }
+    this.t += ms; this.n++
+    if (ms > this.slow) this.over++
+    if (this.t < this.window) return null
+    const mean = this.t / this.n, slow = this.over > this.n * 0.6
+    if (this.was !== null) {
+      const helped = mean < this.was * this.gain
+      this.was = null
+      if (!helped) { this.left = []; return null }
+    }
+    const bad = slow ? this.bad + 1 : 0
+    this._clear()
+    this.bad = bad
+    if (bad < 2) return null
+    this.was = mean
+    this.bad = 0
+    this.hold = this.rest
+    return (this.ratio = this.left.shift())
+  }
+}

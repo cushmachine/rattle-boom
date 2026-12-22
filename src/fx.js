@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { armTint } from './model.js'
+import { armTint, armShine } from './model.js'
 import { CFG } from './config.js'
 import { flex, yawOf, rotIn, TUCK_FWD, TUCK_UP } from './pose.js'
 
@@ -431,10 +431,13 @@ export class Fx {
     this.warmed.clear()
   }
 
-  /** Replace a retiring arena's envMap on any live tumbling corpses. */
-  swapEnv(oldEnv, newEnv) {
+  /** Replace a retiring arena's reflections on any live tumbling corpses. */
+  swapEnv(retiring, newEnv) {
     for (const c of this.corpses) {
-      for (const mt of c.mats) if (mt.envMap === oldEnv) mt.envMap = newEnv
+      for (const mt of c.mats) {
+        if (mt.envMap && retiring(mt.envMap)) mt.envMap = newEnv
+        if (mt.shine && retiring(mt.shine.value)) armShine(mt, null)
+      }
     }
   }
 
@@ -473,6 +476,7 @@ export class Fx {
           // clone() drops onBeforeCompile: give the corpse its own uniform copy
           // so a team swap on the live player never recolours a flying corpse.
           if (mt.userData.tint) armTint(c, { value: mt.userData.tint.value.clone() })
+          if (mt.shine) armShine(c, mt.shine.value)
           mats.push(c)
           if (gunMats.has(mt)) gun.add(c)
           return c

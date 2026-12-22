@@ -4,12 +4,13 @@ import { World, CYAN, AMBER, contactTexture } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES, passiveOf } from './combat.js'
-import { attachModel, bodyReady } from './model.js'
+import { attachModel, bodyReady, armShine } from './model.js'
 import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, setEnterHandler, classPref, modePref } from './lobby.js'
 import { IS_MOBILE, MOBILE_GRAPHICS, preserveMobileParam } from './mobile.js'
+import { RatioSteps } from './gfx.js'
 import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
 import { MAPS, applyMap, mapFromLocation, savedMap, resolveMap } from './maps.js'
@@ -26,7 +27,8 @@ try {
   if (el) el.textContent = `WebGL is unavailable in this browser (${err.message}).`
   throw err
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, IS_MOBILE ? MOBILE_GRAPHICS.dprCap : 2))
+const fullRatio = () => Math.min(devicePixelRatio, IS_MOBILE ? MOBILE_GRAPHICS.dprCap : 2)
+renderer.setPixelRatio(fullRatio())
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 1.05
@@ -113,8 +115,8 @@ function applySky() {
   const outside = s?.nebula ?? world.backdrop
   scene.background = outside ? nebula(renderer, outside, IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
-  scene.fog.near = s ? 140 : 90
-  scene.fog.far = s ? 700 : 420
+  scene.fog.near = s ? 140 : world.station ? 4 : 90
+  scene.fog.far = s ? 700 : world.station ? 170 : 420
   hemi.color.set(s ? 0x3b5576 : 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
   hemi.intensity = s ? 1.5 : 1.15
@@ -123,8 +125,8 @@ function applySky() {
   if (s) key.position.copy(s.sun).multiplyScalar(200)
   else key.position.set(110, 150, 80)
   // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
-  rim.color.set(s ? 0x9a6ad0 : 0x4d86bd)
-  rim.intensity = s ? 0.9 : 1.0
+  rim.color.set(s ? 0x9a6ad0 : world.station ? 0x7d8ea0 : 0x4d86bd)
+  rim.intensity = s ? 0.9 : world.station ? 0.7 : 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
 }
@@ -159,16 +161,18 @@ const contactShadow = new THREE.Mesh(
 )
 contactShadow.visible = false
 scene.add(contactShadow)
+world.station?.light(renderer, arenaObjects) // here, once every light is in the scene
 const _rimBeyond = new THREE.Vector3()
 const _Z = new THREE.Vector3(0, 0, 1)
 
 function followLamp() {
   const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
-  lamp.intensity = vis ? 12 : 0
+  // On polished plate these two were a pool of blue light round your feet.
+  lamp.intensity = vis ? (world.station ? 4 : 12) : 0
   _rimBeyond.copy(player.pos).sub(camera.position)
   const hasRim = vis && _rimBeyond.lengthSq() > 1e-6
-  rimLamp.intensity = hasRim ? 32 : 0
+  rimLamp.intensity = hasRim ? (world.station ? 2 : 32) : 0
   if (hasRim) {
     _rimBeyond.normalize()
     rimLamp.position.copy(player.pos).addScaledVector(_rimBeyond, 2.2).addScaledVector(player.normal, 1.3)
@@ -409,7 +413,11 @@ function warmDraw(objs) {
  */
 function dressBodyEnv(p) {
   if (!p?.mesh || p.disposed) return
-  const env = world.envMap
+  // TORUS on the high look has a reflection for each stretch of the ring, and
+  // the suit wears it too (model.js armShine).
+  const st = world.station
+  const env = st ? st.envAt(p.pos) : world.envMap
+  p.envNow = env
   const isLocal = p === player
   p.mesh.traverse(o => {
     if (isLocal && !o.isLight && o !== p.mesh) o.layers.set(SELF)
@@ -420,8 +428,15 @@ function dressBodyEnv(p) {
         m.envMapIntensity = 0.9
         m.needsUpdate = true
       }
+      if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null)
     }
   })
+}
+const allBodies = () => [player, ...(match ? [...match.avatars.values(), ...match.bots.values()].map(o => o.player) : [])]
+/** TORUS, high: each body wears the reflection of the stretch it is in. */
+function followEnv() {
+  if (!world.station) return
+  for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
 }
 bodyReady.add(p => { dressBodyEnv(p); warmUp(p) })
 if (player.gunsDone) { dressBodyEnv(player); warmUp(player) } // dressed before this was listening
@@ -797,7 +812,8 @@ async function switchRoom(code) {
  * one is ever added.
  */
 function setArena(map, seed, mode, respawn = true) {
-  const old = arenaObjects, oldEnv = world.envMap
+  const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
+  const retiring = env => env === oldEnv || !!oldStation?.envs?.has(env)
   for (const o of old) scene.remove(o)
   fx.disposeWarm()
   mapKey = applyMap(map)
@@ -807,18 +823,22 @@ function setArena(map, seed, mode, respawn = true) {
   arenaObjects = scene.children.filter(o => !before.includes(o))
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
   const swapEnvOn = root => root?.traverse(o => {
-    for (const m of [o.material ?? []].flat()) if (m.envMap === oldEnv) m.envMap = world.envMap
+    for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
   })
   swapEnvOn(player.mesh)
   if (match) {
     for (const a of match.avatars.values()) swapEnvOn(a.player.mesh)
     for (const b of match.bots.values()) swapEnvOn(b.player.mesh)
   }
-  fx.swapEnv(oldEnv, world.envMap)
+  fx.swapEnv(retiring, world.envMap)
   disposeArena(old)
+  oldStation?.dispose()
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
   applySky()
+  world.station?.light(renderer, arenaObjects)
+  if (world.station || oldStation) for (const p of allBodies()) if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+  applyRatio()
   BR.modeKey = modeKey
   match?.setWorld(world, respawn) // none mid-switchRoom: the next room's Match is built after
   // Out of the old arena. In the game the round's respawn follows at once
@@ -839,6 +859,17 @@ addEventListener('resize', () => {
   bloomPass?.setSize(innerWidth, innerHeight)
   viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
+
+// Too much for this machine (gfx.js RatioSteps): fewer pixels, on the one map
+// that asks for more. The ratio found is kept, for the next time TORUS is up.
+const ratioSteps = new RatioSteps(fullRatio())
+function applyRatio() {
+  const r = world.station ? Math.min(ratioSteps.ratio, fullRatio()) : fullRatio()
+  if (r === renderer.getPixelRatio()) return
+  renderer.setPixelRatio(r)
+  composer?.setPixelRatio(r)
+  bloomPass?.setSize(innerWidth, innerHeight)
+}
 
 // Dev handle: exposed on localhost/solo so tests and local console debugging
 // work unchanged, but kept off globalThis in live public multiplayer rooms.
@@ -897,7 +928,8 @@ renderer.setAnimationLoop(now => {
   // first frame's timestamp can come before the `last` taken when this file
   // ran: a negative step eased the pose the wrong way (a tuck past 1, the gun
   // below low ready) on the start screen's first frame.
-  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000))
+  const gap = now - last
+  const dt = Math.max(0, Math.min(0.05, gap / 1000))
   last = now
   lastDt = dt
 
@@ -924,8 +956,11 @@ renderer.setAnimationLoop(now => {
   }
   updateClock() // the HUD's and the in-game menu's, whichever is up
 
+  if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
+  followEnv()
   BR.preRender?.(dt)
+  world.station?.update(dt, camera, scene.fog, renderer.domElement.height)
   hideUnseenTags()
   if (composer) composer.render()
   else renderer.render(scene, camera)
