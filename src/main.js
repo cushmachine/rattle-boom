@@ -436,11 +436,6 @@ function dressBodyEnv(p) {
   })
 }
 const allBodies = () => [player, ...(match ? [...match.avatars.values(), ...match.bots.values()].map(o => o.player) : [])]
-/** TORUS, high: each body wears the reflection of the stretch it is in. */
-function followEnv() {
-  if (!world.station) return
-  for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
-}
 bodyReady.add(p => { dressBodyEnv(p); warmUp(p) })
 if (player.gunsDone) { dressBodyEnv(player); warmUp(player) } // dressed before this was listening
 combat.fx = fx
@@ -816,7 +811,7 @@ async function switchRoom(code) {
  */
 function setArena(map, seed, mode, respawn = true) {
   const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
-  const retiring = env => env === oldEnv || !!oldStation?.envs?.has(env)
+  const retiring = env => env === oldEnv || oldStation?.envs.has(env)
   for (const o of old) scene.remove(o)
   fx.disposeWarm()
   mapKey = applyMap(map)
@@ -827,14 +822,9 @@ function setArena(map, seed, mode, respawn = true) {
   applySky()
   world.station?.light(renderer, arenaObjects) // before the swap: world.envMap is its to give
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
-  const swapEnvOn = root => root?.traverse(o => {
+  for (const p of allBodies()) p.mesh.traverse(o => {
     for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
   })
-  swapEnvOn(player.mesh)
-  if (match) {
-    for (const a of match.avatars.values()) swapEnvOn(a.player.mesh)
-    for (const b of match.bots.values()) swapEnvOn(b.player.mesh)
-  }
   fx.swapEnv(retiring, world.envMap)
   disposeArena(old)
   oldStation?.dispose()
@@ -961,7 +951,8 @@ renderer.setAnimationLoop(now => {
 
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
-  followEnv()
+  // TORUS, high: each body wears the reflection of the stretch it is in.
+  if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height)
   hideUnseenTags()

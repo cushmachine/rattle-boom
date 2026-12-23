@@ -665,15 +665,6 @@ export class World {
         Math.abs(p.y - o.p.y) < r + o.r + CFG.rockGap &&
         Math.abs(p.z - o.p.z) < r + o.r + CFG.rockGap
 
-    const outline = geo => {
-      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
-      // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
-      // grazing angle the depth test wins and loses along the same line, which
-      // is why they used to render as dashes. Six centimetres on a 15 m rock.
-      wire.scale.setScalar(1.004)
-      return wire
-    }
-
     // The tint, then the turn, off the stream unless given (DEEP's pairs give
     // both, so a rock and its twin match). The turn is drawn only when tilted,
     // so Blocks takes the very same numbers off the stream as before and every
@@ -689,7 +680,14 @@ export class World {
       mesh.userData.convex = true
 
       if (this.station) this.station.stone(mesh, r, turn, tint)
-      else mesh.add(outline(geo))
+      else {
+        const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
+        // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
+        // grazing angle the depth test wins and loses along the same line, which
+        // is why they used to render as dashes. Six centimetres on a 15 m rock.
+        wire.scale.setScalar(1.004)
+        mesh.add(wire)
+      }
 
       this.scene.add(mesh)
       this.stars.push(mesh)

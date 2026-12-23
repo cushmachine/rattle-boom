@@ -27,6 +27,9 @@ const PROUD = 0.05         // m a rail or a frame stands off the wall
 const _c = new THREE.Color()
 const pick = (rng, list) => list[(rng() * list.length) | 0]
 
+/** Which of the ring's n equal stretches p is in, 0 centred on +x. */
+const sector = (p, n) => ((Math.round(Math.atan2(p.z, p.x) / (2 * Math.PI / n)) % n) + n) % n
+
 /** Quads with everything the wall shader reads at each corner. */
 class Sheet {
   constructor() { this.pos = []; this.nrm = []; this.uv = []; this.tan = []; this.sec = []; this.loc = []; this.vary = [] }
@@ -44,7 +47,7 @@ class Sheet {
       const p = pts[i], a = at(p)
       this.pos.push(p.x, p.y, p.z); this.nrm.push(n.x, n.y, n.z); this.uv.push(...uvs[i])
       this.tan.push(T.x, T.y, T.z, w); this.sec.push(...a.sec); this.loc.push(...a.loc)
-      this.vary.push(...(typeof vary === 'function' ? vary(p) : vary))
+      this.vary.push(...vary)
     }
   }
 
@@ -219,10 +222,10 @@ export class Station {
     }
     this.bars.push([P(Ro, co, -Y), P(Ro, co, Y)])
     for (const s of [-1, 1]) sheet.rail(P(Ro, s * (co - 0.2), -Y), P(Ro, s * (co - 0.2), Y), back, 0.16, PROUD, at)
-    const spans = mouth ? [[-Y, -S], [S, Y]] : [[-Y, Y]]
+    const whole = [[-Y, Y]], split = [[-Y, -S], [S, Y]] // round a spoke's mouth
     const next = S > 0 && Math.abs(Math.sin(2 * (th + 2 * half))) < 1e-6
-    for (const [a, b] of mouth || next ? [[-Y, -S], [S, Y]] : [[-Y, Y]]) this.bars.push([P(Ri, ci, a), P(Ri, ci, b)])
-    for (const [a, b] of spans) for (const s of [-1, 1]) sheet.rail(P(Ri, s * (ci - 0.2), a), P(Ri, s * (ci - 0.2), b), r, 0.16, PROUD, at)
+    for (const [a, b] of mouth || next ? split : whole) this.bars.push([P(Ri, ci, a), P(Ri, ci, b)])
+    for (const [a, b] of mouth ? split : whole) for (const s of [-1, 1]) sheet.rail(P(Ri, s * (ci - 0.2), a), P(Ri, s * (ci - 0.2), b), r, 0.16, PROUD, at)
     // The rail each corner bar is held down by, on both of its walls.
     for (const sy of [-1, 1]) {
       const n = V(0, -sy, 0), e = 0.52
@@ -233,11 +236,13 @@ export class Station {
     }
     // Its number, by the seam on the tread, on the hub, and beside each window.
     const no = (k + 24 - Math.round(this.d.gate / (2 * half))) % 24
-    if (!mouth) this._number(no, P(Ro - 0.02, co - 2.6, Y - 2.4), V(0, 1, 0), back, 2.6, at)
-    if (!mouth) this._number(no, P(Ri + 0.02, -ci + 2.4, -Y + 2.4), V(0, 1, 0), r, 2.2, at)
+    if (!mouth) {
+      this._number(no, P(Ro - 0.02, co - 2.6, Y - 2.4), V(0, 1, 0), back, 2.6, at)
+      this._number(no, P(Ri + 0.02, -ci + 2.4, -Y + 2.4), V(0, 1, 0), r, 2.2, at)
+    }
     for (const sy of [-1, 1]) {
       const n = V(0, -sy, 0), R = Ri + 0.6 * W + 1.15
-      this._number(no, P(R, sy * (hw(R) - 2.3), sy * (Y - 0.02)), r.clone().negate(), n, 1.9, at)
+      this._number(no, P(R, sy * (hw(R) - 2.3), sy * (Y - 0.02)), back, n, 1.9, at)
     }
     // Hazard tape round a spoke's mouth.
     if (mouth) for (const sy of [-1, 1]) this._tape(P(Ri + 0.02, -ci + 0.5, sy * (S + 0.75)), P(Ri + 0.02, ci - 0.5, sy * (S + 0.75)), r, 0.3, at)
@@ -317,7 +322,7 @@ export class Station {
 
   /** The corner bars, slimmer than the bare ones were, and the clamps that hold them. */
   _corners(edges) {
-    const { Ri, Y, half } = this.d
+    const { Ri, Y } = this.d
     const bars = this.world._bars(edges, 0.5, CYAN, 0.9)
     tubeMaterial(bars.material)
     this.world._bars(this.bars, 0.12, CYAN, 0.42)
@@ -327,7 +332,7 @@ export class Station {
       const rad = Math.hypot(mid.x, mid.z), ring = Math.abs(Math.abs(mid.y) - Y) < 0.1
       let sheet, at
       if (rad > Ri - 0.5) {
-        const f = this._frame(((Math.round(Math.atan2(mid.z, mid.x) / (2 * half)) % 24) + 24) % 24)
+        const f = this._frame(sector(mid, 24))
         sheet = this.sheets[f.oct]; at = f.at
       } else {
         const alongX = Math.abs(mid.x) > Math.abs(mid.z)
@@ -380,10 +385,9 @@ export class Station {
    * bottom. The wall you land on still runs straight across the top of it.
    */
   gates(gates) {
-    const { Ro, half } = this.d
-    gates.forEach(({ pos, normal, color, w, h }) => {
-      const k = ((Math.round(Math.atan2(pos.z, pos.x) / (2 * half)) % 24) + 24) % 24
-      const { oct, at, P, r, t } = this._frame(k), sheet = this.sheets[oct], back = r.clone().negate()
+    const { Ro } = this.d
+    gates.forEach(({ pos, color }) => {
+      const { oct, at, P, r, t } = this._frame(sector(pos, 24)), sheet = this.sheets[oct], back = r.clone().negate()
       const hw = 4 * (2 * this.d.co / 12), hh = 3 * (2 * this.d.Y / 12)
       this._accent(oct, color, hw - 0.4, hh - 0.4)
       // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
@@ -491,7 +495,7 @@ export class Station {
   stone(mesh, h, turn, tint) {
     this.shapes ??= new Map()
     if (!this.shapes.has(h)) this.shapes.set(h, stoneGeometry(h, tint, this.rng))
-    const probe = this.probes[this._eighth(mesh.position)]
+    const probe = this.probes[sector(mesh.position, 8)]
     probe.stone ??= this._mat('ROCK', probe)
     const look = new THREE.Mesh(this.shapes.get(h), probe.stone)
     if (turn) look.quaternion.copy(turn)
@@ -576,7 +580,6 @@ export class Station {
    * has not been waited for, this waits.
    */
   light(renderer, arena) {
-    const t0 = performance.now()
     if (!this.paint) this.ready(renderer)
     const { black, pmrem } = this
     const art = this.art = this.paint()
@@ -615,14 +618,11 @@ export class Station {
     this.world.envMap = this.probes[0].env // the painted one World made was never drawn
     pmrem.dispose(); cube.dispose(); black.dispose()
     this.black = this.pmrem = this.paint = null
-    this.cost = performance.now() - t0 // ms, for whoever is measuring
   }
-
-  _eighth(p) { return ((Math.round(Math.atan2(p.z, p.x) / (Math.PI / 4)) % 8) + 8) % 8 }
 
   /** The reflection for a body at p. */
   envAt(p) {
-    if (Math.hypot(p.x, p.z) > this.d.Ri - 2) return this.probes[this._eighth(p)].env
+    if (Math.hypot(p.x, p.z) > this.d.Ri - 2) return this.probes[sector(p, 8)].env
     return this.probes[8 + (Math.abs(p.x) > Math.abs(p.z) ? (p.x > 0 ? 0 : 2) : (p.z > 0 ? 1 : 3))].env
   }
 
@@ -637,10 +637,8 @@ export class Station {
 
   /** What main.js's disposeArena cannot see from the scene. */
   dispose() {
-    this.art?.dispose()
+    this.art.dispose()
     for (const rt of this.targets) rt.dispose()
-    this.hidden.dispose()
-    this.targets.length = 0
   }
 }
 

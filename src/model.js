@@ -371,7 +371,7 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         // so the shading lets go and the outline comes up in the side's own colour.
         float far = smoothstep(5.0, 22.0, length(toP));
         vec3 own = outgoingLight / (0.25 + max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)));
-        vec3 lit = outgoingLight * (mix(form, 1.5, far) + fill * 1.0);
+        vec3 lit = outgoingLight * (mix(form, 1.5, far) + fill);
         lit += own * pow(1.0 - nv, 2.5) * mix(0.10, 0.45, far);
         outgoingLight = lit + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(1.8, 0.8, far);
         float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));

@@ -23,8 +23,6 @@ export function tubeMaterial(mat) {
     sh.vertexShader = 'varying vec2 vAcross;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcross = position.xy;')
     sh.fragmentShader = 'varying vec2 vAcross;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.02, 0.40, min(abs(vAcross.x), abs(vAcross.y))));')
   }
-  mat.customProgramCacheKey = () => 'station-tube'
-  return mat
 }
 
 /** Shared by every station material, so a frame sets each once. */
@@ -177,7 +175,7 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
   float s = vLoc.y - abs(vLoc.x);                       // the lit seam at the panel's end
   irradiance += uNeon * 0.20 / (s * s * 2.2 + 0.32);
   vec2 q = abs(vLoc.zw) - uAccentBox;                   // the band or the gate let into this stretch
-  float a = max(length(max(q, 0.0)), 0.0);
+  float a = length(max(q, 0.0));
   irradiance += uAccent * (1.5 / (a * a * 0.8 + 0.9) * smoothstep(16.0, 2.0, a) + vVar.z);
 }
 #endif
@@ -188,9 +186,7 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
   irradiance += uNeon * 1.3 * stNeon(vec2(a, vW.y), vec2(dot(wN.xz, vW.xz) / a, wN.y), uTube.xyz);
 }
 #endif
-#ifdef ST_STENCIL
-  iblIrradiance += vec3(0.0);
-#else
+#ifndef ST_STENCIL
 {
   vec3 fill = textureCubeUV(envMap, stHit(vW, wN) - uProbe, 1.0).rgb;
   iblIrradiance += PI * mix(fill, vec3(dot(fill, vec3(0.3, 0.5, 0.2))), 0.35) * 0.42;
@@ -241,7 +237,6 @@ export function stationMaterial(kind, uniforms, params = {}) {
     Object.assign(sh.uniforms, mat.station)
     const flag = `#define ST_${kind}\n`
     sh.vertexShader = flag + VERT_PARS + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT)
-    const walls = THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '( 0 > 0 )')
     let f = sh.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + ROOM + NEON + HAZE + FRAG_PARS)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + SURFACE)
@@ -250,7 +245,7 @@ export function stationMaterial(kind, uniforms, params = {}) {
       .replace('#include <aomap_fragment>', OCCLUDE)
       .replace('#include <opaque_fragment>', FOG)
       .replace('#include <fog_fragment>', '')
-    if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', walls)
+    if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '( 0 > 0 )'))
     sh.fragmentShader = flag + f
   }
   mat.customProgramCacheKey = () => 'station-' + kind

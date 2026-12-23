@@ -14,7 +14,7 @@ import { canvas2d } from './world.js'
 // piece is; station.js packs a wall out of them, turned and flipped, so the same
 // piece is seldom beside itself.
 
-export const UNIT = 1.5             // m
+const UNIT = 1.5                    // m
 export const SHEET = 8 * UNIT       // m across the sheet
 const N = 2048, U = N / 8           // px, and px to a unit
 
@@ -36,7 +36,7 @@ class Pen {
   fill(path, z, { r = 0.5, m = 0.5, c = null } = {}) {
     this.h.fillStyle = `rgb(${z | 0},${(r * 255) | 0},${(m * 255) | 0})`
     path(this.h); this.h.fill()
-    if (c) { this.c.fillStyle = c; path(this.c); this.c.fill() }
+    if (c) this.ink(path, c)
   }
   /** Paint only: the shape underneath keeps its height. */
   ink(path, c) { this.c.fillStyle = c; path(this.c); this.c.fill() }
@@ -78,12 +78,6 @@ function drawKit() {
     for (let i = 0; i < nx; i++) for (const yy of [y, y + h]) bolt(x + w * i / Math.max(1, nx - 1), yy, s, z)
     for (let i = 1; i < ny - 1; i++) for (const xx of [x, x + w]) bolt(xx, y + h * i / (ny - 1), s, z)
   }
-  const groove = (pts, w, z = GROOVE) => {
-    for (const [g, s] of [[p.h, `rgb(${z},190,50)`], [p.c, INK.black]]) {
-      g.strokeStyle = s; g.lineWidth = w; g.lineJoin = 'miter'
-      g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke()
-    }
-  }
   const slats = (x, y, w, h, n, along = false) => {
     plate(x, y, w, h, { from: PLATE, to: DEEP, edge: 4, r: 0.8, m: 0.3, c: INK.black })
     const span = (along ? w : h) - 12, step = span / n
@@ -100,12 +94,11 @@ function drawKit() {
     for (let i = 0; i < 9; i++) p.ink(cutBox(x + 72 + i * 3, y + 7, 1 + i % 2, 30), INK.black)
   }
   const hazard = (x, y, w, h, s = 26) => {
-    for (const g of [p.c]) {
-      g.save(); cutBox(x, y, w, h)(g); g.clip()
-      g.fillStyle = INK.yellow; g.fillRect(x, y, w, h); g.fillStyle = INK.black
-      for (let i = -h; i < w + h; i += 2 * s) { g.beginPath(); g.moveTo(x + i, y + h); g.lineTo(x + i + s, y + h); g.lineTo(x + i + s + h, y); g.lineTo(x + i + h, y); g.fill() }
-      g.restore()
-    }
+    const g = p.c
+    g.save(); cutBox(x, y, w, h)(g); g.clip()
+    g.fillStyle = INK.yellow; g.fillRect(x, y, w, h); g.fillStyle = INK.black
+    for (let i = -h; i < w + h; i += 2 * s) { g.beginPath(); g.moveTo(x + i, y + h); g.lineTo(x + i + s, y + h); g.lineTo(x + i + s + h, y); g.lineTo(x + i + h, y); g.fill() }
+    g.restore()
   }
   const at = k => { const [x, y, w, h] = MODULES[k]; return [x * U + 7, y * U + 7, w * U - 14, h * U - 14] }
 
@@ -113,7 +106,10 @@ function drawKit() {
     const [x, y, w, h] = at('big')
     plate(x, y, w, h, { cut: 46, edge: 7 })
     plate(x + 60, y + 60, w - 120, h - 120, { from: PLATE, to: UP, cut: 90, edge: 9, c: INK.base, r: 0.34 })
-    groove([[x + 60, y + 640], [x + 380, y + 640], [x + 500, y + 520], [x + w - 60, y + 520]], 9, PLATE - 20)
+    for (const [g, s] of [[p.h, `rgb(${PLATE - 20},190,50)`], [p.c, INK.black]]) { // a groove across it
+      g.strokeStyle = s; g.lineWidth = 9
+      g.beginPath(); g.moveTo(x + 60, y + 640); g.lineTo(x + 380, y + 640); g.lineTo(x + 500, y + 520); g.lineTo(x + w - 60, y + 520); g.stroke()
+    }
     p.ink(shape([[x + 70, y + 650], [x + 384, y + 650], [x + 504, y + 530], [x + w - 70, y + 530], [x + w - 70, y + h - 152], [x + w - 150, y + h - 70], [x + 152, y + h - 70], [x + 70, y + h - 152]]), INK.dark)
     plate(x + 640, y + 620, 230, 230, { from: UP, to: PLATE - 10, cut: 26, edge: 6, c: INK.black, r: 0.6 })
     plate(x + 652, y + 632, 206, 206, { from: PLATE - 10, to: UP + 8, cut: 22, edge: 6, c: INK.pale, r: 0.38 })
