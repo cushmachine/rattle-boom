@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
-import { stationArt, MODULES, SHEET, STONE, STENCIL } from './station-art.js'
+import { stationArt, WHEEL_ART, MODULES, SHEET, STONE, STENCIL } from './station-art.js'
 
 // TORUS, dressed (the high look, src/gfx.js). World._wheel still builds the
 // room: its flat walls and its cubes are what everything lands on, crawls over
@@ -120,8 +120,8 @@ function pack(nu, nv, rng, skip = () => false) {
 }
 
 /** The corners of a module on the sheet, turned as asked. `cut` keeps that much of its length. */
-function sheetUv(name, turn, flip, cut = 1) {
-  const [x, y, w, h] = MODULES[name], e = 1.5 / 2048
+function sheetUv([x, y, w, h], turn, flip, cut = 1) {
+  const e = 1.5 / 2048
   const u0 = x / 8 + e, u1 = (x + w * cut) / 8 - e, v1 = 1 - y / 8 - e, v0 = 1 - (y + h) / 8 + e
   let c = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
   if (flip) c = [c[1], c[0], c[3], c[2]]
@@ -133,29 +133,261 @@ function sheetUv(name, turn, flip, cut = 1) {
 function plate(sheet, S, n, nu, nv, rng, at, skip) {
   for (const m of pack(nu, nv, rng, skip)) {
     const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => S((m.i + a * m.w) / nu, (m.j + b * m.h) / nv))
-    const uv = sheetUv(m.name, (m.w >= m.h ? 0 : 1) + (rng() < 0.5 ? 2 : 0), rng() < 0.5, m.h === 1 ? m.w / 4 : 1)
+    const uv = sheetUv(MODULES[m.name], (m.w >= m.h ? 0 : 1) + (rng() < 0.5 ? 2 : 0), rng() < 0.5, m.h === 1 ? m.w / 4 : 1)
     sheet.quad(pts, n, uv, at, [0.74 + 0.52 * rng(), (rng() - 0.5) * 0.2, 0, rng()])
   }
 }
 
+/**
+ * What the two dressed maps share (TORUS below, BLOCKS in src/hall.js): the
+ * gates, the stencils, the dust, and how it is all painted, lit and freed. This
+ * is what main.js talks to. A map of its own says where its walls are, and has
+ * envAt(p), the reflection for a body at p.
+ */
 export class Station {
-  /** `d`: the wheel's numbers, as World._wheel worked them out. */
-  constructor(world, d) {
+  /** `drawn`: the art it is made of (station-art.js). `air`: what main.js sets the room's lights and fog to. */
+  constructor(world, drawn, air) {
     this.world = world
     this.scene = world.scene
-    this.d = d
+    this.drawn = drawn
+    this.air = air
     this.rng = mulberry32(0x70c05)
     // On the walls and the cubes the game collides with. A ray does not care
     // that a material is not drawn; it does care which side it faces.
     this.hidden = new THREE.MeshBasicMaterial({ visible: false })
-    this.sheets = Array.from({ length: 12 }, () => new Sheet())
-    this.panes = Array.from({ length: 8 }, () => new Sheet())
     this.stencils = new Sheet()
-    this.bars = []        // lit seams, thin
     this.moving = []      // what a reflection must not hold: the stones, the dust
     this.probes = []      // { pos, tube, mats, env }
     this.targets = []     // render targets to free
     this.mats = []
+    shared.uHazeA.value.fromArray(air.haze[0])
+    shared.uHazeB.value.fromArray(air.haze[1])
+  }
+
+  /**
+   * One gate, let INTO the wall: a frame, a step down, a lit border, a second
+   * step, and a sheet of light at the bottom. The wall you land on still runs
+   * straight across the top of it. G(d, x, y) is the point d into the wall and
+   * x, y from its middle; r points into the wall and t along it. All of it is in
+   * units of k metres, but for what stands proud.
+   */
+  _gate(sheet, at, G, r, t, hw, hh, color, k = 1) {
+    const back = r.clone().negate()
+    // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
+    const ring = (a, i, b, j, glow, flat) => {
+      const c = (d, s, x, y) => G(d, x * (hw - s), y * (hh - s))
+      for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) {
+        const n = flat ? back : t.clone().multiplyScalar(-(x0 + x1) / 2).add(V(0, -(y0 + y1) / 2, 0))
+        for (const [p, q] of [[0, 0.5], [0.5, 1]]) {
+          const m = f => [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]
+          sheet.plain([c(a, i, ...m(p)), c(a, i, ...m(q)), c(b, j, ...m(q)), c(b, j, ...m(p))], n, at, glow)
+        }
+      }
+    }
+    ring(0, 0, 0.45, 0, 0.6)
+    ring(0.45, 0, 0.45, 0.45, 1.2, true)
+    ring(0.45, 1.25, 0.45, 1.5, 1.6, true)
+    ring(0.45, 1.5, 1.5, 1.5, 2.2)
+    ring(1.5, 1.5, 1.5, 2.0, 1.4, true)
+    // The frame round it, and lugs at the corners and the middles.
+    for (const s of [-1, 1]) {
+      sheet.rail(G(0, -hw - 0.5, s * (hh + 0.25)), G(0, hw + 0.5, s * (hh + 0.25)), back, 0.5 * k, 0.06, at, 0.3)
+      sheet.rail(G(0, s * (hw + 0.25), -hh), G(0, s * (hw + 0.25), hh), back, 0.5 * k, 0.06, at, 0.3)
+      this._tape(G(-0.065 / k, -hw + 1, s * (hh + 0.25)), G(-0.065 / k, hw - 1, s * (hh + 0.25)), back, 0.24 * k, at)
+    }
+    const lit = new Flat()
+    const side = (x0, y0, x1, y1) => lit.quad([G(0.44, x0, y0), G(0.44, x1, y0), G(0.44, x1, y1), G(0.44, x0, y1)], back)
+    const [a, b] = [0.45, 1.25]
+    side(-hw + a, hh - b, hw - a, hh - a); side(-hw + a, -hh + a, hw - a, -hh + b)
+    side(-hw + a, -hh + b, -hw + b, hh - b); side(hw - b, -hh + b, hw - a, hh - b)
+    this.scene.add(new THREE.Mesh(lit.geometry(), neonMaterial(color)))
+    // Clamps over the lit border, so it is a fitting and not an outline.
+    for (const x of [-0.5, 0, 0.5]) for (const s of [-1, 1]) sheet.block(G(0.4, x * hw, s * (hh - 0.85)), [t, V(0, 1, 0), r], [0.16 * k, 0.46 * k, 0.1 * k], at, 1.2)
+    for (const y of [-0.33, 0.33]) for (const s of [-1, 1]) sheet.block(G(0.4, s * (hw - 0.85), y * hh), [t, V(0, 1, 0), r], [0.46 * k, 0.16 * k, 0.1 * k], at, 1.2)
+
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5) * k, 2 * (hh - 1.5) * k), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5)))
+    field.position.copy(G(1.45, 0, 0))
+    field.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0).cross(back), V(0, 1, 0), back))
+    this.scene.add(field)
+    // The room's light count is fixed, so each gate keeps its lamp: nearer
+    // than on the bare map, where it hung inside the hub, and dimmer.
+    const lamp = new THREE.PointLight(_c.set(color).lerp(new THREE.Color(0xffffff), 0.2), 150 * k * k, 46 * k, 1.8)
+    lamp.position.copy(G(-5, 0, 0))
+    this.scene.add(lamp)
+  }
+
+  _mat(kind, probe, uniforms = {}, params = {}, stone = false) {
+    const mat = stationMaterial(kind, { uProbe: { value: probe.pos }, uTube: { value: probe.tube }, uA: { value: null }, uB: { value: null }, uGrain: { value: null }, ...uniforms }, params)
+    mat.userData.kind = kind
+    mat.userData.stone = stone
+    if (kind !== 'STENCIL') probe.mats.push(mat)
+    this.mats.push(mat)
+    return mat
+  }
+
+  /** Panel number `no`, h metres tall, its middle at c. */
+  _number(no, c, up, n, h, at) {
+    const right = up.clone().cross(n)
+    const x = no % 6, y = (no / 6) | 0, w = h, hh = h / 2
+    const p = (a, b) => c.clone().addScaledVector(right, a * w).addScaledVector(up, b * hh)
+    const u0 = x / STENCIL.cols, u1 = (x + 1) / STENCIL.cols, v1 = 1 - y / STENCIL.rows, v0 = v1 - 1 / STENCIL.rows
+    this.stencils.quad([p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], at)
+  }
+
+  /** Hazard tape from a to b, w wide. */
+  _tape(a, b, n, w, at) {
+    const d = b.clone().sub(a), len = d.length(), s = d.clone().normalize().cross(n).multiplyScalar(w / 2)
+    const long = 12 * w, parts = Math.ceil(len / long)
+    const v0 = 1 - 4.95 / STENCIL.rows, v1 = 1 - 4.05 / STENCIL.rows
+    for (let i = 0; i < parts; i++) {
+      const f0 = i * long / len, f1 = Math.min(1, (i + 1) * long / len), u = (f1 - f0) * len / long
+      const p = a.clone().addScaledVector(d, f0), q = a.clone().addScaledVector(d, f1)
+      this.stencils.quad([p.clone().add(s), q.clone().add(s), q.clone().sub(s), p.clone().sub(s)], n, [[0, v0], [u, v0], [u, v1], [0, v1]], at)
+    }
+  }
+
+  // ------------------------------------------------------------------- the air
+
+  /** A few hundred motes in a box that goes with you, drifting, seen only near by. */
+  _dust() {
+    const n = 420, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
+    for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) at[i * 3 + j] = rng(); seed[i] = rng() }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(at, 3))
+    geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1))
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { ...shared, uSize: { value: 900 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        attribute float seed; uniform float uTime, uSize; varying float vA; varying vec3 vP;
+        void main() {
+          vec3 L = vec3(26.0);
+          vec3 p = position * L + vec3(sin(uTime * 0.11 + seed * 40.0), cos(uTime * 0.09 + seed * 23.0), sin(uTime * 0.07 + seed * 71.0)) * 0.8 + vec3(0.10, 0.05, -0.08) * uTime;
+          p = mod(p - cameraPosition, L) - L * 0.5 + cameraPosition;
+          vec4 v = viewMatrix * vec4(p, 1.0);
+          float d = -v.z;
+          vA = smoothstep(0.6, 2.0, d) * smoothstep(13.0, 6.0, length(v.xyz)) * (0.25 + 0.75 * seed);
+          vP = p;
+          gl_Position = projectionMatrix * v;
+          gl_PointSize = clamp(uSize * (0.010 + 0.014 * seed) / max(d, 0.1), 1.0, 14.0);
+        }`,
+      fragmentShader: HAZE + /* glsl */ `
+        varying float vA; varying vec3 vP;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          gl_FragColor = vec4((stHaze(vP) * 3.0 + 0.05) * vA * smoothstep(1.0, 0.1, r), 1.0);
+          #include <colorspace_fragment>
+        }`,
+    })
+    const dust = this.dust = new THREE.Points(geo, mat)
+    dust.frustumCulled = false
+    this.moving.push(dust)
+    this.scene.add(dust)
+  }
+
+  // ----------------------------------------------------------------- the light
+
+  /**
+   * Ask the driver for every program the station needs, all at once, with a
+   * black reflection standing in for the ones light() will take. It builds them
+   * side by side and off the main thread; the promise is for when it is done.
+   * (Not three's compileAsync: that one throws if a material goes before its
+   * program is in, and bodies are still arriving.)
+   * Needs the scene's lights, which are part of every program.
+   */
+  ready(renderer) {
+    this.black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
+    this.black.texture.mapping = THREE.CubeUVReflectionMapping
+    this.pmrem = new THREE.PMREMGenerator(renderer)
+    for (const p of this.probes) for (const m of p.mats) m.envMap = this.black.texture
+    // Into a target like the game's (main.js compileOffFrame says why).
+    const was = renderer.getRenderTarget()
+    renderer.setRenderTarget(this.black)
+    renderer.clear()
+    renderer.compile(this.scene, new THREE.PerspectiveCamera())
+    this.pmrem.compileCubemapShader()
+    this.paint = stationArt(renderer, this.drawn)
+    renderer.setRenderTarget(was)
+    return new Promise(done => {
+      const look = () => renderer.info.programs.every(p => p.isReady()) ? done() : setTimeout(look, 10)
+      look()
+    })
+  }
+
+  /**
+   * Once the scene's lights are in place (main.js): paint the textures, then
+   * stand a camera in the middle of each piece and take its reflection. The
+   * stones are left out of it. A wall's reflection is put back where the walls
+   * are (station-mat.js stHit), and a stone in it would be smeared along the
+   * hull. So are the lamps you carry: they are wherever you last stood. Dark and
+   * not hidden, for a light gone from the count rebuilds every shader. If ready()
+   * has not been waited for, this waits.
+   */
+  light(renderer, arena) {
+    if (!this.paint) this.ready(renderer)
+    const { black, pmrem } = this
+    const art = this.art = this.paint()
+    for (const m of this.mats) {
+      const s = m.station, stone = m.userData.stone
+      s.uA.value = stone ? art.stoneA : art.kitA
+      s.uB.value = stone ? art.stoneB : m.userData.kind === 'STENCIL' ? art.stencil : art.kitB
+      s.uGrain.value = art.grain
+    }
+
+    const keep = new Set(arena), off = []
+    for (const o of this.scene.children) if (o.visible && !o.isLight && (!keep.has(o) || this.moving.includes(o))) { o.visible = false; off.push(o) }
+    // The neon is drawn at a screen's brightness. A real tube is many times the
+    // plate beside it, and it is that difference that streaks in polished metal,
+    // so for its portrait it is lit as a tube is.
+    const lamps = this.scene.children.filter(o => o.isPointLight && !keep.has(o)).map(o => [o, o.intensity])
+    const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))]
+    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
+    for (const m of lit) m.color.multiplyScalar(HOT)
+    for (const [o] of lamps) o.intensity = 0
+    try {
+      for (const p of this.probes) {
+        eye.position.copy(p.pos)
+        eye.update(renderer, this.scene)
+        const rt = pmrem.fromCubemap(cube.texture)
+        this.targets.push(rt)
+        p.env = rt.texture
+      }
+    } finally {
+      for (const m of lit) m.color.multiplyScalar(1 / HOT)
+      for (const [o, was] of lamps) o.intensity = was
+      for (const o of off) o.visible = true
+    }
+    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
+    this.envs = new Set(this.probes.map(p => p.env))
+    this.world.envMap = this.probes[0].env // the painted one World made was never drawn
+    pmrem.dispose(); cube.dispose(); black.dispose()
+    this.black = this.pmrem = this.paint = null
+  }
+
+  /** Each frame: the clock, and three's own fog (the bodies wear it) coloured like the air ahead. */
+  update(dt, camera, fog, height) {
+    shared.uTime.value = (shared.uTime.value + dt) % 3600
+    this.dust.material.uniforms.uSize.value = height
+    const a = shared.uAmber.value, q = (camera.position.x * a.x + camera.position.z * a.y) / 58
+    const f = THREE.MathUtils.smoothstep(q, -0.55, 0.55)
+    fog.color.copy(shared.uHazeA.value).lerp(_c.copy(shared.uHazeB.value), f)
+  }
+
+  /** What main.js's disposeArena cannot see from the scene. */
+  dispose() {
+    this.art.dispose()
+    for (const rt of this.targets) rt.dispose()
+  }
+}
+
+/** TORUS: the ring in eight pieces, the spokes in four. */
+export class Wheel extends Station {
+  /** `d`: the wheel's numbers, as World._wheel worked them out. */
+  constructor(world, d) {
+    super(world, WHEEL_ART, { near: 4, far: 170, rim: 0x7d8ea0, rimLight: 0.7, haze: [[0.028, 0.075, 0.100], [0.110, 0.070, 0.042]] })
+    this.d = d
+    this.sheets = Array.from({ length: 12 }, () => new Sheet())
+    this.panes = Array.from({ length: 8 }, () => new Sheet())
+    this.bars = []        // lit seams, thin
     for (let i = 0; i < 8; i++) {
       const th = i * Math.PI / 4
       this.probes.push({ pos: V(Math.cos(th) * d.Rc, 0, Math.sin(th) * d.Rc), tube: new THREE.Vector4(d.Ri + 0.15, d.Ro + 0.25, d.Y, 0), mats: [], env: null })
@@ -387,50 +619,10 @@ export class Station {
   gates(gates) {
     const { Ro } = this.d
     gates.forEach(({ pos, color }) => {
-      const { oct, at, P, r, t } = this._frame(sector(pos, 24)), sheet = this.sheets[oct], back = r.clone().negate()
+      const { oct, at, P, r, t } = this._frame(sector(pos, 24))
       const hw = 4 * (2 * this.d.co / 12), hh = 3 * (2 * this.d.Y / 12)
       this._accent(oct, color, hw - 0.4, hh - 0.4)
-      // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
-      const ring = (a, i, b, j, glow, flat) => {
-        const c = (d, s, x, y) => P(Ro + d, x * (hw - s), y * (hh - s))
-        for (const [x0, y0, x1, y1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) {
-          const n = flat ? back : t.clone().multiplyScalar(-(x0 + x1) / 2).add(V(0, -(y0 + y1) / 2, 0))
-          for (const [p, q] of [[0, 0.5], [0.5, 1]]) {
-            const m = f => [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f]
-            sheet.plain([c(a, i, ...m(p)), c(a, i, ...m(q)), c(b, j, ...m(q)), c(b, j, ...m(p))], n, at, glow)
-          }
-        }
-      }
-      ring(0, 0, 0.45, 0, 0.6)
-      ring(0.45, 0, 0.45, 0.45, 1.2, true)
-      ring(0.45, 1.25, 0.45, 1.5, 1.6, true)
-      ring(0.45, 1.5, 1.5, 1.5, 2.2)
-      ring(1.5, 1.5, 1.5, 2.0, 1.4, true)
-      // The frame round it, and lugs at the corners and the middles.
-      for (const s of [-1, 1]) {
-        sheet.rail(P(Ro, -hw - 0.5, s * (hh + 0.25)), P(Ro, hw + 0.5, s * (hh + 0.25)), back, 0.5, 0.06, at, 0.3)
-        sheet.rail(P(Ro, s * (hw + 0.25), -hh), P(Ro, s * (hw + 0.25), hh), back, 0.5, 0.06, at, 0.3)
-        this._tape(P(Ro - 0.065, -hw + 1, s * (hh + 0.25)), P(Ro - 0.065, hw - 1, s * (hh + 0.25)), back, 0.24, at)
-      }
-      const lit = new Flat()
-      const side = (x0, y0, x1, y1) => lit.quad([P(Ro + 0.44, x0, y0), P(Ro + 0.44, x1, y0), P(Ro + 0.44, x1, y1), P(Ro + 0.44, x0, y1)], back)
-      const [a, b] = [0.45, 1.25]
-      side(-hw + a, hh - b, hw - a, hh - a); side(-hw + a, -hh + a, hw - a, -hh + b)
-      side(-hw + a, -hh + b, -hw + b, hh - b); side(hw - b, -hh + b, hw - a, hh - b)
-      this.scene.add(new THREE.Mesh(lit.geometry(), neonMaterial(color)))
-      // Clamps over the lit border, so it is a fitting and not an outline.
-      for (const x of [-0.5, 0, 0.5]) for (const s of [-1, 1]) sheet.block(P(Ro + 0.4, x * hw, s * (hh - 0.85)), [t, V(0, 1, 0), r], [0.16, 0.46, 0.1], at, 1.2)
-      for (const y of [-0.33, 0.33]) for (const s of [-1, 1]) sheet.block(P(Ro + 0.4, s * (hw - 0.85), y * hh), [t, V(0, 1, 0), r], [0.46, 0.16, 0.1], at, 1.2)
-
-      const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5), 2 * (hh - 1.5)), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5)))
-      field.position.copy(P(Ro + 1.45, 0, 0))
-      field.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0).cross(back), V(0, 1, 0), back))
-      this.scene.add(field)
-      // The room's light count is fixed, so each gate keeps its lamp: nearer
-      // than on the bare map, where it hung inside the hub, and dimmer.
-      const lamp = new THREE.PointLight(_c.set(color).lerp(new THREE.Color(0xffffff), 0.2), 150, 46, 1.8)
-      lamp.position.copy(P(Ro - 5, 0, 0))
-      this.scene.add(lamp)
+      this._gate(this.sheets[oct], at, (d, x, y) => P(Ro + d, x, y), r, t, hw, hh, color)
     })
     this._finish()
   }
@@ -456,35 +648,6 @@ export class Station {
     this.sheets = this.panes = this.stencils = null
   }
 
-  _mat(kind, probe, uniforms = {}, params = {}) {
-    const mat = stationMaterial(kind, { uProbe: { value: probe.pos }, uTube: { value: probe.tube }, uA: { value: null }, uB: { value: null }, uGrain: { value: null }, ...uniforms }, params)
-    mat.userData.kind = kind
-    if (kind !== 'STENCIL') probe.mats.push(mat)
-    this.mats.push(mat)
-    return mat
-  }
-
-  /** Panel number `no`, h metres tall, its middle at c. */
-  _number(no, c, up, n, h, at) {
-    const right = up.clone().cross(n)
-    const x = no % 6, y = (no / 6) | 0, w = h, hh = h / 2
-    const p = (a, b) => c.clone().addScaledVector(right, a * w).addScaledVector(up, b * hh)
-    const u0 = x / STENCIL.cols, u1 = (x + 1) / STENCIL.cols, v1 = 1 - y / STENCIL.rows, v0 = v1 - 1 / STENCIL.rows
-    this.stencils.quad([p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], at)
-  }
-
-  /** Hazard tape from a to b, w wide. */
-  _tape(a, b, n, w, at) {
-    const d = b.clone().sub(a), len = d.length(), s = d.clone().normalize().cross(n).multiplyScalar(w / 2)
-    const long = 12 * w, parts = Math.ceil(len / long)
-    const v0 = 1 - 4.95 / STENCIL.rows, v1 = 1 - 4.05 / STENCIL.rows
-    for (let i = 0; i < parts; i++) {
-      const f0 = i * long / len, f1 = Math.min(1, (i + 1) * long / len), u = (f1 - f0) * len / long
-      const p = a.clone().addScaledVector(d, f0), q = a.clone().addScaledVector(d, f1)
-      this.stencils.quad([p.clone().add(s), q.clone().add(s), q.clone().sub(s), p.clone().sub(s)], n, [[0, v0], [u, v0], [u, v1], [0, v1]], at)
-    }
-  }
-
   // ---------------------------------------------------------------- the stones
 
   /**
@@ -496,128 +659,11 @@ export class Station {
     this.shapes ??= new Map()
     if (!this.shapes.has(h)) this.shapes.set(h, stoneGeometry(h, tint, this.rng))
     const probe = this.probes[sector(mesh.position, 8)]
-    probe.stone ??= this._mat('ROCK', probe)
+    probe.stone ??= this._mat('ROCK', probe, {}, {}, true)
     const look = new THREE.Mesh(this.shapes.get(h), probe.stone)
     if (turn) look.quaternion.copy(turn)
     mesh.add(look)
     this.moving.push(mesh)
-  }
-
-  // ------------------------------------------------------------------- the air
-
-  /** A few hundred motes in a box that goes with you, drifting, seen only near by. */
-  _dust() {
-    const n = 420, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
-    for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) at[i * 3 + j] = rng(); seed[i] = rng() }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(at, 3))
-    geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1))
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { ...shared, uSize: { value: 900 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: /* glsl */ `
-        attribute float seed; uniform float uTime, uSize; varying float vA; varying vec3 vP;
-        void main() {
-          vec3 L = vec3(26.0);
-          vec3 p = position * L + vec3(sin(uTime * 0.11 + seed * 40.0), cos(uTime * 0.09 + seed * 23.0), sin(uTime * 0.07 + seed * 71.0)) * 0.8 + vec3(0.10, 0.05, -0.08) * uTime;
-          p = mod(p - cameraPosition, L) - L * 0.5 + cameraPosition;
-          vec4 v = viewMatrix * vec4(p, 1.0);
-          float d = -v.z;
-          vA = smoothstep(0.6, 2.0, d) * smoothstep(13.0, 6.0, length(v.xyz)) * (0.25 + 0.75 * seed);
-          vP = p;
-          gl_Position = projectionMatrix * v;
-          gl_PointSize = clamp(uSize * (0.010 + 0.014 * seed) / max(d, 0.1), 1.0, 14.0);
-        }`,
-      fragmentShader: HAZE + /* glsl */ `
-        varying float vA; varying vec3 vP;
-        void main() {
-          float r = length(gl_PointCoord - 0.5) * 2.0;
-          gl_FragColor = vec4((stHaze(vP) * 3.0 + 0.05) * vA * smoothstep(1.0, 0.1, r), 1.0);
-          #include <colorspace_fragment>
-        }`,
-    })
-    const dust = this.dust = new THREE.Points(geo, mat)
-    dust.frustumCulled = false
-    this.moving.push(dust)
-    this.scene.add(dust)
-  }
-
-  // ----------------------------------------------------------------- the light
-
-  /**
-   * Ask the driver for every program the station needs, all at once, with a
-   * black reflection standing in for the ones light() will take. It builds them
-   * side by side and off the main thread; the promise is for when it is done.
-   * (Not three's compileAsync: that one throws if a material goes before its
-   * program is in, and bodies are still arriving.)
-   * Needs the scene's lights, which are part of every program.
-   */
-  ready(renderer) {
-    this.black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
-    this.black.texture.mapping = THREE.CubeUVReflectionMapping
-    this.pmrem = new THREE.PMREMGenerator(renderer)
-    for (const p of this.probes) for (const m of p.mats) m.envMap = this.black.texture
-    // Into a target like the game's (main.js compileOffFrame says why).
-    const was = renderer.getRenderTarget()
-    renderer.setRenderTarget(this.black)
-    renderer.clear()
-    renderer.compile(this.scene, new THREE.PerspectiveCamera())
-    this.pmrem.compileCubemapShader()
-    this.paint = stationArt(renderer)
-    renderer.setRenderTarget(was)
-    return new Promise(done => {
-      const look = () => renderer.info.programs.every(p => p.isReady()) ? done() : setTimeout(look, 10)
-      look()
-    })
-  }
-
-  /**
-   * Once the scene's lights are in place (main.js): paint the textures, then
-   * stand a camera in the middle of each piece and take its reflection. The
-   * stones are left out of it. A wall's reflection is put back where the walls
-   * are (station-mat.js stHit), and a stone in it would be smeared along the
-   * hull. So are the lamps you carry: they are wherever you last stood. Dark and
-   * not hidden, for a light gone from the count rebuilds every shader. If ready()
-   * has not been waited for, this waits.
-   */
-  light(renderer, arena) {
-    if (!this.paint) this.ready(renderer)
-    const { black, pmrem } = this
-    const art = this.art = this.paint()
-    for (const m of this.mats) {
-      const s = m.station, stone = m.userData.kind === 'ROCK'
-      s.uA.value = stone ? art.stoneA : art.kitA
-      s.uB.value = stone ? art.stoneB : m.userData.kind === 'STENCIL' ? art.stencil : art.kitB
-      s.uGrain.value = art.grain
-    }
-
-    const keep = new Set(arena), off = []
-    for (const o of this.scene.children) if (o.visible && !o.isLight && (!keep.has(o) || this.moving.includes(o))) { o.visible = false; off.push(o) }
-    // The neon is drawn at a screen's brightness. A real tube is many times the
-    // plate beside it, and it is that difference that streaks in polished metal,
-    // so for its portrait it is lit as a tube is.
-    const lamps = this.scene.children.filter(o => o.isPointLight && !keep.has(o)).map(o => [o, o.intensity])
-    const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))]
-    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
-    for (const m of lit) m.color.multiplyScalar(HOT)
-    for (const [o] of lamps) o.intensity = 0
-    try {
-      for (const p of this.probes) {
-        eye.position.copy(p.pos)
-        eye.update(renderer, this.scene)
-        const rt = pmrem.fromCubemap(cube.texture)
-        this.targets.push(rt)
-        p.env = rt.texture
-      }
-    } finally {
-      for (const m of lit) m.color.multiplyScalar(1 / HOT)
-      for (const [o, was] of lamps) o.intensity = was
-      for (const o of off) o.visible = true
-    }
-    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
-    this.envs = new Set(this.probes.map(p => p.env))
-    this.world.envMap = this.probes[0].env // the painted one World made was never drawn
-    pmrem.dispose(); cube.dispose(); black.dispose()
-    this.black = this.pmrem = this.paint = null
   }
 
   /** The reflection for a body at p. */
@@ -626,20 +672,6 @@ export class Station {
     return this.probes[8 + (Math.abs(p.x) > Math.abs(p.z) ? (p.x > 0 ? 0 : 2) : (p.z > 0 ? 1 : 3))].env
   }
 
-  /** Each frame: the clock, and three's own fog (the bodies wear it) coloured like the air ahead. */
-  update(dt, camera, fog, height) {
-    shared.uTime.value = (shared.uTime.value + dt) % 3600
-    this.dust.material.uniforms.uSize.value = height
-    const a = shared.uAmber.value, q = (camera.position.x * a.x + camera.position.z * a.y) / 58
-    const f = THREE.MathUtils.smoothstep(q, -0.55, 0.55)
-    fog.color.copy(shared.uHazeA.value).lerp(_c.copy(shared.uHazeB.value), f)
-  }
-
-  /** What main.js's disposeArena cannot see from the scene. */
-  dispose() {
-    this.art.dispose()
-    for (const rt of this.targets) rt.dispose()
-  }
 }
 
 /** Unlit quads: neon that is not a bar. */

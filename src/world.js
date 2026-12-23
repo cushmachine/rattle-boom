@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
-import { Station } from './station.js'
+import { Wheel } from './station.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -471,7 +471,7 @@ export class World {
     const ci = Ri * Math.tan(half), co = Ro * Math.tan(half)   // half an inner, an outer panel
     const S = CFG.wheelSpokeH / 2                               // half a spoke's height
     const V = (x, y, z) => new THREE.Vector3(x, y, z)
-    const st = this.station = GFX_HIGH ? new Station(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
+    const st = this.station = GFX_HIGH ? new Wheel(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
     const mat = st ? st.hidden : roomMaterial()
     const glass = st ? st.hidden : new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
     this.roomQuads = []

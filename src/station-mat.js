@@ -28,8 +28,8 @@ export function tubeMaterial(mat) {
 /** Shared by every station material, so a frame sets each once. */
 export const shared = {
   uNeon: { value: new THREE.Color() },
-  uHazeA: { value: new THREE.Color(0.028, 0.075, 0.100) },   // cyan's half
-  uHazeB: { value: new THREE.Color(0.110, 0.070, 0.042) },   // amber's
+  uHazeA: { value: new THREE.Color() },   // cyan's half
+  uHazeB: { value: new THREE.Color() },   // amber's
   uAmber: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) }, // which way amber's gate is
   uTime: { value: 0 },
 }

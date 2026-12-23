@@ -16,7 +16,7 @@ import { canvas2d } from './world.js'
 
 const UNIT = 1.5                    // m
 export const SHEET = 8 * UNIT       // m across the sheet
-const N = 2048, U = N / 8           // px, and px to a unit
+export const N = 2048, U = N / 8           // px, and px to a unit
 
 /** [x, y, w, h] in units, y down the canvas. */
 export const MODULES = {
@@ -28,7 +28,7 @@ export const MODULES = {
 const DEEP = 22, GROOVE = 78, PLATE = 128, UP = 158, HIGH = 196
 
 /** Two canvases drawn on as one: height, roughness and bareness on the first, colour on the second. */
-class Pen {
+export class Pen {
   constructor(n) {
     ;[this.hc, this.h] = canvas2d(n)
     ;[this.cc, this.c] = canvas2d(n)
@@ -43,25 +43,22 @@ class Pen {
 }
 
 /** A box with its corners cut, as a path. */
-const cutBox = (x, y, w, h, k = 0) => g => {
+export const cutBox = (x, y, w, h, k = 0) => g => {
   g.beginPath()
   g.moveTo(x + k, y); g.lineTo(x + w - k, y); g.lineTo(x + w, y + k); g.lineTo(x + w, y + h - k)
   g.lineTo(x + w - k, y + h); g.lineTo(x + k, y + h); g.lineTo(x, y + h - k); g.lineTo(x, y + k); g.closePath()
 }
-const disc = (x, y, r) => g => { g.beginPath(); g.arc(x, y, r, 0, 7) }
-const shape = pts => g => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath() }
+export const disc = (x, y, r) => g => { g.beginPath(); g.arc(x, y, r, 0, 7) }
+export const shape = pts => g => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath() }
 
 // Dark paint over steel, cold like the rest of the game, with one worn ochre.
-const INK = {
+export const INK = {
   base: '#51565d', dark: '#30343a', pale: '#73787f', black: '#17191d', steel: '#8d97a3',
   ochre: '#a8651f', white: '#a9b3bd', yellow: '#b98a24',
 }
 
-/** The plating's drawing. Every piece ends in a groove all round, so any two sit together. */
-function drawKit() {
-  const p = new Pen(N)
-  p.fill(cutBox(0, 0, N, N), GROOVE, { r: 0.72, m: 0.2, c: INK.black })
-
+/** What both maps' drawings are drawn with, on Pen p. */
+export function tools(p) {
   // Raised or sunk by `to`, over a sloped edge a few pixels wide.
   const plate = (x, y, w, h, o = {}) => {
     const { from = GROOVE, to = PLATE, cut = 0, edge = 5, r = 0.42, m = 0.55, c = INK.base } = o
@@ -100,6 +97,14 @@ function drawKit() {
     for (let i = -h; i < w + h; i += 2 * s) { g.beginPath(); g.moveTo(x + i, y + h); g.lineTo(x + i + s, y + h); g.lineTo(x + i + s + h, y); g.lineTo(x + i + h, y); g.fill() }
     g.restore()
   }
+  return { plate, bolt, bolts, slats, label, hazard }
+}
+
+/** The plating's drawing. Every piece ends in a groove all round, so any two sit together. */
+function drawKit(p) {
+  p.fill(cutBox(0, 0, N, N), GROOVE, { r: 0.72, m: 0.2, c: INK.black })
+
+  const { plate, bolt, bolts, slats, label, hazard } = tools(p)
   const at = k => { const [x, y, w, h] = MODULES[k]; return [x * U + 7, y * U + 7, w * U - 14, h * U - 14] }
 
   { // one armour slab, stepped, a door in its corner
@@ -217,7 +222,7 @@ function drawKit() {
   return p
 }
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
@@ -373,6 +378,9 @@ function drawStencils() {
   return c
 }
 
+/** TORUS's art. BLOCKS's is in src/hall-art.js, painted by the same shaders. */
+export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG, stencils: drawStencils }
+
 const canvasTex = (c, srgb = false) => {
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -383,9 +391,9 @@ const canvasTex = (c, srgb = false) => {
 /**
  * Asks the driver for the painting's programs, and returns the function that
  * does it: that waits for them if it has to, and gives back the textures with a
- * dispose() that frees every one.
+ * dispose() that frees every one. `drawn` is what to paint: WHEEL_ART's shape.
  */
-export function stationArt(renderer) {
+export function stationArt(renderer, drawn) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null), cam = new THREE.Camera()
   quad.frustumCulled = false
   const shader = (fragmentShader, uniforms = {}) => new THREE.ShaderMaterial({
@@ -393,8 +401,8 @@ export function stationArt(renderer) {
     fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   })
   const kit = shader(KIT_FRAG, { tShape: { value: null }, tInk: { value: null }, uPass: { value: 0 } })
-  const stone = shader(STONE_FRAG, { tHeight: { value: null }, uPass: { value: 0 } })
-  const grain = shader(GRAIN_FRAG), height = shader(HEIGHT_FRAG), all = [kit, grain, height, stone]
+  const stone = shader(drawn.stone, { tHeight: { value: null }, uPass: { value: 0 } })
+  const grain = shader(GRAIN_FRAG), height = shader(drawn.height), all = [kit, grain, height, stone]
   for (const m of all) { quad.material = m; renderer.compile(quad, cam) }
 
   return () => {
@@ -413,7 +421,8 @@ export function stationArt(renderer) {
       return rt.texture
     }
     const was = renderer.getRenderTarget()
-    const pen = drawKit()
+    const pen = new Pen(N)
+    drawn.kit(pen)
     kit.uniforms.tShape.value = canvasTex(pen.hc)
     kit.uniforms.tInk.value = canvasTex(pen.cc, true)
     stone.uniforms.tHeight.value = draw(height, 1024, { type: THREE.HalfFloatType })
@@ -421,7 +430,7 @@ export function stationArt(renderer) {
       kitA: draw(kit, N), kitB: draw(kit, N, { pass: 1, srgb: true }),
       grain: draw(grain, 512),
       stoneA: draw(stone, 1024), stoneB: draw(stone, 1024, { pass: 1, srgb: true }),
-      stencil: canvasTex(drawStencils(), true),
+      stencil: canvasTex(drawn.stencils(), true),
     }
     out.stencil.anisotropy = 8
     renderer.setRenderTarget(was)

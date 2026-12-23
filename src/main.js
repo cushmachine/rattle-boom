@@ -109,24 +109,24 @@ scene.add(rim)
 // count, which would rebuild every lit shader (see the lamp below).
 const roomBackground = scene.background
 function applySky() {
-  const s = world.sky
+  const s = world.sky, air = world.station?.air
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? world.backdrop
   scene.background = outside ? nebula(renderer, outside, IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
-  scene.fog.near = s ? 140 : world.station ? 4 : 90
-  scene.fog.far = s ? 700 : world.station ? 170 : 420
-  hemi.color.set(s ? 0x3b5576 : 0x5b82ab)
+  scene.fog.near = s ? 140 : air?.near ?? 90
+  scene.fog.far = s ? 700 : air?.far ?? 420
+  hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
   hemi.intensity = s ? 1.5 : 1.15
-  key.color.set(s ? 0xfff0dc : 0xd2e4f7)
+  key.color.set(s ? 0xfff0dc : air?.key ?? 0xd2e4f7)
   key.intensity = s ? 2.5 : 2.1
   if (s) key.position.copy(s.sun).multiplyScalar(200)
   else key.position.set(110, 150, 80)
   // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
-  rim.color.set(s ? 0x9a6ad0 : world.station ? 0x7d8ea0 : 0x4d86bd)
-  rim.intensity = s ? 0.9 : world.station ? 0.7 : 1.0
+  rim.color.set(s ? 0x9a6ad0 : air?.rim ?? 0x4d86bd)
+  rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
 }
