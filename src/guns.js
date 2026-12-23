@@ -419,11 +419,11 @@ function disposePrimitiveChildren(g) {
 /**
  * Swap every gun in `guns` (a body's { AR, SNIPER, PISTOL, SHOTGUN }) onto its model,
  * once the file has loaded. A missing file leaves the primitive in place.
- * Only the local player clones gun materials (for main.js fadeBody); remote
- * avatars and bots never fade, so they share the cached template materials.
+ * Every body gets gun materials of its own: main.js fades yours (fadeBody) and
+ * gives each body the reflection of where it is (dressBodyEnv). They share their
+ * programs and textures, and go with the body (model.js disposePlayer).
  */
 export async function dressGuns(guns, player = null) {
-  const cloneMats = player ? player.local !== false : true
   const jobs = Object.entries(guns).map(async ([kind, g]) => {
     const spec = GUN_MODELS[kind]
     if (!spec || g.dressed || player?.disposed) return
@@ -436,14 +436,12 @@ export async function dressGuns(guns, player = null) {
     }
     if (g.dressed || player?.disposed) return
     const holder = tpl.holder.clone(true)
-    if (cloneMats) {
-      g.ownMats ??= []
-      holder.traverse(o => {
-        if (!o.isMesh || !o.material) return
-        const mats = [o.material].flat().map(m => { const c = m.clone(); g.ownMats.push(c); return c })
-        o.material = mats.length === 1 ? mats[0] : mats
-      })
-    }
+    g.ownMats ??= []
+    holder.traverse(o => {
+      if (!o.isMesh || !o.material) return
+      const mats = [o.material].flat().map(m => { const c = m.clone(); g.ownMats.push(c); return c })
+      o.material = mats.length === 1 ? mats[0] : mats
+    })
     disposePrimitiveChildren(g)
     g.root.add(holder)
     g.tip.position.copy(tpl.muzzle)

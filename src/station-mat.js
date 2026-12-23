@@ -1,0 +1,253 @@
+import * as THREE from 'three'
+
+// How the station's surfaces are lit (src/station.js): three's own standard
+// material, with four things put in by hand.
+//
+//   neon      the corner bars, worked out rather than lamped. Each is a long
+//             straight line of light, and what a line gives a point is one
+//             divide, so four of them cost less than one point light and the
+//             light count never moves. It goes through the bumped normal, so an
+//             edge that faces a bar picks it up.
+//   room      a reflection taken from a cube map is the reflection as seen from
+//             where the map was taken, which on a flat wall slides about like a
+//             sticker. The tube is simple enough to intersect (two planes and two
+//             cylinders, or a box in a spoke), so each ray is followed to the
+//             wall it would hit and the map is asked about THAT point.
+//   haze      three's fog, but coloured by which gate's half it is in.
+//   sun       none. The directional lights stand in for a room's glow on every
+//             other map, and in here they came through the hull.
+
+/** Neon as a tube set in a corner: full strength along its middle, a little less where it meets the walls. */
+export function tubeMaterial(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec2 vAcross;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcross = position.xy;')
+    sh.fragmentShader = 'varying vec2 vAcross;\n' + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.02, 0.40, min(abs(vAcross.x), abs(vAcross.y))));')
+  }
+}
+
+/** Shared by every station material, so a frame sets each once. */
+export const shared = {
+  uNeon: { value: new THREE.Color() },
+  uHazeA: { value: new THREE.Color(0.028, 0.075, 0.100) },   // cyan's half
+  uHazeB: { value: new THREE.Color(0.110, 0.070, 0.042) },   // amber's
+  uAmber: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) }, // which way amber's gate is
+  uTime: { value: 0 },
+}
+
+const ROOM = /* glsl */ `
+uniform vec3 uProbe;
+uniform vec4 uTube;   // ring: inner, outer radius, half height, 0. Spoke: half width, reach, half height, 1 along x or 2 along z
+varying vec3 vW;
+vec3 stHit(vec3 p, vec3 r) {
+  float y = abs(r.y) < 1e-4 ? 1e-4 : r.y;
+  float t = ((y > 0.0 ? uTube.z : -uTube.z) - p.y) / y;
+  if (uTube.w < 0.5) {
+    float a = dot(r.xz, r.xz) + 1e-6, b = dot(p.xz, r.xz), k = dot(p.xz, p.xz);
+    float q = b * b - a * (k - uTube.y * uTube.y);
+    t = min(t, (sqrt(max(q, 0.0)) - b) / a);
+    q = b * b - a * (k - uTube.x * uTube.x);
+    if (q > 0.0 && b < 0.0) t = min(t, max((-b - sqrt(q)) / a, 0.0));
+  } else {
+    vec2 h = uTube.w < 1.5 ? uTube.yx : uTube.xy;
+    vec2 d = vec2(abs(r.x) < 1e-4 ? 1e-4 : r.x, abs(r.z) < 1e-4 ? 1e-4 : r.z);
+    vec2 s = (sign(d) * h - p.xz) / d;
+    t = min(t, min(s.x, s.y));
+  }
+  return p + r * max(t, 0.0);
+}
+`
+const NEON = /* glsl */ `
+uniform vec3 uNeon;
+// c: where, across the tube. n: which way it faces, across the tube. The bars
+// stand a hand proud of the corner, which is what lets one light the wall it is on.
+// (Past a few metres it dies faster than a line of light should: at the honest
+// rate four bars washed the whole tube one flat cyan.)
+float stBar(vec2 n, vec2 d) { float q = dot(d, d); return max(dot(n, d), 0.0) / ((q + 0.03) * (1.0 + q * 0.035)); }
+float stNeon(vec2 c, vec2 n, vec3 box) {
+  vec2 a = vec2(box.x + 0.26, box.y - 0.26); float b = box.z - 0.26, e = 0.0;
+  vec2 d;
+  d = vec2(a.x, b) - c;  e += stBar(n, d);
+  d = vec2(a.x, -b) - c; e += stBar(n, d);
+  d = vec2(a.y, b) - c;  e += stBar(n, d);
+  d = vec2(a.y, -b) - c; e += stBar(n, d);
+  return e;
+}
+`
+export const HAZE = /* glsl */ `
+uniform vec3 uHazeA, uHazeB; uniform vec2 uAmber;
+vec3 stHaze(vec3 p) { return mix(uHazeA, uHazeB, smoothstep(-0.55, 0.55, dot(mix(cameraPosition.xz, p.xz, 0.6), uAmber) / 58.0)); }
+`
+
+const VERT_PARS = /* glsl */ `
+attribute vec4 aTan;
+varying vec3 vW, vT, vB; varying vec2 vS;
+#if defined(ST_WALL) || defined(ST_STENCIL)
+  attribute vec4 aSec, aLoc, aVar;
+  varying vec4 vSec, vLoc, vVar;
+#endif
+#ifdef ST_ROCK
+  attribute vec4 aLoc;
+  varying vec4 vLoc;
+#endif
+`
+const VERT = /* glsl */ `
+vW = (modelMatrix * vec4(position, 1.0)).xyz;
+vS = uv;
+vT = (modelViewMatrix * vec4(aTan.xyz, 0.0)).xyz;
+vB = cross(vNormal, vT) * aTan.w;
+#if defined(ST_WALL) || defined(ST_STENCIL)
+  vSec = aSec; vLoc = aLoc; vVar = aVar;
+#endif
+#ifdef ST_ROCK
+  vLoc = aLoc;
+#endif
+`
+
+const FRAG_PARS = /* glsl */ `
+varying vec3 vT, vB; varying vec2 vS;
+uniform sampler2D uA, uB, uGrain;
+#if defined(ST_WALL) || defined(ST_STENCIL)
+  uniform vec3 uAccent; uniform vec2 uAccentBox;
+  varying vec4 vSec, vLoc, vVar;
+#endif
+#ifdef ST_ROCK
+  varying vec4 vLoc;
+#endif
+float stAo = 1.0;
+// Slopes are kept as square roots: eight bits then go where a polished plate
+// needs them, near flat, and its reflections do not break into terraces.
+vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
+`
+
+// The surface: colour, roughness, bareness, slope.
+const SURFACE = /* glsl */ `
+#ifdef ST_WALL
+  vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
+  if (vVar.w < -0.5) { kA = vec4(0.502, 0.502, 0.36, 1.0); kB = vec4(0.052, 0.057, 0.065, 0.75); }  // a rail, a frame: plain metal
+  vec4 gN = texture2D(uGrain, vS * 8.0 + vVar.w);
+  // The same grain again, huge and off the world instead of the plate: it runs
+  // on over the joints, which is what stops the plates reading as tiles.
+  vec4 gF = texture2D(uGrain, vec2(dot(vW, vec3(0.061, 0.043, 0.029)), dot(vW, vec3(-0.023, 0.057, 0.067))));
+  stAo = kA.a;
+  diffuseColor.rgb = kB.rgb * vVar.x * (0.62 + 0.76 * gF.a) * (0.8 + 0.4 * gN.a);
+  metalnessFactor = kB.a;
+  roughnessFactor = clamp(kA.b + vVar.y + (gF.b - 0.5) * 0.55 + (gN.b - 0.5) * 0.16 - 0.12, 0.16, 1.0);
+  vec2 slope = stSlope(kA.rg) + stSlope(gN.rg) * 0.03;
+#endif
+#ifdef ST_ROCK
+  vec4 kA = texture2D(uA, vS), kB = texture2D(uB, vS);
+  vec4 kC = texture2D(uA, vS.yx * 3.7 + 0.31);
+  float rim = smoothstep(0.30, 0.0, vLoc.w - (kB.a - 0.35) * 0.5);   // chipped along the edges, not ruled
+  stAo = kA.a * mix(1.0, kC.a, 0.5);
+  diffuseColor.rgb = kB.rgb * vLoc.rgb * mix(1.25, 2.1, rim);
+  metalnessFactor = 0.12;
+  roughnessFactor = clamp(kA.b + (kC.b - 0.6) * 0.3 + 0.10, 0.45, 1.0);
+  vec2 slope = (kA.rg * 2.0 - 1.0) + (kC.gr * 2.0 - 1.0) * 0.45;   // sampled with u and v swapped, so its slope is too
+#endif
+#ifdef ST_STENCIL
+  vec4 kB = texture2D(uB, vS);
+  vec4 gN = texture2D(uGrain, vW.xy * 0.31 + vW.z * 0.23);
+  diffuseColor.rgb = kB.rgb * 0.62;
+  diffuseColor.a = kB.a * smoothstep(0.34, 0.52, gN.a + 0.12) * 0.72;
+  if (diffuseColor.a < 0.01) discard;
+  vec2 slope = vec2(0.0);
+#endif
+#ifdef ST_GLASS
+  vec2 slope = vec2(0.0);
+#endif
+`
+const NORMAL = /* glsl */ `
+#ifndef ST_GLASS
+  normal = normalize(normalize(vT) * slope.x + normalize(vB) * slope.y + normal * sqrt(max(1.0 - dot(slope, slope), 0.05)));
+  // Bumps finer than a pixel do not go away, they get rougher. Without this
+  // every bolt across the ring twinkled.
+  vec3 dnx = dFdx(normal), dny = dFdy(normal);
+  float spread = clamp(0.5 * (dot(dnx, dnx) + dot(dny, dny)) - 0.004, 0.0, 0.18);
+  roughnessFactor = sqrt(sqrt(min(pow(roughnessFactor, 4.0) + spread, 1.0)));
+#endif
+`
+const LIGHT = /* glsl */ `
+vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
+#if defined(ST_WALL) || defined(ST_STENCIL)
+{
+  irradiance = vec3(dot(irradiance, vec3(0.33))) * vec3(1.0, 1.0, 1.03) * 6.8;  // a grey working light, so the paint keeps its colour
+  irradiance += uNeon * stNeon(vSec.xy, vec2(dot(wN.xz, vSec.zw), wN.y), uTube.w < 0.5 ? uTube.xyz : vec3(-uTube.x, uTube.x, uTube.z));
+  float s = vLoc.y - abs(vLoc.x);                       // the lit seam at the panel's end
+  irradiance += uNeon * 0.20 / (s * s * 2.2 + 0.32);
+  vec2 q = abs(vLoc.zw) - uAccentBox;                   // the band or the gate let into this stretch
+  float a = length(max(q, 0.0));
+  irradiance += uAccent * (1.5 / (a * a * 0.8 + 0.9) * smoothstep(16.0, 2.0, a) + vVar.z);
+}
+#endif
+#ifdef ST_ROCK
+{
+  float a = length(vW.xz);
+  irradiance = mix(irradiance, vec3(dot(irradiance, vec3(0.33))), 0.6) * 0.7;
+  irradiance += uNeon * 1.3 * stNeon(vec2(a, vW.y), vec2(dot(wN.xz, vW.xz) / a, wN.y), uTube.xyz);
+}
+#endif
+#ifndef ST_STENCIL
+{
+  vec3 fill = textureCubeUV(envMap, stHit(vW, wN) - uProbe, 1.0).rgb;
+  iblIrradiance += PI * mix(fill, vec3(dot(fill, vec3(0.3, 0.5, 0.2))), 0.35) * 0.42;
+  vec3 wR = reflect(normalize(vW - cameraPosition), wN);
+  vec3 at = stHit(vW, wR);
+  // What is close to the plate is sharp in it, what is far is smeared.
+  float near = clamp(distance(at, vW) / max(distance(at, uProbe), 1.0), 0.35, 1.0);
+  radiance += textureCubeUV(envMap, at - uProbe, material.roughness * mix(1.0, near, 0.7)).rgb * envMapIntensity;
+}
+#endif
+`
+const OCCLUDE = /* glsl */ `
+  reflectedLight.indirectDiffuse *= stAo;
+  reflectedLight.directDiffuse *= mix(1.0, stAo, 0.6);
+  #ifdef ST_WALL
+    reflectedLight.directSpecular *= stAo * 0.12;   // the gates' lamps are a point, and gates are not
+  #endif
+  reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), stAo, material.roughness);
+`
+// Before the tone mapping and the encoding, which happen here when there is no
+// composer to do them (main.js): both are about light, not about screen values.
+const FOG = /* glsl */ `
+#include <opaque_fragment>
+{
+  // Nothing on a wall may reach the bloom's threshold (main.js): a tube caught
+  // full in the polish is a highlight, not a lamp.
+  float l = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor.rgb /= 1.0 + max(l - 0.30, 0.0) * 1.5;
+}
+#ifdef USE_FOG
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, stHaze(vW)
+  #ifdef ST_GLASS
+    * 0.0
+  #endif
+  , smoothstep(fogNear, fogFar, vFogDepth));
+#endif
+`
+
+/**
+ * One of the station's materials. `kind` is WALL, ROCK, GLASS or STENCIL;
+ * `uniforms` are the material's own, on top of the shared ones. Its textures live
+ * in `mat.station`, not on the material: they are the station's to free.
+ */
+export function stationMaterial(kind, uniforms, params = {}) {
+  const mat = new THREE.MeshStandardMaterial(params)
+  mat.station = { ...shared, ...uniforms }
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, mat.station)
+    const flag = `#define ST_${kind}\n`
+    sh.vertexShader = flag + VERT_PARS + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT)
+    let f = sh.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + ROOM + NEON + HAZE + FRAG_PARS)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + SURFACE)
+      .replace('#include <normal_fragment_maps>', NORMAL)
+      .replace('#include <lights_fragment_maps>', LIGHT)
+      .replace('#include <aomap_fragment>', OCCLUDE)
+      .replace('#include <opaque_fragment>', FOG)
+      .replace('#include <fog_fragment>', '')
+    if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '( 0 > 0 )'))
+    sh.fragmentShader = flag + f
+  }
+  mat.customProgramCacheKey = () => 'station-' + kind
+  return mat
+}

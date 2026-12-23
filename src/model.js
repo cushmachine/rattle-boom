@@ -309,9 +309,29 @@ export function setTint(player, color) {
 /** Teach a material to multiply its bright texels by a uniform colour. */
 export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
   mt.userData.tint = uniform
-  mt.onBeforeCompile = sh => {
-    sh.uniforms.uTint = uniform
-    sh.fragmentShader = 'uniform vec3 uTint;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+  wear(mt)
+}
+
+/**
+ * Light the suit, which its model says is unlit (TORUS on the high look):
+ * `env` is a PMREM reflection of the room round it (station.js envAt), or null
+ * to take it off again. There is no normal or roughness map to go on, only the
+ * paint, so the paint stands in for both: what is painted darker is lower and
+ * duller. Most of the suit's own brightness is kept. It is the brightest thing
+ * on the ring, and that is how you find each other.
+ *
+ * Kept off userData, which three copies through JSON and would serialise the
+ * texture with it.
+ */
+export function armShine(mt, env) {
+  if (mt.shine && env) { mt.shine.value = env; return } // a uniform: no new program
+  if (!mt.shine && !env) return
+  mt.shine = env ? { value: env } : null
+  wear(mt)
+  mt.needsUpdate = true
+}
+
+const TINTED = `#include <map_fragment>
       {
         // Colourise, not multiply: the plates are a pale, low-saturation tan,
         // and tan times cyan is grey. Their brightness keeps the shading and
@@ -320,9 +340,63 @@ export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
         float on = step(0.001, distance(uTint, vec3(1.0)));
         vec3 dyed = mix(diffuseColor.rgb, lum * uTint, 0.9);
         diffuseColor.rgb = mix(diffuseColor.rgb, dyed, on * smoothstep(0.035, 0.14, lum));
-      }`)
+      }`
+
+const SHINE_VERT = `#include <fog_vertex>
+      vShineP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vShineN = transformedNormal;`
+const SHINE_PARS = `
+      uniform sampler2D uShine;
+      varying vec3 vShineP, vShineN;
+      float shineL(vec2 uv) { return sqrt(dot(texture2D(map, uv).rgb, vec3(0.3, 0.6, 0.1))); }
+      #include <cube_uv_reflection_fragment>
+`
+const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
+      {
+        vec3 N = normalize(vShineN) * (gl_FrontFacing ? 1.0 : -1.0);
+        N = normalize((vec4(N, 0.0) * viewMatrix).xyz);
+        vec3 toP = vShineP - cameraPosition, I = normalize(toP);
+        // The paint as relief: its slope across the screen, laid on the surface.
+        vec3 px = dFdx(vShineP), py = dFdy(vShineP), r1 = cross(py, N), r2 = cross(N, px);
+        float det = dot(px, r1), h = shineL(vMapUv);
+        vec2 dh = vec2(shineL(vMapUv + dFdx(vMapUv)), shineL(vMapUv + dFdy(vMapUv))) - h;
+        dh = clamp(dh, -0.25, 0.25) * 0.016;
+        N = normalize(abs(det) * N - sign(det) * (dh.x * r1 + dh.y * r2));
+        float nv = clamp(dot(-I, N), 0.0, 1.0);
+        float plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
+        float F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough) * pow(1.0 - nv, 4.0);
+        vec3 fill = textureCubeUV(uShine, N, 1.0).rgb;
+        float form = 0.62 + 0.34 * nv + 0.24 * clamp(dot(N, normalize(vec3(0.3, 0.8, 0.2))), -0.6, 1.0);
+        // Up close it is lit like the room. Across the room it is a mark to find,
+        // so the shading lets go and the outline comes up in the side's own colour.
+        float far = smoothstep(5.0, 22.0, length(toP));
+        vec3 own = outgoingLight / (0.25 + max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)));
+        vec3 lit = outgoingLight * (mix(form, 1.5, far) + fill);
+        lit += own * pow(1.0 - nv, 2.5) * mix(0.10, 0.45, far);
+        outgoingLight = lit + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(1.8, 0.8, far);
+        float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+        outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
+      }`
+
+/** The suit's shader, with whatever it has on. */
+function wear(mt) {
+  const tint = mt.userData.tint, shine = mt.shine
+  if (!tint && !shine) { delete mt.onBeforeCompile; delete mt.customProgramCacheKey; return }
+  mt.onBeforeCompile = sh => {
+    if (tint) {
+      sh.uniforms.uTint = tint
+      sh.fragmentShader = 'uniform vec3 uTint;\n' + sh.fragmentShader.replace('#include <map_fragment>', TINTED)
+    }
+    if (shine) {
+      sh.uniforms.uShine = shine
+      const { width, height } = shine.value.image, mip = Math.log2(height) - 2
+      sh.vertexShader = 'varying vec3 vShineP, vShineN;\n' + sh.vertexShader.replace('#include <fog_vertex>', SHINE_VERT)
+      sh.fragmentShader = `#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ${1 / width}\n#define CUBEUV_TEXEL_HEIGHT ${1 / height}\n#define CUBEUV_MAX_MIP ${mip.toFixed(1)}\n` +
+        sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>' + SHINE_PARS)
+          .replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', SHINE)
+    }
   }
-  mt.customProgramCacheKey = () => 'team-tint'
+  mt.customProgramCacheKey = () => (tint ? 'team-tint' : 'suit') + (shine ? '-shine' : '')
 }
 
 /** Loose name match: first `names` entry that any clip contains. */

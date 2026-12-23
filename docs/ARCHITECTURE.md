@@ -72,6 +72,16 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
 - **Per-material IBL:** Room walls skip `scene.environment` (which would compile `USE_ENVMAP` into full-screen wall shaders); only rocks, weapons, and suits sample the procedural cube `envMap`.
 - **First-draw freeze mitigation (`src/main.js`, `src/fx.js`):** WebGL/Metal stalls when compiling new material + blend + render-target pipelines on first draw. Whenever a body finishes loading (`bodyReady` in `src/model.js`), the client uploads textures, compiles every material off the frame, and pre-renders an offscreen warmup copy with every weapon and corpse state against the composer's buffer.
 
+### Graphics levels (`src/gfx.js`)
+
+`?gfx=low|high`, else high on a desktop and low where `IS_MOBILE`. **Low** is the original look and code path. **High** changes TORUS only: `World._wheel` builds the same walls, cubes, quads and gates, gives the collision meshes a material that is not drawn, and a `Station` (`src/station.js`) draws over them. Nothing of the station's is in `world.surfaces` or `world.roomQuads`, it stands at most 6 cm into the crawlable space (the corners behind the neon aside), and it takes its randomness from its own fixed `mulberry32`, never from `world.rng`.
+
+- **Plating (`src/station-art.js`):** one 12 m sheet of modules is drawn flat on a canvas (height, roughness, bareness, colour), and shaders turn it once into slope/roughness/occlusion and colour maps with mipmaps. `station.js` packs each wall out of the modules, turned, flipped and shaded apart. Stone and the close-up grain are painted the same way.
+- **Light (`src/station-mat.js`):** three's standard material, patched. The corner bars are worked out per pixel as lines of light instead of being lamps, so the scene's light count never changes. The directional lights are left out of the walls. Wall output is held under the bloom threshold.
+- **Reflections:** `Station.light()` takes twelve cube maps once (eight round the ring, four in the spokes), with the neon lit hotter than it is drawn. A wall follows its reflected ray to the wall it would hit and samples that point, so reflections stay put on flat plate. Bodies wear the nearest one (`main.js` `dressBodyEnv`), and the suit, which the model marks unlit, is lit by `armShine` in `src/model.js`.
+- **Load and switching:** at boot `Station.ready()` asks for all the programs at once and waits for them off the main thread; a map change in place does the same and blocks. `Station.dispose()` frees the baked textures and reflections, which `disposeArena` cannot find from the scene.
+- **Too slow:** `RatioSteps` lowers the pixel ratio (2, 1.5, 1) after two slow windows running, on TORUS only and only while playing. A step that did not help is taken back and is the last. `tools/gfx-check.mjs` checks it.
+
 ---
 
 ## 6. Console Dev Handle

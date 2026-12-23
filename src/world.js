@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
+import { GFX_HIGH } from './gfx.js'
+import { Station } from './station.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -48,6 +50,7 @@ export class World {
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
+    this.station = null      // TORUS on the high look: what is drawn over the walls (station.js)
     this._room()
     this._environment() // after _room: it paints the gates
     this._stars()
@@ -468,8 +471,9 @@ export class World {
     const ci = Ri * Math.tan(half), co = Ro * Math.tan(half)   // half an inner, an outer panel
     const S = CFG.wheelSpokeH / 2                               // half a spoke's height
     const V = (x, y, z) => new THREE.Vector3(x, y, z)
-    const mat = roomMaterial()
-    const glass = new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
+    const st = this.station = GFX_HIGH ? new Station(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
+    const mat = st ? st.hidden : roomMaterial()
+    const glass = st ? st.hidden : new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
     this.roomQuads = []
     const wall = (polys, n, uvOf, m = mat) => {
       const mesh = new THREE.Mesh(polyGeometry(polys, n, uvOf), m)
@@ -541,15 +545,19 @@ export class World {
         edges.push([V(x0, -S, z), V(x0, S, z)])                              // the junction's corners
       }
     }
-    this._bars(edges, 0.7)
-    this._axisMarks(Ri, Ro, Y, W, co)
+    if (st) st.build(edges)
+    else {
+      this._bars(edges, 0.7)
+      this._axisMarks(Ri, Ro, Y, W, co)
+    }
 
     const gate = th => V(Math.cos(th), 0, Math.sin(th))
     this.gates = [CFG.wheelGate, CFG.wheelGate + Math.PI].map((th, i) => ({
       pos: gate(th).multiplyScalar(Ro - 0.8), normal: gate(th).negate(),
       color: i ? AMBER : CYAN, w: 0.55 * W, h: 0.5 * CFG.wheelHeight,
     }))
-    this._gates(this.gates)
+    if (st) st.gates(this.gates)
+    else this._gates(this.gates)
     this._starfield()
     this.backdrop = NEBULA.clone()
   }
@@ -604,6 +612,7 @@ export class World {
     mesh.frustumCulled = false
     mesh.userData.neon = true
     this.scene.add(mesh)
+    return mesh
   }
 
 
@@ -664,18 +673,21 @@ export class World {
       placed.push({ p, r })
       const geo = cubeGeometry(r, turn, tint, rng)
 
-      const mesh = new THREE.Mesh(geo, rockMat)
+      const mesh = new THREE.Mesh(geo, this.station?.hidden ?? rockMat)
       mesh.position.copy(p)
       // An OUTER bound: spawn probes read it.
       mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
-      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
-      // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
-      // grazing angle the depth test wins and loses along the same line, which
-      // is why they used to render as dashes. Six centimetres on a 15 m rock.
-      wire.scale.setScalar(1.004)
-      mesh.add(wire)
+      if (this.station) this.station.stone(mesh, r, turn, tint)
+      else {
+        const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
+        // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
+        // grazing angle the depth test wins and loses along the same line, which
+        // is why they used to render as dashes. Six centimetres on a 15 m rock.
+        wire.scale.setScalar(1.004)
+        mesh.add(wire)
+      }
 
       this.scene.add(mesh)
       this.stars.push(mesh)
@@ -1915,7 +1927,7 @@ function devStones() {
 
 // ------------------------------------------------------------------ textures
 
-function canvas2d(n) {
+export function canvas2d(n) {
   const c = document.createElement('canvas')
   c.width = c.height = n
   return [c, c.getContext('2d')]
@@ -2011,7 +2023,7 @@ function inWheel(p, m) {
  * Unlit neon at its own colour (boost < 1 dims it). Every neon colour stays
  * under the bloom threshold in main.js, so the bars read crisp, not hazy.
  */
-function neonMaterial(hex, boost = 1) {
+export function neonMaterial(hex, boost = 1) {
   const c = new THREE.Color(hex)
   c.multiplyScalar(boost)
   return new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false })
