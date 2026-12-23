@@ -80,7 +80,7 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
 - **Light (`src/station-mat.js`):** three's standard material, patched. The corner bars are worked out per pixel as lines of light instead of being lamps, so the scene's light count never changes. The directional lights are left out of the walls. Wall output is held under the bloom threshold.
 - **Reflections:** `Station.light()` takes twelve cube maps once (eight round the ring, four in the spokes), with the neon lit hotter than it is drawn. A wall follows its reflected ray to the wall it would hit and samples that point, so reflections stay put on flat plate. Bodies wear the nearest one (`main.js` `followEnv`), and the suit, which the model marks unlit, is lit by `armShine` in `src/model.js`.
 - **Load and switching:** at boot `Station.ready()` asks for all the programs at once and waits for them off the main thread; a map change in place does the same and blocks. `Station.dispose()` frees the baked textures and reflections, which `disposeArena` cannot find from the scene.
-- **Too slow:** `RatioSteps` lowers the pixel ratio (2, 1.5, 1) after two slow windows running, on TORUS only and only while playing. It never goes back up, and it stops if a step did not help. `tools/gfx-check.mjs` checks it.
+- **Too slow:** `RatioSteps` lowers the pixel ratio (2, 1.5, 1) after two slow windows running, on TORUS only and only while playing. A step that did not help is taken back and is the last. `tools/gfx-check.mjs` checks it.
 
 ---
 

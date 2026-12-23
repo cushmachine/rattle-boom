@@ -20,7 +20,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `asset-check.mjs` — Verifies every pilot model clip's tracks end together, so a loop never plays its stride and then stands still.
 
 ### Graphics Checks (Node 22+, no browser; runs in CI)
-- `gfx-check.mjs` — Verifies when the high look steps its pixel ratio down on a slow machine (`src/gfx.js`): never for a blip or in the menu, never back up, never past a step that did not help.
+- `gfx-check.mjs` — Verifies when the high look steps its pixel ratio down on a slow machine (`src/gfx.js`): never for a blip or in the menu, back up only to undo a step that did not help, which is then the last.
 
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
 - `avatar-check.mjs` — Verifies how other players' bodies are drawn: hidden and unshootable after 3 s without a snapshot, never drawn between death spot and spawn, and reset at a round start or new arena.

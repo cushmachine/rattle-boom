@@ -571,7 +571,9 @@ export class Station {
    * stand a camera in the middle of each piece and take its reflection. The
    * stones are left out of it. A wall's reflection is put back where the walls
    * are (station-mat.js stHit), and a stone in it would be smeared along the
-   * hull. If ready() has not been waited for, this waits.
+   * hull. So are the lamps you carry: they are wherever you last stood. Dark and
+   * not hidden, for a light gone from the count rebuilds every shader. If ready()
+   * has not been waited for, this waits.
    */
   light(renderer, arena) {
     const t0 = performance.now()
@@ -590,18 +592,24 @@ export class Station {
     // The neon is drawn at a screen's brightness. A real tube is many times the
     // plate beside it, and it is that difference that streaks in polished metal,
     // so for its portrait it is lit as a tube is.
+    const lamps = this.scene.children.filter(o => o.isPointLight && !keep.has(o)).map(o => [o, o.intensity])
     const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))]
-    for (const m of lit) m.color.multiplyScalar(HOT)
     const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
-    for (const p of this.probes) {
-      eye.position.copy(p.pos)
-      eye.update(renderer, this.scene)
-      const rt = pmrem.fromCubemap(cube.texture)
-      this.targets.push(rt)
-      p.env = rt.texture
+    for (const m of lit) m.color.multiplyScalar(HOT)
+    for (const [o] of lamps) o.intensity = 0
+    try {
+      for (const p of this.probes) {
+        eye.position.copy(p.pos)
+        eye.update(renderer, this.scene)
+        const rt = pmrem.fromCubemap(cube.texture)
+        this.targets.push(rt)
+        p.env = rt.texture
+      }
+    } finally {
+      for (const m of lit) m.color.multiplyScalar(1 / HOT)
+      for (const [o, was] of lamps) o.intensity = was
+      for (const o of off) o.visible = true
     }
-    for (const m of lit) m.color.multiplyScalar(1 / HOT)
-    for (const o of off) o.visible = true
     for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
     this.envs = new Set(this.probes.map(p => p.env))
     this.world.envMap = this.probes[0].env // the painted one World made was never drawn
@@ -712,7 +720,8 @@ function stoneGeometry(h, tint, rng) {
       pos.push(p.x, p.y, p.z); nrm.push(sm.x, sm.y, sm.z)
       const [a, b] = turned ? [rows[j], -rows[i]] : [rows[i], rows[j]]
       uv.push(a / STONE + u0, b / STONE + v0)
-      if (turned) tan.push(-B.x || 0, -B.y || 0, -B.z || 0, 1); else tan.push(T.x, T.y, T.z, 1)
+      // The way u runs. cross(N, T) is B and cross(N, B) is -T, so v runs the shader's way with w = 1 in both.
+      tan.push(...(turned ? B : T), 1)
       loc.push(col.r, col.g, col.b, edge)
     }
     for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {

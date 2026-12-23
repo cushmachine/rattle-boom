@@ -5,7 +5,7 @@ import { CLASSES } from './combat.js'
 import { MODES } from './match.js'
 import { choice } from './prefs.js'
 import { setFeedbackUser } from './feedback.js'
-import { preserveMobileParam } from './mobile.js'
+import { preserveParams } from './mobile.js'
 
 /** A class key: ?class=, else this browser's last pick, else Assault. */
 export const classPref = choice('rattleboom.class', CLASSES, 'assault')
@@ -34,7 +34,7 @@ function goRoom(code, map = null, mode = null) {
   // Only a NEW room needs to be told; an existing one already has its own.
   if (map) u.searchParams.set('map', map)
   if (mode) u.searchParams.set('mode', mode)
-  preserveMobileParam(u)
+  preserveParams(u)
   location.href = u
 }
 
@@ -248,7 +248,7 @@ export async function joinFromLocation() {
 export function leaveRoom() {
   const u = new URL(location.href)
   u.search = ''
-  preserveMobileParam(u)
+  preserveParams(u)
   location.href = u
 }
 

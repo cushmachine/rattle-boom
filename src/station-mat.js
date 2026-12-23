@@ -144,7 +144,7 @@ const SURFACE = /* glsl */ `
   diffuseColor.rgb = kB.rgb * vLoc.rgb * mix(1.25, 2.1, rim);
   metalnessFactor = 0.12;
   roughnessFactor = clamp(kA.b + (kC.b - 0.6) * 0.3 + 0.10, 0.45, 1.0);
-  vec2 slope = (kA.rg * 2.0 - 1.0) + (kC.rg * 2.0 - 1.0) * 0.45;
+  vec2 slope = (kA.rg * 2.0 - 1.0) + (kC.gr * 2.0 - 1.0) * 0.45;   // sampled with u and v swapped, so its slope is too
 #endif
 #ifdef ST_STENCIL
   vec4 kB = texture2D(uB, vS);
@@ -210,7 +210,10 @@ const OCCLUDE = /* glsl */ `
   #endif
   reflectedLight.indirectSpecular *= computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), stAo, material.roughness);
 `
+// Before the tone mapping and the encoding, which happen here when there is no
+// composer to do them (main.js): both are about light, not about screen values.
 const FOG = /* glsl */ `
+#include <opaque_fragment>
 {
   // Nothing on a wall may reach the bloom's threshold (main.js): a tube caught
   // full in the polish is a highlight, not a lamp.
@@ -245,7 +248,8 @@ export function stationMaterial(kind, uniforms, params = {}) {
       .replace('#include <normal_fragment_maps>', NORMAL)
       .replace('#include <lights_fragment_maps>', LIGHT)
       .replace('#include <aomap_fragment>', OCCLUDE)
-      .replace('#include <fog_fragment>', FOG)
+      .replace('#include <opaque_fragment>', FOG)
+      .replace('#include <fog_fragment>', '')
     if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', walls)
     sh.fragmentShader = flag + f
   }

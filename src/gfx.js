@@ -16,11 +16,11 @@ export const GFX_HIGH = asked === 'high' || (asked !== 'low' && !IS_MOBILE)
  * the frame it wants one, and null on every other. Resizing the targets is all a
  * step costs: no shader and no wall is rebuilt.
  *
- * It only ever goes down, so it cannot flap. It looks at whole windows of time
- * and wants two slow ones running, so a kill, a load or a tab coming back is not
- * a slow machine. And a step that bought nothing is the last one taken: then the
- * pixels were not what was slow (a 30 Hz screen, a busy processor), and going on
- * would blur the game for nothing.
+ * It looks at whole windows of time and wants two slow ones running, so a kill, a
+ * load or a tab coming back is not a slow machine. A step that bought nothing is
+ * taken back, and is the last: then the pixels were not what was slow (a 30 Hz
+ * screen, a busy processor), and the game would be blurred for nothing. That is
+ * the only way up, so it cannot flap.
  */
 export class RatioSteps {
   constructor(top, { steps = [1.5, 1], slow = 24, window = 2500, rest = 1500, gain = 0.93 } = {}) {
@@ -28,7 +28,7 @@ export class RatioSteps {
     this.left = steps.filter(r => r < top)
     Object.assign(this, { slow, window, rest, gain })
     this.hold = rest
-    this.was = null // the window that asked for the last step
+    this.was = null // the last step, until it is judged: { mean, ratio } before it
     this._clear()
   }
 
@@ -36,7 +36,7 @@ export class RatioSteps {
 
   /** `ms` since the last frame, and whether anyone is playing it. */
   frame(ms, playing = true) {
-    if (!this.left.length) return null
+    if (!this.left.length && !this.was) return null
     // A frame longer than this is a hidden tab or a load, not a frame rate.
     if (!playing || !(ms > 0) || ms > 400) { this._clear(); this.hold = this.rest; return null }
     if (this.hold > 0) { this.hold -= ms; return null }
@@ -44,16 +44,17 @@ export class RatioSteps {
     if (ms > this.slow) this.over++
     if (this.t < this.window) return null
     const mean = this.t / this.n, slow = this.over > this.n * 0.6
-    if (this.was !== null) {
-      const helped = mean < this.was * this.gain
+    if (this.was) {
+      const { mean: before, ratio } = this.was
       this.was = null
-      if (!helped) { this.left = []; return null }
+      if (mean >= before * this.gain) { this.left = []; return (this.ratio = ratio) }
+      if (!this.left.length) return null
     }
     const bad = slow ? this.bad + 1 : 0
     this._clear()
     this.bad = bad
     if (bad < 2) return null
-    this.was = mean
+    this.was = { mean, ratio: this.ratio }
     this.bad = 0
     this.hold = this.rest
     return (this.ratio = this.left.shift())

@@ -9,7 +9,7 @@ import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
 import { wireMenu, joinFromLocation, wireLoadout, wireRoom, wireInGame, layoutRoom, connectRoom, newRoomCode, enter, setEnterHandler, classPref, modePref } from './lobby.js'
-import { IS_MOBILE, MOBILE_GRAPHICS, preserveMobileParam } from './mobile.js'
+import { IS_MOBILE, MOBILE_GRAPHICS, preserveParams } from './mobile.js'
 import { RatioSteps } from './gfx.js'
 import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
@@ -781,7 +781,7 @@ async function switchRoom(code) {
   const u = new URL(location.href)
   u.search = ''
   u.searchParams.set('room', net.code)
-  preserveMobileParam(u)
+  preserveParams(u)
   history.replaceState(history.state, '', u)
   setArena(net.map, net.seed, net.mode)
   combat.revive()

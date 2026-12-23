@@ -28,11 +28,14 @@ const detected = detectMobile()
 export const IS_MOBILE = detected.isMobile
 
 /**
- * Copy an explicit `?mobile` dev flag across in-app room URL navigations
- * (CREATE ROOM / JOIN / LEAVE). No-op whenever `?mobile` is absent.
+ * Copy an explicit `?mobile` dev flag or `?gfx` level (src/gfx.js) across in-app
+ * room URL navigations (CREATE ROOM / JOIN / LEAVE / SWITCH). No-op for either
+ * one that is absent.
  */
-export function preserveMobileParam(url) {
+export function preserveParams(url) {
   if (detected.forced !== null) url.searchParams.set('mobile', detected.forced)
+  const gfx = new URLSearchParams(location.search).get('gfx')
+  if (gfx) url.searchParams.set('gfx', gfx)
   return url
 }
 
