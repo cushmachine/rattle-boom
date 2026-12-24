@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { Station, Sheet, Flat, sheetUv, V, PROUD } from './station.js'
-import { shared } from './station-mat.js'
 import { HALL_ART, PIECES, CAST } from './hall-art.js'
 import { CFG } from './config.js'
 
@@ -40,8 +39,8 @@ export class Hall extends Station {
       near: 6, far: 330, haze: [toward(CYAN), toward(AMBER)],
       hemi: lamp.clone().lerp(new THREE.Color(0x9fb0c4), 0.5), key: lamp.clone().lerp(white, 0.5), rim: lamp, rimLight: 0.6,
     })
-    shared.uAmber.value.set(0, 1) // amber's gate is on +z
-    shared.uMark.value = 2
+    this.wears.uAmber.set(0, 1) // amber's gate is on +z
+    this.wears.uMark = 2
     const H = this.H = CFG.roomHalf
     this.grid = [-0.6, -0.2, 0.2, 0.6].map(f => f * H)   // where the ribs run
     // Three pieces of room, one at each gate and the middle, each with a
@@ -82,9 +81,10 @@ export class Hall extends Station {
   // ----------------------------------------------------------------- the walls
 
   /** The six walls, and the bars in their corners. `edges`: the corners World lights. */
-  build(edges) {
-    for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) this._wall(axis, s)
+  *build(edges) {
+    for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) { this._wall(axis, s); yield }
     for (const e of edges) this._cove(...e)
+    yield
     this._dust()
   }
 
@@ -253,7 +253,7 @@ export class Hall extends Station {
     }
   }
 
-  gates(gates) {
+  *gates(gates) {
     for (const { pos, normal, color } of gates) {
       const end = pos.z < 0 ? 0 : 2, k = GATE.k, r = normal.clone().negate(), t = V(1, 0, 0), c = r.clone().multiplyScalar(this.H)
       const chart = this.charts[4 + end / 2]
@@ -265,7 +265,8 @@ export class Hall extends Station {
         this.lamps.push({ p: V((i / 2.5 - 1) * GATE.w * 0.85, (j / 1.5 - 1) * GATE.h * 0.8, pos.z).addScaledVector(normal, 1.6), n: normal, color: glow, power: 120, beam: 1, soft: 30 })
       }
     }
-    this._finish()
+    yield
+    yield* this._finish()
   }
 
   /**
@@ -273,12 +274,13 @@ export class Hall extends Station {
    * two of them meeting at a rib was a step in the light. The blocks and the
    * bodies wear the nearest.
    */
-  _finish() {
-    this.probes.forEach((p, i) => {
+  *_finish() {
+    for (const [i, p] of this.probes.entries()) {
       this.scene.add(new THREE.Mesh(this.sheets[i].geometry(), this._wear('WALL', this.probes[1], p.accent)))
       p.steel = this._wear('WALL', p, null, {}, false, true)
       p.cast = this._wear('WALL', p, null, {}, true)
-    })
+      yield
+    }
     const lamp = neonMaterial(LAMP, 0.84), dead = neonMaterial(0x23262a) // 0.84: white stays under the bloom's threshold
     for (const [flat, mat] of [[this.on, lamp], [this.off, dead]]) this.scene.add(new THREE.Mesh(flat.geometry(), mat))
     const marks = block => this._wear('STENCIL', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, false, block)
@@ -333,19 +335,8 @@ export class Hall extends Station {
 
   // ----------------------------------------------------------------- the light
 
-  ready(renderer) {
-    this._map(renderer)
-    return super.ready(renderer)
-  }
-
-  light(renderer, arena) {
-    if (!this.paint) this.ready(renderer)
-    this.bake()
-    super.light(renderer, arena)
-  }
-
   /**
-   * The light map, made ready to draw: bake() does it. One instance a lamp, each
+   * The light map, made ready, and what draws it. One instance a lamp, each
    * the whole map over again and added to what is there, so any number of lamps
    * is one draw call. Into two targets: how much light, and how much from where.
    */
@@ -393,7 +384,7 @@ export class Hall extends Station {
     this.lit.uLit.value = map.textures[0]; this.lit.uDir.value = map.textures[1]
     const into = f => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(map); f(); renderer.setRenderTarget(was) }
     into(() => renderer.compile(mesh, cam))
-    this.bake = () => { into(() => { renderer.clear(); renderer.render(mesh, cam) }); geo.dispose(); mat.dispose() }
+    return { draw: () => into(() => { renderer.clear(); renderer.render(mesh, cam) }), done: () => { geo.dispose(); mat.dispose() } }
   }
 
   update(dt, camera, fog, height, lamp) {

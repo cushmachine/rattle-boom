@@ -3,6 +3,7 @@ import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
 import { stationArt, WHEEL_ART, MODULES, SHEET, STONE } from './station-art.js'
+import { compileEach, fence } from './slices.js'
 
 // TORUS, dressed (the high look, src/gfx.js). World._wheel still builds the
 // room: its flat walls and its cubes are what everything lands on, crawls over
@@ -26,6 +27,8 @@ const HOT = 5              // how much brighter the neon is in a reflection than
 export const PROUD = 0.05         // m a rail or a frame stands off the wall
 const _c = new THREE.Color()
 const pick = (rng, list) => list[(rng() * list.length) | 0]
+
+const put = vals => { for (const k in vals) { const u = shared[k]; if (u.value.copy) u.value.copy(vals[k]); else u.value = vals[k] } }
 
 /** Which of the ring's n equal stretches p is in, 0 centred on +x. */
 const sector = (p, n) => ((Math.round(Math.atan2(p.z, p.x) / (2 * Math.PI / n)) % n) + n) % n
@@ -160,8 +163,19 @@ export class Station {
     this.probes = []      // { pos, tube, mats, env }
     this.targets = []     // render targets to free
     this.mats = []
-    shared.uHazeA.value.fromArray(air.haze[0])
-    shared.uHazeB.value.fromArray(air.haze[1])
+    // Its numbers for the uniforms every station material shares: put there
+    // when it goes on screen (wear), and not before.
+    this.wears = { uHazeA: new THREE.Color().fromArray(air.haze[0]), uHazeB: new THREE.Color().fromArray(air.haze[1]), uAmber: new THREE.Vector2(), uMark: 0 }
+  }
+
+  /** On screen from now on. */
+  wear() { put(this.wears) }
+
+  /** Run `fn` as if it were, and give the shared uniforms back: for drawing one that is not up yet. */
+  wearing(fn) {
+    const was = Object.fromEntries(Object.keys(this.wears).map(k => [k, shared[k].value.clone?.() ?? shared[k].value]))
+    this.wear()
+    try { return fn() } finally { put(was) }
   }
 
   /**
@@ -287,80 +301,76 @@ export class Station {
   // ----------------------------------------------------------------- the light
 
   /**
-   * Ask the driver for every program the station needs, all at once, with a
-   * black reflection standing in for the ones light() will take. It builds them
-   * side by side and off the main thread; the promise is for when it is done.
+   * Everything it is drawn with, once its geometry and the scene's lights are in
+   * (main.js): programs, textures, reflections. In pieces, like World.build: it
+   * may be left at any `yield`, and one that gives a function would rather not be
+   * taken up again until that says true, or it waits for the driver.
+   *
+   * Every program is asked for at once, with a black reflection standing in for
+   * the ones to come; the driver builds them side by side and off the main thread.
    * (Not three's compileAsync: that one throws if a material goes before its
    * program is in, and bodies are still arriving.)
-   * Needs the scene's lights, which are part of every program.
-   */
-  ready(renderer) {
-    this.black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
-    this.black.texture.mapping = THREE.CubeUVReflectionMapping
-    this.pmrem = new THREE.PMREMGenerator(renderer)
-    for (const p of this.probes) for (const m of p.mats) m.envMap = this.black.texture
-    // Into a target like the game's (main.js compileOffFrame says why).
-    const was = renderer.getRenderTarget()
-    renderer.setRenderTarget(this.black)
-    renderer.clear()
-    renderer.compile(this.scene, new THREE.PerspectiveCamera())
-    this.pmrem.compileCubemapShader()
-    this.paint = stationArt(renderer, this.drawn)
-    renderer.setRenderTarget(was)
-    return new Promise(done => {
-      const look = () => renderer.info.programs.every(p => p.isReady()) ? done() : setTimeout(look, 10)
-      look()
-    })
-  }
-
-  /**
-   * Once the scene's lights are in place (main.js): paint the textures, then
-   * stand a camera in the middle of each piece and take its reflection. The
+   *
+   * Then a camera stands in the middle of each piece and takes its reflection. The
    * stones are left out of it. A wall's reflection is put back where the walls
    * are (station-mat.js stHit), and a stone in it would be smeared along the
    * hull. So are the lamps you carry: they are wherever you last stood. Dark and
-   * not hidden, for a light gone from the count rebuilds every shader. If ready()
-   * has not been waited for, this waits.
+   * not hidden, for a light gone from the count rebuilds every shader.
    */
-  light(renderer, arena) {
-    if (!this.paint) this.ready(renderer)
-    const { black, pmrem } = this
-    const art = this.art = this.paint()
-    for (const m of this.mats) {
-      const s = m.station, stone = m.userData.stone
-      s.uA.value = stone ? art.stoneA : art.kitA
-      s.uB.value = stone ? art.stoneB : m.userData.kind === 'STENCIL' ? art.stencil : art.kitB
-      s.uGrain.value = art.grain
-    }
+  *bake(renderer, arena) {
+    const black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
+    black.texture.mapping = THREE.CubeUVReflectionMapping
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
+    const map = this._map?.(renderer) // BLOCKS's light map
+    try {
+      for (const p of this.probes) for (const m of p.mats) m.envMap = black.texture
+      renderer.setRenderTarget(black)
+      renderer.clear()
+      yield* compileEach(renderer, this.scene, black)
+      renderer.setRenderTarget(black)
+      pmrem.compileCubemapShader()
+      pmrem._setSize(PROBE); pmrem._allocateTargets().dispose(); pmrem._compileMaterial(pmrem._blurMaterial) // or it is built as the first reflection is blurred
+      const art = this.art = yield* stationArt(renderer, this.drawn)
+      map?.draw()
+      for (const m of this.mats) {
+        const s = m.station, stone = m.userData.stone
+        s.uA.value = stone ? art.stoneA : art.kitA
+        s.uB.value = stone ? art.stoneB : m.userData.kind === 'STENCIL' ? art.stencil : art.kitB
+        s.uGrain.value = art.grain
+      }
+      for (const p of this.probes) {
+        yield fence(renderer)
+        this._portrait(arena, () => {
+          eye.position.copy(p.pos)
+          eye.update(renderer, this.scene)
+        })
+        const rt = pmrem.fromCubemap(cube.texture)
+        this.targets.push(rt)
+        p.env = rt.texture
+      }
+    } finally { pmrem.dispose(); cube.dispose(); black.dispose(); map?.done() }
+    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
+    this.envs = new Set(this.probes.map(p => p.env))
+    this.world.envMap = this.probes[0].env // the painted one World made was never drawn
+  }
 
+  /** Run `take` with only what belongs in a reflection to be seen. */
+  _portrait(arena, take) {
     const keep = new Set(arena), off = []
     for (const o of this.scene.children) if (o.visible && !o.isLight && (!keep.has(o) || this.moving.includes(o))) { o.visible = false; off.push(o) }
     // The neon is drawn at a screen's brightness. A real tube is many times the
     // plate beside it, and it is that difference that streaks in polished metal,
     // so for its portrait it is lit as a tube is.
     const lamps = this.scene.children.filter(o => o.isPointLight && !keep.has(o)).map(o => [o, o.intensity])
-    const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))]
-    const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
-    for (const m of lit) m.color.multiplyScalar(HOT)
+    const lit = [...new Set(arena.filter(o => o.isMesh && o.material.isMeshBasicMaterial && o.material.visible).map(o => o.material))].map(m => [m, m.color.clone()])
+    for (const [m] of lit) m.color.multiplyScalar(HOT)
     for (const [o] of lamps) o.intensity = 0
-    try {
-      for (const p of this.probes) {
-        eye.position.copy(p.pos)
-        eye.update(renderer, this.scene)
-        const rt = pmrem.fromCubemap(cube.texture)
-        this.targets.push(rt)
-        p.env = rt.texture
-      }
-    } finally {
-      for (const m of lit) m.color.multiplyScalar(1 / HOT)
+    try { take() } finally {
+      for (const [m, was] of lit) m.color.copy(was)
       for (const [o, was] of lamps) o.intensity = was
       for (const o of off) o.visible = true
     }
-    for (const p of this.probes) for (const m of p.mats) { m.envMap = p.env; m.envMapIntensity = { ROCK: 1, GLASS: 0.35 }[m.userData.kind] ?? 1.8 }
-    this.envs = new Set(this.probes.map(p => p.env))
-    this.world.envMap = this.probes[0].env // the painted one World made was never drawn
-    pmrem.dispose(); cube.dispose(); black.dispose()
-    this.black = this.pmrem = this.paint = null
   }
 
   /** Each frame: the clock, and three's own fog (the bodies wear it) coloured like the air ahead. */
@@ -374,7 +384,7 @@ export class Station {
 
   /** What main.js's disposeArena cannot see from the scene. */
   dispose() {
-    this.art.dispose()
+    this.art?.dispose()
     for (const rt of this.targets) rt.dispose()
   }
 }
@@ -396,19 +406,20 @@ export class Wheel extends Station {
       const th = i * Math.PI / 2, R = (d.Ri + d.ci) / 2
       this.probes.push({ pos: V(Math.cos(th) * R, 0, Math.sin(th) * R), tube: new THREE.Vector4(d.ci, d.Ri, d.S, i % 2 ? 2 : 1), mats: [], env: null })
     }
-    shared.uMark.value = 0
-    shared.uAmber.value.set(Math.cos(d.gate + Math.PI), Math.sin(d.gate + Math.PI))
-    shared.uNeon.value.set(CYAN).lerp(_c.set(0xffffff), 0.12).multiplyScalar(9)
+    this.wears.uAmber.set(Math.cos(d.gate + Math.PI), Math.sin(d.gate + Math.PI))
+    this.wears.uNeon = new THREE.Color(CYAN).lerp(_c.set(0xffffff), 0.12).multiplyScalar(9)
   }
 
   // ------------------------------------------------------------------ the room
 
   /** Everything but the gates and the stones. `edges`: the corners World lights. */
-  build(edges) {
+  *build(edges) {
     const { N } = this.d
-    for (let k = 0; k < N; k++) this._panel(k)
+    for (let k = 0; k < N; k++) { this._panel(k); yield }
     if (this.d.S > 0) this._spokes()
+    yield
     this._corners(edges)
+    yield
     this._bands()
     this._dust()
   }
@@ -617,7 +628,7 @@ export class Wheel extends Station {
    * frame, a step down, a lit border, a second step, and a sheet of light at the
    * bottom. The wall you land on still runs straight across the top of it.
    */
-  gates(gates) {
+  *gates(gates) {
     const { Ro } = this.d
     gates.forEach(({ pos, color }) => {
       const { oct, at, P, r, t } = this._frame(sector(pos, 24))
@@ -625,24 +636,25 @@ export class Wheel extends Station {
       this._accent(oct, color, hw - 0.4, hh - 0.4)
       this._gate(this.sheets[oct], at, (d, x, y) => P(Ro + d, x, y), r, t, hw, hh, color)
     })
-    this._finish()
+    yield* this._finish()
   }
 
   /** The geometry is in: meshes, each piece with a material of its own. */
-  _finish() {
+  *_finish() {
     const add = (sheet, mat) => {
       const m = new THREE.Mesh(sheet.geometry(), mat)
       this.scene.add(m)
       return m
     }
-    this.probes.forEach((p, i) => {
+    for (const [i, p] of this.probes.entries()) {
       p.accent ??= { color: new THREE.Color(0), box: new THREE.Vector2(0, 0) }
       add(this.sheets[i], this._mat('WALL', p, { uAccent: { value: p.accent.color.clone().multiplyScalar(4) }, uAccentBox: { value: p.accent.box } }))
       if (i < 8) {
         const glass = this._mat('GLASS', p, {}, { color: 0x000000, roughness: 0.1, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
         this.moving.push(add(this.panes[i], glass))
       }
-    })
+      yield
+    }
     const paint = this._mat('STENCIL', this.probes[0], { uAccent: { value: new THREE.Color(0) }, uAccentBox: { value: new THREE.Vector2(0, 0) } },
       { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     add(this.stencils, paint)

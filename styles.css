@@ -716,6 +716,8 @@ body.intermission :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side
   border-color: var(--accent); background: #1a283d;
   box-shadow: inset 0 0 0 1px var(--accent), 0 0 16px rgba(255, 179, 71, .2);
 }
+#intermission #immaps button:disabled { cursor: default; }
+#intermission #immaps button:disabled:not(.on, .lead):hover { background: #0b1422; border-color: #24364c; }
 #intermission #immaps button .mtop { width: 100%; display: flex; align-items: center; gap: 5px; }
 #intermission #immaps button kbd {
   font: inherit; font-size: 10px; width: 16px; height: 16px; display: grid; place-items: center; flex: none;

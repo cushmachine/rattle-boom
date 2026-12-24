@@ -197,6 +197,16 @@ export function applyMap(name) {
   return key
 }
 
+/**
+ * Run `fn` with another map's numbers in CFG, and put back what was there: for
+ * building the next arena while this one is still being played (src/ahead.js).
+ */
+export function withMap(name, fn) {
+  const was = Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, CFG[k]]))
+  applyMap(name)
+  try { return fn() } finally { Object.assign(CFG, was) }
+}
+
 export const mapFromLocation = () => pref.fromLocation('map')
 export const savedMap = pref.saved
 export const saveMap = pref.save

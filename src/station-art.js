@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { canvas2d } from './world.js'
+import { fence, takeUp } from './slices.js'
 
 // What the station is made of (src/station.js): one sheet of plating, a grain
 // for the close-ups, a stone and a sheet of stencils.
@@ -392,11 +393,12 @@ const canvasTex = (c, srgb = false) => {
 }
 
 /**
- * Asks the driver for the painting's programs, and returns the function that
- * does it: that waits for them if it has to, and gives back the textures with a
- * dispose() that frees every one. `drawn` is what to paint: WHEEL_ART's shape.
+ * Paints it, in pieces (Station.bake): asks the driver for its programs, waits for
+ * them and whatever else was asked for before it, and returns the textures, with a
+ * dispose() that frees every one. Left half way, it frees them itself. `drawn` is
+ * what to paint: WHEEL_ART's shape.
  */
-export function stationArt(renderer, drawn) {
+export function* stationArt(renderer, drawn) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null), cam = new THREE.Camera()
   quad.frustumCulled = false
   const shader = (fragmentShader, uniforms = {}) => new THREE.ShaderMaterial({
@@ -408,40 +410,50 @@ export function stationArt(renderer, drawn) {
   const grain = shader(GRAIN_FRAG), height = shader(drawn.height), all = [kit, grain, height, stone]
   for (const m of all) { quad.material = m; renderer.compile(quad, cam) }
 
-  return () => {
-    const made = []
-    const draw = (mat, size, { pass = 0, srgb = false, type = THREE.UnsignedByteType } = {}) => {
-      const rt = new THREE.WebGLRenderTarget(size, size, {
-        type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
-        wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
-        colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace,
-      })
-      if (mat.uniforms.uPass) mat.uniforms.uPass.value = pass
-      quad.material = mat
-      renderer.setRenderTarget(rt)
-      renderer.render(quad, cam)
-      made.push(rt)
-      return rt.texture
-    }
-    const was = renderer.getRenderTarget()
-    const pen = new Pen(N)
+  const made = [], canvases = []
+  let out = null
+  const draw = (mat, size, { pass = 0, srgb = false, type = THREE.UnsignedByteType } = {}) => {
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
+      colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace,
+    })
+    if (mat.uniforms.uPass) mat.uniforms.uPass.value = pass
+    quad.material = mat
+    renderer.setRenderTarget(rt)
+    renderer.render(quad, cam)
+    made.push(rt)
+    return rt.texture
+  }
+  const upload = (c, srgb) => { const t = canvasTex(c, srgb); canvases.push(t); renderer.initTexture(t); return t }
+  const free = () => { for (const t of made) t.dispose() }
+  try {
+    yield* takeUp(renderer)
+    const pen = new Pen(N), got = {}
     drawn.kit(pen)
-    kit.uniforms.tShape.value = canvasTex(pen.hc)
-    kit.uniforms.tInk.value = canvasTex(pen.cc, true)
+    yield
+    kit.uniforms.tShape.value = upload(pen.hc)
+    yield fence(renderer)
+    kit.uniforms.tInk.value = upload(pen.cc, true)
+    yield fence(renderer)
     stone.uniforms.tHeight.value = draw(height, 1024, { type: THREE.HalfFloatType })
-    const out = {
-      kitA: draw(kit, N), kitB: draw(kit, N, { pass: 1, srgb: true }),
-      grain: draw(grain, 512),
-      stoneA: draw(stone, 1024), stoneB: draw(stone, 1024, { pass: 1, srgb: true }),
-      stencil: canvasTex(drawn.stencils(), true),
-    }
-    out.stencil.anisotropy = 8
-    renderer.setRenderTarget(was)
-    kit.uniforms.tShape.value.dispose(); kit.uniforms.tInk.value.dispose()
+    for (const [name, ...how] of [
+      ['kitA', kit, N], ['kitB', kit, N, { pass: 1, srgb: true }], ['grain', grain, 512],
+      ['stoneA', stone, 1024], ['stoneB', stone, 1024, { pass: 1, srgb: true }],
+    ]) { yield fence(renderer); got[name] = draw(...how) }
+    yield fence(renderer)
+    got.stencil = canvasTex(drawn.stencils(), true)
+    got.stencil.anisotropy = 8
+    made.push(got.stencil)
+    renderer.initTexture(got.stencil)
     made.shift().dispose() // the stone's height
+    out = got
+    out.dispose = free
+    return out
+  } finally {
+    if (!out) free()
+    for (const t of canvases) t.dispose()
     for (const m of all) m.dispose()
     quad.geometry.dispose()
-    out.dispose = () => { for (const rt of made) rt.dispose(); out.stencil.dispose() }
-    return out
   }
 }
