@@ -122,6 +122,7 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
+  if (own) return lightOwn(s, { hemi, key, rim })
   hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
   hemi.intensity = s ? 1.5 : 1.15
@@ -134,6 +135,16 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
+}
+// Dressed, DEEP is colder and far darker, and a body in it is lit by the same
+// three things as its rock (src/quarry.js), only not left as black as rock is:
+// a hard white sun, the nebula's violet for a rim, the planet's blue from below.
+function lightOwn(s, { hemi, key, rim }) {
+  hemi.color.set(0x33406e); hemi.groundColor.set(0x24449a); hemi.intensity = 1.3
+  key.color.set(0xdcecff); key.intensity = 2.7
+  key.position.copy(s.sun).multiplyScalar(200)
+  rim.color.set(0x8a4cff); rim.intensity = 1.5
+  rim.position.copy(s.nebula).multiplyScalar(200)
 }
 const rig = { scene, hemi, key, rim }
 applySky(world)

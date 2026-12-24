@@ -45,7 +45,10 @@ varying vec3 vDir;
 ${NOISE3}
 vec3 clouds(vec3 d) {
   ${GAS}
-  return col * 0.72;
+  // Graded for here, and here alone: deeper, its rose gone to violet, and black where it is thin.
+  float l = dot(col, vec3(0.30, 0.45, 0.25));
+  col = mix(col, vec3(0.42, 0.20, 1.0) * l * 1.6, 0.42) * vec3(0.72, 0.86, 1.0);
+  return col * (0.40 + 0.60 * smoothstep(0.0, 0.22, l)) * 0.44;
 }
 void main() {
   vec3 d = normalize(vDir), c = clouds(d);
@@ -56,18 +59,18 @@ void main() {
   float w = mix(0.10, 0.20, pow(heart, 4.0)), glow = exp(-h * h / (w * w)) * mix(0.30, 1.0, pow(heart, 2.5));
   float lumps = 0.72 + 0.55 * fbm(d * 4.5 + 11.0) + 0.25 * fbm(d * 13.0);
   float lane = smoothstep(-0.05, 0.45, fbm(d * vec3(3.4) + 1.1 * fbm(d * 2.0 + 5.0) + 30.0) + 0.42 * exp(-h * h / (w * w * 0.10)) - 0.10);
-  vec3 galaxy = mix(vec3(0.42, 0.52, 0.80), vec3(1.0, 0.80, 0.58), smoothstep(0.2, 0.95, glow * heart)) * glow * lumps;
-  galaxy *= 1.0 - lane * vec3(0.72, 0.80, 0.88) * smoothstep(0.02, 0.30, glow);
-  c += max(galaxy, 0.0) * 0.10 * mix(0.35, 1.0, away);
+  vec3 galaxy = mix(vec3(0.16, 0.30, 0.80), vec3(0.46, 0.40, 0.95), smoothstep(0.2, 0.95, glow * heart)) * glow * lumps;
+  galaxy *= 1.0 - lane * vec3(0.90, 0.88, 0.82) * smoothstep(0.02, 0.30, glow);
+  c += max(galaxy, 0.0) * 0.075 * mix(0.25, 1.0, away);
 
   // The dust in the rings' plane, which we are just above: bright along its edge, thinning below, and brighter toward the sun.
   float y = dot(d, uAxis), below = max(-y, 0.0);
   float band = exp(-below * 6.5) * smoothstep(0.03, -0.035, y + 0.010 * fbm(d * 3.0 + 40.0));
   float bands = 0.70 + 0.30 * snoise(vec3(1.0 / (below + 0.045), 0.0, 1.0)) * smoothstep(0.0, 0.05, below);
   float drift = 0.75 + 0.6 * fbm(d * vec3(2.2) + 70.0);
-  c += vec3(0.74, 0.62, 0.50) * band * bands * drift * (0.048 + 0.08 * pow(max(dot(d, uSun), 0.0), 5.0));
+  c += vec3(0.34, 0.42, 0.90) * band * bands * drift * (0.030 + 0.08 * pow(max(dot(d, uSun), 0.0), 5.0));
 
-  c += vec3(0.0026, 0.0034, 0.0058) * (0.6 + 0.9 * smoothstep(-0.4, 0.5, fbm(d * 1.4 + 50.0)));
+  c += vec3(0.0011, 0.0016, 0.0036) * (0.6 + 0.9 * smoothstep(-0.4, 0.5, fbm(d * 1.4 + 50.0)));
   c += (fract(sin(dot(d.xy + d.zx * 1.7, vec2(1271.1, 3117.7))) * 43758.5453) - 0.5) * 0.0011;
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }`
@@ -86,8 +89,8 @@ float level(vec3 p) {
   float calm = smoothstep(0.97, 0.80, abs(y));
   e += 0.0200 * snoise(p * vec3(5.0, 13.0, 5.0));
   e += 0.0105 * snoise(p * vec3(11.0, 24.0, 11.0) + 7.0);
-  e += 0.0050 * snoise(p * vec3(24.0, 44.0, 24.0) + 19.0);
-  e += 0.0022 * snoise(p * vec3(52.0, 80.0, 52.0) + 31.0);
+  e += 0.0030 * snoise(p * vec3(24.0, 44.0, 24.0) + 19.0);
+  e += 0.0006 * snoise(p * vec3(52.0, 80.0, 52.0) + 31.0);
   e *= calm * (0.45 + 0.75 * smoothstep(-0.2, 0.6, sin(y * 21.0 + 0.6)));
   for (int i = 0; i < 6; i++) {
     vec3 c = uStorm[i].xyz, q = p - c; float r = abs(uStorm[i].w);
@@ -138,28 +141,30 @@ vec3 onMap(vec3 p, float y) { return texture2D(tFlow, vec2(atan(p.z, p.x) / 6.28
 /** What colour the cloud tops are at p: carried back along the flow to the band it came out of. */
 vec3 cloudTops(vec3 n) {
   vec3 p = n;
-  for (int i = 0; i < uLoops.x; i++) p = normalize(p - onMap(p, p.y) * 0.020);
+  for (int i = 0; i < uLoops.x; i++) p = normalize(p - onMap(p, p.y) * 0.008);
   float y = p.y + 0.012 * snoise(p * vec3(3.0, 9.0, 3.0));
   float band = o1(y * 9.0 + 4.3), thin = o1(y * 31.0 + 1.7), streak = snoise(vec3(p.x * 5.0, y * 70.0, p.z * 5.0)) * 0.5 + 0.5;
-  float t = 0.5 + (band - 0.5) * 1.55 + (thin - 0.5) * 0.75 + (streak - 0.5) * 0.20;
-  vec3 rust = vec3(0.31, 0.160, 0.088), tan_ = vec3(0.58, 0.41, 0.27), cream = vec3(0.90, 0.79, 0.62), slate = vec3(0.30, 0.33, 0.38);
-  vec3 c = mix(rust, tan_, smoothstep(0.22, 0.46, t));
-  c = mix(c, cream, smoothstep(0.46, 0.74, t));
-  c = mix(c, vec3(0.97, 0.90, 0.80), smoothstep(0.78, 0.95, t) * 0.7);
-  c = mix(c, vec3(0.44, 0.40, 0.38), smoothstep(0.62, 0.80, o1(y * 13.0 + 30.0)) * 0.45);
-  c = mix(c, slate * (0.8 + 0.5 * t), smoothstep(0.60, 0.95, abs(n.y + 0.03 * snoise(n * 5.0))) * 0.80);
-  // Billows: fine cloud in the flow, and thicker where the bands are pale.
-  float puff = fbm(p * vec3(11.0, 40.0, 11.0)) * 0.8 + fbm(n * vec3(12.0, 18.0, 12.0)) * 0.2;
-  c *= 1.0 + 0.24 * puff;
+  float t = 0.5 + (band - 0.5) * 1.95 + (thin - 0.5) * 0.60 + (streak - 0.5) * 0.05;
+  // Flat colours with a clean line between them, as it would be painted, and not a photograph.
+  const float w = 0.008;
+  vec3 c = vec3(0.012, 0.016, 0.075);                                                    // midnight
+  c = mix(c, vec3(0.020, 0.052, 0.235), smoothstep(0.26 - w, 0.26 + w, t));              // ultramarine
+  c = mix(c, vec3(0.085, 0.050, 0.300), smoothstep(0.40 - w, 0.40 + w, t));              // indigo
+  c = mix(c, vec3(0.025, 0.140, 0.440), smoothstep(0.50 - w, 0.50 + w, t));              // blue
+  c = mix(c, vec3(0.025, 0.250, 0.340), smoothstep(0.62 - w, 0.62 + w, t));              // teal
+  c = mix(c, vec3(0.190, 0.130, 0.520), smoothstep(0.72 - w, 0.72 + w, t));              // violet
+  c = mix(c, vec3(0.300, 0.420, 0.860), smoothstep(0.86 - w, 0.86 + w, t));              // ice
+  c = mix(c, vec3(0.030, 0.035, 0.150) * (0.7 + 0.9 * t), smoothstep(0.70, 0.74, abs(n.y + 0.02 * snoise(n * 5.0))) * 0.75);
+  c *= 0.92 + 0.16 * smoothstep(-0.02, 0.02, snoise(vec3(p.x * 3.0, y * 46.0, p.z * 3.0)));  // a second, fainter cut of each
   for (int i = 0; i < 6; i++) {
     vec3 q = n - uStorm[i].xyz; float r = abs(uStorm[i].w);
     q -= n * dot(q, n); q.xz *= 0.62;
-    float f = length(q) / r + 0.10 * snoise(p * 14.0);
+    float f = length(q) / r + 0.05 * snoise(p * 14.0);
     // Cloud wound round it, tighter toward the middle.
-    float turn = atan(dot(q, vec3(0.0, 1.0, 0.0)), dot(q, cross(vec3(0.0, 1.0, 0.0), n))), wound = snoise(vec3(cos(turn + f * 5.0) * 1.6, sin(turn + f * 5.0) * 1.6, f * 6.0 + float(i) * 9.0));
-    vec3 s = uStorm[i].w > 0.0 ? mix(vec3(0.50, 0.215, 0.120), vec3(0.74, 0.47, 0.31), 0.5 + 0.5 * wound) : vec3(0.90, 0.82, 0.71) * (0.93 + 0.12 * wound);
-    c = mix(c, s * (0.80 + 0.30 * smoothstep(0.1, 1.0, f)), smoothstep(1.08, 0.62, f) * 0.85);
-    c = mix(c, vec3(0.90, 0.80, 0.66), (smoothstep(1.55, 1.15, f) - smoothstep(1.15, 0.95, f)) * 0.45);
+    float turn = atan(dot(q, vec3(0.0, 1.0, 0.0)), dot(q, cross(vec3(0.0, 1.0, 0.0), n))), wound = smoothstep(-0.08, 0.08, snoise(vec3(cos(turn + f * 5.0) * 1.6, sin(turn + f * 5.0) * 1.6, f * 6.0 + float(i) * 9.0)));
+    vec3 s = uStorm[i].w > 0.0 ? mix(vec3(0.030, 0.022, 0.150), vec3(0.120, 0.085, 0.420), wound) : mix(vec3(0.030, 0.090, 0.330), vec3(0.075, 0.180, 0.500), wound);
+    c = mix(c, s, smoothstep(1.03, 0.97, f));
+    c = mix(c, vec3(0.160, 0.200, 0.560), (smoothstep(1.13, 1.09, f) - smoothstep(1.03, 0.97, f)) * 0.8);
   }
   return c;
 }
@@ -171,25 +176,25 @@ vec4 look(vec3 d, float px, vec3 up, vec3 ea, vec3 eb) {
   vec4 globe = vec4(0.0); float tP = 1e9;
   float miss = sqrt(max(dot(uPlanet, uPlanet) - b * b, 0.0)); // how near the ray goes to its middle
   vec3 limb = normalize(d * b - uPlanet);
-  float day = smoothstep(-0.25, 0.55, dot(limb, uSun));
+  float day = smoothstep(-0.05, 0.55, dot(limb, uSun));
   if (q > 0.0) {
     tP = b - sqrt(q);
     vec3 n = normalize(d * tP - uPlanet);
     vec3 m = vec3(dot(n, ea), dot(n, up), dot(n, eb));
     float mu = dot(n, -d), s = dot(n, uSun);
-    float sun = pow(clamp((s + 0.07) / 1.07, 0.0, 1.0), 0.85);
+    // A hard line between day and night, and two flat steps of day.
+    float sun = smoothstep(0.02, 0.10, s) * (0.42 + 0.33 * smoothstep(0.24, 0.30, s) + 0.25 * smoothstep(0.3, 1.0, s));
     // The rings' shadow on it.
     float k = -dot(n, up) / dot(uSun, up);
     if (k > 0.0) sun *= 1.0 - 0.94 * rings(length(n + uSun * k), 0.004 + 0.012 * k).x;
     vec3 tops = cloudTops(m), c = tops * sun * (0.50 + 0.50 * pow(mu, 0.45));
-    c = mix(c, c * vec3(1.0, 0.72, 0.50), smoothstep(0.30, 0.0, s) * 0.6);         // low sun through its air
-    c += vec3(0.55, 0.74, 1.0) * pow(1.0 - mu, 4.5) * smoothstep(-0.12, 0.5, s) * 0.48;
-    c += tops.r * vec3(0.010, 0.009, 0.010) * smoothstep(0.0, -0.3, s);       // ringshine on the night
-    globe = vec4(c * 0.46, 1.0);
+    c += vec3(0.40, 0.66, 1.0) * pow(1.0 - mu, 6.0) * smoothstep(0.0, 0.45, s) * 0.85;
+    c += tops * vec3(0.020, 0.018, 0.026) * smoothstep(0.02, -0.3, s);        // ringshine on the night
+    globe = vec4(c * 0.50, 1.0);
   }
   // Its air, past the edge: thin, blue, and gone on the night side.
   float up_ = max(miss - 1.0, 0.0);
-  vec4 air = vec4(vec3(0.42, 0.66, 1.0) * (0.42 * exp(-up_ * 130.0) + 0.05 * exp(-up_ * 26.0)) * day, 0.0);
+  vec4 air = vec4(vec3(0.36, 0.64, 1.0) * (0.55 * exp(-up_ * 170.0) + 0.035 * exp(-up_ * 30.0)) * day, 0.0);
   air.a = exp(-up_ * 160.0) * 0.5 * day;
 
   vec4 near = vec4(0.0), behind = vec4(0.0);
@@ -202,8 +207,8 @@ vec4 look(vec3 d, float px, vec3 up, vec3 ea, vec3 eb) {
       float along = dot(at, uSun), off = length(at - uSun * along);
       float lit = along < 0.0 ? smoothstep(0.975, 1.02, off) : 1.0;
       float glow = 0.62 + 0.55 * pow(max(dot(d, uSun), 0.0), 3.0);
-      vec3 c = mix(vec3(0.62, 0.52, 0.42), vec3(0.92, 0.86, 0.78), g.y) * g.y * glow * (0.012 + lit) * 0.34;
-      c += vec3(0.50, 0.36, 0.24) * 0.018 * smoothstep(R2, 1.2, r);                 // planetshine
+      vec3 c = mix(vec3(0.20, 0.13, 0.66), vec3(0.34, 0.52, 1.0), smoothstep(0.55, 1.05, g.y)) * g.y * glow * (0.006 + lit) * 0.26;
+      c += vec3(0.12, 0.18, 0.50) * 0.010 * smoothstep(R2, 1.2, r);                 // planetshine
       vec4 v = vec4(c * g.x, g.x);
       if (t < tP) near = v; else behind = v;
     }
@@ -234,7 +239,7 @@ void main() {
  */
 export function* skyArt(renderer, targets, at, centre) {
   const kit = painter(renderer)
-  // The storms, on the planet's own frame: where, how big, red (+) or pale (-).
+  // The storms, on the planet's own frame: where, how big, violet (+) or pale (-).
   const storm = (lon, lat, r) => new THREE.Vector4(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon), r)
   const uStorm = { value: [storm(3.42, 0.17, 0.088), storm(3.75, 0.52, -0.045), storm(3.93, 0.50, -0.036), storm(2.75, 0.44, -0.040), storm(3.35, -0.55, -0.048), storm(2.35, -0.52, -0.040)] }
   const v = x => ({ value: x })
@@ -298,7 +303,7 @@ export function skyObjects(at, { uPicture, uSize }) {
   const rng = mulberry32(0x57a25), pos = [], col = [], size = []
   const put = (d, r, g, b, s) => { pos.push(d.x * 10, d.y * 10, d.z * 10); col.push(r, g, b); size.push(s) }
   const dir = () => { const z = 2 * rng() - 1, a = 6.2832 * rng(), q = Math.sqrt(1 - z * z); return V(q * Math.cos(a), z, q * Math.sin(a)) }
-  const heat = [[1, 0.62, 0.38], [1, 0.80, 0.60], [1, 0.95, 0.86], [0.86, 0.92, 1], [0.64, 0.78, 1]]
+  const heat = [[0.80, 0.66, 1], [0.92, 0.88, 1], [1, 0.98, 0.95], [0.82, 0.92, 1], [0.58, 0.76, 1]]
   for (let i = 0; i < 9000; i++) {
     const d = dir(), inBand = i > 4200
     if (inBand) d.addScaledVector(at.galaxy, -d.dot(at.galaxy) * (1 - 0.30 * rng() ** 2 - 0.05)).normalize()
@@ -308,7 +313,7 @@ export function skyObjects(at, { uPicture, uSize }) {
   for (let i = 0; i < 2600; i++) {
     const d = dir(); d.addScaledVector(at.axis, -d.dot(at.axis)).normalize().addScaledVector(at.axis, -0.004 - 0.10 * rng() ** 2.5).normalize()
     const l = 0.05 + 0.16 * rng() ** 4
-    put(d, l, l * 0.86, l * 0.70, 1.2)
+    put(d, l * 0.66, l * 0.78, l, 1.2)
   }
   const stars = new THREE.BufferGeometry()
   for (const [name, a, k] of [['position', pos, 3], ['color', col, 3], ['size', size, 1]]) stars.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
@@ -354,9 +359,33 @@ export function skyObjects(at, { uPicture, uSize }) {
       void main() {
         float r = length(vP) * ${half.toFixed(2)}, e = smoothstep(1.0, 0.35, length(vP));
         float a = atan(vP.y, vP.x), rays = 0.75 + 0.25 * sin(a * 6.0 + 0.7) * sin(a * 11.0);
-        vec3 c = vec3(1.0, 0.96, 0.88) * 9.0 * smoothstep(0.0125, 0.0100, r);
-        c += vec3(1.0, 0.84, 0.62) * (0.00016 / (r * r + 0.00028) * rays + 0.020 * exp(-r * 13.0)) * e;
+        vec3 c = vec3(0.90, 0.96, 1.0) * 9.0 * smoothstep(0.0125, 0.0100, r);
+        c += vec3(0.66, 0.80, 1.0) * (0.00016 / (r * r + 0.00028) * rays + 0.020 * exp(-r * 13.0)) * e;
         gl_FragColor = vec4(c, 1.0);${OUT}}`,
   })
   return out
+}
+
+/**
+ * The sun, the nebula and the planet as a body feels them: three soft glows, far
+ * brighter than they are drawn. Only for the reflection the suits and the guns
+ * wear, which is all that lights a suit: it is what makes one cold and white on
+ * the sun's side, and violet or blue on the others.
+ */
+export function skyLights(at, centre) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), new THREE.ShaderMaterial({
+    side: THREE.BackSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+    uniforms: { uSun: { value: at.sun }, uCentre: { value: centre }, uPlanet: { value: at.planet } },
+    vertexShader,
+    fragmentShader: `uniform vec3 uSun, uCentre, uPlanet; varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 c = vec3(0.70, 0.88, 1.15) * 2.6 * pow(max(dot(d, uSun), 0.0), 10.0);
+        c += vec3(0.42, 0.16, 1.0) * 0.75 * pow(max(dot(d, uCentre), 0.0), 3.0) + vec3(0.08, 0.26, 1.0) * 0.60 * pow(max(dot(d, uPlanet), 0.0), 3.0);
+        gl_FragColor = vec4(c + vec3(0.02, 0.05, 0.12), 1.0);
+      }`,
+  }))
+  o.frustumCulled = false
+  o.renderOrder = 1
+  return o
 }
