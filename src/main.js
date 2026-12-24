@@ -116,7 +116,9 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
-  scene.background = outside ? nebula(renderer, outside, nebulaSize) : roomBackground
+  // Dressed, DEEP has a sky of its own, painted when the rest of it is (src/quarry.js).
+  const own = station && 'heaven' in station
+  scene.background = own ? station.heaven ?? roomBackground : outside ? nebula(renderer, outside, nebulaSize) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
@@ -663,7 +665,7 @@ const aheadKit = {
   renderer, stage: stage.scene, fx, free: disposeArena,
   *sky(w) {
     const outside = w.sky?.nebula ?? w.backdrop
-    if (outside) yield* nebulaPieces(renderer, outside, nebulaSize)
+    if (outside && !(w.station && 'heaven' in w.station)) yield* nebulaPieces(renderer, outside, nebulaSize)
     applySky(w, stage)
   },
   target: () => composer?.readBuffer ?? null,

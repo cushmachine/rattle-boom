@@ -699,7 +699,7 @@ export class Flat {
 }
 
 /** The sheet of light in a gate: slow bands through a hex mesh, brighter at the rim. */
-function fieldMaterial(color, w, h) {
+export function fieldMaterial(color, w, h) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: shared.uTime, uColor: { value: new THREE.Color(color) }, uBox: { value: new THREE.Vector2(w, h) } },
     vertexShader: 'varying vec2 vP; uniform vec2 uBox; void main() { vP = (uv - 0.5) * uBox; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
