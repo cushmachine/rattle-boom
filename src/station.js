@@ -220,7 +220,7 @@ export class Station {
     const mat = stationMaterial(kind, { uProbe: { value: probe.pos }, uTube: { value: probe.tube }, uA: { value: null }, uB: { value: null }, uGrain: { value: null }, ...uniforms }, params, hall)
     mat.userData.kind = kind
     mat.userData.stone = stone
-    if (kind !== 'STENCIL') probe.mats.push(mat)
+    if (kind !== 'STENCIL' && kind !== 'GRATE') probe.mats.push(mat)
     this.mats.push(mat)
     return mat
   }

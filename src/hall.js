@@ -27,6 +27,8 @@ for (const k in PAINT) PAINT[k] = new THREE.Color(PAINT[k]).toArray()
 
 const RIB = 1.6           // half a channel's width, m
 const DEEP = 0.8          // and its depth
+const HOLD = 0.35         // how hard a block's face is held back when it is lit head on
+const CARRY = 8           // how much of the lamp you carry the walls get
 const BAND = 1.2          // the fittings round a bay
 const WALL_PX = 128, FACE_PX = 16, MAP_W = 512, MAP_H = 384 // the light map: a wall, a block's face, the whole
 
@@ -47,12 +49,13 @@ export class Hall extends Station {
     for (const z of [-0.6 * H, 0, 0.6 * H]) this.probes.push({ pos: V(0, 0, z), tube, mats: [], env: null })
     this.sheets = this.probes.map(() => new Sheet())
     this.on = new Flat(); this.off = new Flat() // the lamps' faces
+    this.grates = new Sheet()
     this.charts = []      // { x, y, px, c, U, V, n }: a flat piece of the light map
     this.lamps = []       // { p, n, color, power, beam, soft }
     this.blocks = []      // { c, h }
     const u = v => ({ value: v })
     this.lit = {
-      uLit: u(null), uDir: u(null), uLamp: u(lamp), uAmbient: u(new THREE.Color(0.07, 0.075, 0.08)), uGateAt: u(H),
+      uLit: u(null), uDir: u(null), uLamp: u(lamp), uAmbient: u(new THREE.Color(0.07, 0.075, 0.08)), uGateAt: u(H), uCarry: u(new THREE.Vector4()),
       uGateA: u(new THREE.Color(CYAN).multiplyScalar(0.30)), uGateB: u(new THREE.Color(AMBER).multiplyScalar(0.26)),
     }
   }
@@ -164,6 +167,7 @@ export class Hall extends Station {
           this._lay(S, PIECES.side.box, [Q(x0, y, DEEP), Q(x1, y, DEEP), Q(x1, y, 0), Q(x0, y, 0)], nn, 0, rng() < 0.5, at(paint, { open: 0.6 }), [1, 0, glow * 4, rng()])
         }
       }
+      this._grate([Q(a, s * w, 0), Q(b, s * w, 0), Q(b, s * RIB, 0), Q(a, s * RIB, 0)], n, at('armour'))
       const axes = [Q(1, 0, 0).sub(Q(0, 0, 0)), Q(0, 1, 0).sub(Q(0, 0, 0)), n]
       for (let i = 0; i < lamps; i++) {
         S.block(Q(a + i * step, s * 1.1, 0.13), axes, [0.16, 0.5, 0.1], at('rib'), glow)
@@ -175,6 +179,12 @@ export class Hall extends Station {
         if (out === this.on && i % 2 === 0) this.lamps.push({ p: Q(x, s * 1.1, -0.8), n, color: this.lit.uLamp.value, power: 156, beam: 1, soft: 5 })
       }
     }
+  }
+
+  /** Grating over a hole in the wall, flush with it: what you stand on there. Bars lie across its long side, a to b. */
+  _grate(pts, n, at) {
+    const l = pts[0].distanceTo(pts[1]), w = pts[0].distanceTo(pts[3])
+    this.grates.quad(pts, n, [[0, 0], [l, 0], [l, w], [0, w]], at)
   }
 
   /** Four floodlights in a recess where two ribs cross, aimed across the room. */
@@ -189,6 +199,7 @@ export class Hall extends Station {
     }
     sheet.plain([P(u - r, v - r, 0.6), P(u + r, v - r, 0.6), P(u + r, v + r, 0.6), P(u - r, v + r, 0.6)], n, pit, glow)
     for (const s of [0, 1]) sheet.block(P(u, v, 0.3), [U, W, n], s ? [0.07, r, 0.16] : [r, 0.07, 0.16], steel, glow * 0.3)
+    this._grate([P(u - r, v - r), P(u + r, v - r), P(u + r, v + r), P(u - r, v + r)], n, at('armour'))
     // Somewhere on the far wall, nearer its middle than this one is.
     const aim = P(u * (0.2 + 0.5 * rng()), v * (0.2 + 0.5 * rng()), -2 * this.H).sub(P(u, v)).normalize()
     const power = 84000 * (0.5 + rng())
@@ -264,18 +275,22 @@ export class Hall extends Station {
   _finish() {
     this.probes.forEach((p, i) => {
       this.scene.add(new THREE.Mesh(this.sheets[i].geometry(), this._wear('WALL', this.probes[1], p.accent)))
-      p.steel = this._wear('WALL', p)
+      p.steel = this._wear('WALL', p, null, {}, false, true)
       p.cast = this._wear('WALL', p, null, {}, true)
     })
     const lamp = neonMaterial(LAMP, 0.84), dead = neonMaterial(0x23262a) // 0.84: white stays under the bloom's threshold
     for (const [flat, mat] of [[this.on, lamp], [this.off, dead]]) this.scene.add(new THREE.Mesh(flat.geometry(), mat))
-    this.marks = this._wear('STENCIL', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-    this.scene.add(new THREE.Mesh(this.stencils.geometry(), this.marks))
-    this.sheets = this.on = this.off = null
+    const marks = block => this._wear('STENCIL', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }, false, block)
+    this.marks = marks(true)
+    this.scene.add(new THREE.Mesh(this.stencils.geometry(), marks(false)))
+    const grate = new THREE.Mesh(this.grates.geometry(), this._wear('GRATE', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.6 }))
+    grate.renderOrder = -1 // under your shadow and whatever else is see-through
+    this.scene.add(grate)
+    this.sheets = this.on = this.off = this.grates = null
   }
 
-  _wear(kind, probe, accent, params, stone) {
-    return this._mat(kind, probe, { ...this.lit, uAccent: { value: accent ?? new THREE.Color(0) } }, params, stone, true)
+  _wear(kind, probe, accent, params, stone, block = stone) {
+    return this._mat(kind, probe, { ...this.lit, uHold: { value: block ? HOLD : 0 }, uAccent: { value: accent ?? new THREE.Color(0) } }, params, stone, true)
   }
 
   // ---------------------------------------------------------------- the blocks
@@ -378,6 +393,12 @@ export class Hall extends Station {
     const into = f => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(map); f(); renderer.setRenderTarget(was) }
     into(() => renderer.compile(mesh, cam))
     this.bake = () => { into(() => { renderer.clear(); renderer.render(mesh, cam) }); geo.dispose(); mat.dispose() }
+  }
+
+  update(dt, camera, fog, height, lamp) {
+    super.update(dt, camera, fog, height)
+    const { x, y, z } = lamp.position
+    this.lit.uCarry.value.set(x, y, z, lamp.intensity * CARRY)
   }
 
   /** Which of the three pieces z is in. */

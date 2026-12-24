@@ -954,7 +954,7 @@ renderer.setAnimationLoop(now => {
   // Dressed maps: each body wears the reflection of the stretch it is in.
   if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
   BR.preRender?.(dt)
-  world.station?.update(dt, camera, scene.fog, renderer.domElement.height)
+  world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)
   hideUnseenTags()
   if (composer) composer.render()
   else renderer.render(scene, camera)

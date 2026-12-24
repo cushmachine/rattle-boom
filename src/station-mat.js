@@ -123,7 +123,8 @@ uniform sampler2D uA, uB, uGrain;
   varying vec4 vLoc;
 #endif
 #ifdef ST_HALL
-  uniform sampler2D uLit, uDir; uniform vec3 uLamp, uAmbient, uGateA, uGateB; uniform float uGateAt;
+  uniform sampler2D uLit, uDir; uniform vec3 uLamp, uAmbient, uGateA, uGateB; uniform float uGateAt, uHold;
+  uniform vec4 uCarry;  // the lamp you carry: where, and how strong
   varying vec2 vFlat;
   // The air in front of a gate, lit by it: what a point of light scatters toward
   // you along the whole of the ray, which has an answer in one line.
@@ -135,6 +136,15 @@ uniform sampler2D uA, uB, uGrain;
       e += (i == 0 ? uGateA : uGateB) * (atan((L + b) / h) - atan(b / h)) / h;
     }
     return e;
+  }
+#endif
+#ifdef ST_GRATE
+  // How much of a stretch f long at x is bar, for bars from a to b in every 1:
+  // worked out, not sampled, so a grating too fine to see is an even grey.
+  float stBars(float x, float a, float b, float f) {
+    float w = min(b - a, 1.0); vec2 e = x - a + vec2(0.5, -0.5) * f;
+    vec2 s = floor(e) * w + min(fract(e), w);
+    return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
   }
 #endif
 float stAo = 1.0;
@@ -182,7 +192,7 @@ const SURFACE = /* glsl */ `
   roughnessFactor = clamp(kA.b + (kC.b - 0.6) * 0.3 + 0.10, 0.45, 1.0);
   vec2 slope = (kA.rg * 2.0 - 1.0) + (kC.gr * 2.0 - 1.0) * 0.45;   // sampled with u and v swapped, so its slope is too
 #endif
-#ifdef ST_STENCIL
+#if defined(ST_STENCIL) && !defined(ST_GRATE)
   vec4 kB = texture2D(uB, vS);
   vec4 gN = texture2D(uGrain, vW.xy * 0.31 + vW.z * 0.23);
   #ifdef ST_HALL
@@ -192,7 +202,22 @@ const SURFACE = /* glsl */ `
   #endif
   diffuseColor.a = kB.a * smoothstep(0.34, 0.52, gN.a + 0.12) * 0.72;
   if (diffuseColor.a < 0.01) discard;
+#endif
+#ifdef ST_STENCIL
   vec2 slope = vec2(0.0);
+#endif
+#ifdef ST_GRATE
+{
+  // vS is metres along the channel and across it. A bar has a depth, so it
+  // hides more the more you look along the channel, and what you see is its side.
+  const vec2 pitch = vec2(0.15, 0.25), wide = vec2(0.028, 0.022); const float deep = 0.035;
+  vec3 eye = -normalize(vViewPosition); float down = max(-dot(eye, normalize(vNormal)), 0.05);
+  vec2 lean = vec2(dot(eye, normalize(vT)), dot(eye, normalize(vB))) / down * deep;
+  vec2 f = max(1.6 * fwidth(vS) / pitch, 1e-3), x = vS / pitch, a = (-0.5 * wide - max(lean, 0.0)) / pitch, b = (0.5 * wide - min(lean, 0.0)) / pitch, h = 0.5 * wide / pitch;
+  float top = 1.0 - (1.0 - stBars(x.x, -h.x, h.x, f.x)) * (1.0 - stBars(x.y, -h.y, h.y, f.y));
+  float all = 1.0 - (1.0 - stBars(x.x, a.x, b.x, f.x)) * (1.0 - stBars(x.y, a.y, b.y, f.y));
+  diffuseColor = vec4(vSec.rgb * mix(0.3, 1.0, top / max(all, 1e-3)), all);
+}
 #endif
 #ifdef ST_GLASS
   vec2 slope = vec2(0.0);
@@ -215,11 +240,14 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
   // Every lamp and both gates, with the blocks in their way, are in a light map
   // (hall.js), and beside it which way the light mostly came, for the bumps.
   vec3 lit = texture2D(uLit, vLoc.xy).rgb, dir = texture2D(uDir, vLoc.xy).xyz;
+  lit /= 1.0 + max(dot(lit, vec3(0.3, 0.5, 0.2)) - 1.2, 0.0) * uHold; // a block full in a floodlight stays concrete
   float one = length(dir) + 1e-5;
   dir /= one;
   float flat_ = dot(inverseTransformDirection(normalize(vNormal), viewMatrix), dir);
   float bend = clamp(dot(wN, dir) / max(flat_, 0.2), 0.25, 2.2);
   irradiance = uAmbient + lit * mix(1.0, bend, 0.85) + mix(uLamp, uAccent, vLoc.z) * vVar.z;
+  vec3 to = uCarry.xyz - vW; float d2 = dot(to, to);
+  irradiance += uLamp * max(dot(wN, to), 0.0) * uCarry.w / (sqrt(d2) * (d2 + 6.0));
 }
 #elif defined(ST_WALL) || defined(ST_STENCIL)
 {
@@ -278,7 +306,7 @@ const FOG = /* glsl */ `
 #endif
 #ifdef ST_HALL
   gl_FragColor.rgb += stGlow(vW - cameraPosition)
-  #ifdef ST_STENCIL
+  #if defined(ST_STENCIL) && !defined(ST_GRATE)
     * 0.0
   #endif
   ;
@@ -286,7 +314,8 @@ const FOG = /* glsl */ `
 `
 
 /**
- * One of the station's materials. `kind` is WALL, ROCK, GLASS or STENCIL;
+ * One of the station's materials. `kind` is WALL, ROCK, GLASS, STENCIL or GRATE
+ * (a stencil too, but for what is on it);
  * `uniforms` are the material's own, on top of the shared ones. Its textures live
  * in `mat.station`, not on the material: they are the station's to free. `hall`
  * is BLOCKS's version: painted, and lit off a light map instead of by its neon.
@@ -296,7 +325,7 @@ export function stationMaterial(kind, uniforms, params = {}, hall = false) {
   mat.station = { ...shared, ...uniforms }
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.station)
-    const flag = `#define ST_${kind}\n${hall ? '#define ST_HALL\n' : ''}`
+    const flag = `#define ST_${kind}\n${kind === 'GRATE' ? '#define ST_STENCIL\n' : ''}${hall ? '#define ST_HALL\n' : ''}`
     sh.vertexShader = flag + VERT_PARS + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT)
     let f = sh.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + ROOM + NEON + HAZE + FRAG_PARS)
@@ -307,7 +336,7 @@ export function stationMaterial(kind, uniforms, params = {}, hall = false) {
       .replace('#include <opaque_fragment>', FOG)
       .replace('#include <fog_fragment>', '')
     if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '( 0 > 0 )'))
-    // The light map has the gates in it, and the lamps you carry were a pool of light round your feet.
+    // The light map has the gates in it, and the lamp you carry is uCarry.
     if (hall) f = f.replace('( NUM_POINT_LIGHTS > 0 )', '( 0 > 0 )')
     sh.fragmentShader = flag + f
   }
