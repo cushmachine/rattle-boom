@@ -217,7 +217,8 @@ export class Hall extends Station {
     L.normalize()
     const [x, y] = [0, 1, 2].filter(i => Math.abs(L.getComponent(i)) < 0.5).map(i => V(0, 0, 0).setComponent(i, -Math.sign(mid.getComponent(i))))
     const n = x.clone().add(y).normalize(), t = x.clone().sub(y).normalize()
-    const uv = () => { const w = this.charts[2 * [0, 1, 2].find(i => x.getComponent(i)) + (x.dot(mid) < 0 ? 1 : 0)]; return [(w.x + w.px / 2) / MAP_W, (w.y + w.px / 2) / MAP_H] }
+    const on = [0, 1, 2].find(i => x.getComponent(i)) // the axis across the wall it leans on, which build() made in the order -, +
+    const uv = () => { const w = this.charts[2 * on + (mid.getComponent(on) > 0 ? 1 : 0)]; return [(w.x + w.px / 2) / MAP_W, (w.y + w.px / 2) / MAP_H] }
     // Its own light, for want of a chart: the middle of the wall it leans on.
     const steel = this._at(uv, 'rib', { open: 0.45 }), pit = this._at(uv, 'deep', { open: 0.4 }), rng = this.rng
     const P = (s, w, d) => a.clone().addScaledVector(L, s).addScaledVector(t, w).addScaledVector(n, d)
