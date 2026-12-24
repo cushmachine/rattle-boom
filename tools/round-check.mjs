@@ -107,7 +107,7 @@ const hurtMe = page => page.evaluate(() => {
 // --- the next arena, as the room settles it: bare sockets, no page ---------------
 
 /** Someone in room `code`, whose round is running if they are the first there. */
-async function sock(code, map) {
+async function sock(code, map, name = 'Sock') {
   const ws = new WebSocket(`ws://localhost:${PORT}/room/${code}`), inbox = [], waiting = []
   ws.onmessage = e => {
     const m = { ...JSON.parse(e.data), at: Date.now() }, i = waiting.findIndex(w => w.test(m))
@@ -133,7 +133,7 @@ async function sock(code, map) {
     clear: () => { inbox.length = 0 },
   }
   await new Promise(r => { ws.onopen = r })
-  c.send({ t: 'hello', v: PROTOCOL, name: 'Sock', map, mode: 'dm', cls: 'assault' })
+  c.send({ t: 'hello', v: PROTOCOL, name, map, mode: 'dm', cls: 'assault' })
   c.hi = await c.get(m => m.t === 'welcome')
   c.send({ t: 'in' })
   if (map) { c.send({ t: 'start' }); await c.round() }
@@ -234,6 +234,20 @@ async function emptied() {
   await b.over()
   const again = await b.next(), round = await b.round()
   check(again.seed !== next.seed && same(round, again), `h. and the next break settles its own: ${say(again)}`)
+  b.ws.close()
+}
+
+/** Messages no page of ours sends. */
+async function hostile() {
+  const odd = { toString: 1, valueOf: 1 }, a = await sock('CHKSE', 'blocks'), b = await sock('CHKSE', undefined, odd)
+  for (const t of ['fire', 'hit', 'spot', 'side', 'died']) a.send({ t, id: odd, by: odd })
+  a.send({ t: 'died', by: '__proto__' })
+  a.send({ t: 'died', by: odd })
+  await a.get(m => m.t === 'died', 1000)
+  a.send({ t: 'died', by: b.hi.you })
+  const m = await b.get(m => m.t === 'died' && m.by === b.hi.you, 2000)
+  check(!!b.hi && m?.scores[b.hi.you].k === 1 && Object.values(m.scores).every(s => Number.isInteger(s.k)) && a.ws.readyState === 1, 'i. odd ids and names pay nobody and throw nobody out')
+  a.ws.close()
   b.ws.close()
 }
 
@@ -421,7 +435,7 @@ try {
 
   await two.context().close()
 
-  await Promise.all([settled(), skipped(), switched(), emptied()])
+  await Promise.all([settled(), skipped(), switched(), emptied(), hostile()])
 
   check(errors.length === 0, `no page errors ${errors.join(' | ')}`)
 } catch (e) {

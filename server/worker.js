@@ -401,7 +401,7 @@ export class Room extends DurableObject {
         // Never somebody else. The client times its own: at once before it
         // is in or before START, at its next spawn mid-round (main.js).
         if (this.mode !== 'team') return
-        const id = String(msg.id ?? me.id)
+        const id = idOf(msg.id ?? me.id)
         const isBot = this.bots.some(b => b.id === id)
         if (isBot ? this._host()?.id !== me.id : id !== me.id) return
         const now = Date.now()
@@ -450,8 +450,8 @@ export class Room extends DurableObject {
         // The victim's owner reports its own death; `by` is whoever it says
         // killed it. Scores only move while a round is live.
         if (this.round.over) return
-        const victim = String(msg.id ?? me.id)
-        const by = msg.by ? String(msg.by) : null
+        const victim = idOf(msg.id ?? me.id)
+        const by = idOf(msg.by) || null
         if (!this._owns(me, victim)) return
         const weapon = typeof msg.w === 'string' && WEAPON_KEYS.has(msg.w) ? msg.w : undefined
         const wField = weapon ? { w: weapon } : {}
@@ -469,7 +469,7 @@ export class Room extends DurableObject {
         // of them is lying or out of date; the room does not take its word.
         const team = this.mode === 'team'
         const side = by && this._teamOf(by)
-        const paid = by && by !== victim && this.scores[by] && !(team && side === this._teamOf(victim))
+        const paid = by && by !== victim && Object.hasOwn(this.scores, by) && !(team && side === this._teamOf(victim))
         if (paid) {
           this.scores[by].k++
           if (team && side != null) this.teamKills[side]++
@@ -493,15 +493,15 @@ export class Room extends DurableObject {
           if (!owned.length) return
           msg.b = owned
         } else if (msg.t === 'fire') {
-          if (!this._owns(me, String(msg.id))) return
+          if (!this._owns(me, idOf(msg.id))) return
           if (!finiteVec3(msg.o) || !finiteVec3(msg.d)) return
         } else if (msg.t === 'hit') {
-          if (!this._owns(me, String(msg.by))) return
+          if (!this._owns(me, idOf(msg.by))) return
           if (typeof msg.to !== 'string' || typeof msg.dmg !== 'number' || !Number.isFinite(msg.dmg) || msg.dmg <= 0) return
           msg.dmg = Math.min(MAX_HIT_DMG, msg.dmg)
           if (msg.src != null && !finiteVec3(msg.src)) delete msg.src
         } else if (msg.t === 'spot') {
-          if (!this._owns(me, String(msg.by))) return
+          if (!this._owns(me, idOf(msg.by))) return
         }
         msg.from = me.id
         this._send(ws, msg)
@@ -952,7 +952,9 @@ export class Room extends DurableObject {
 // `team` only where there is one: a deathmatch roster is exactly what it was.
 const side = x => x.team != null ? { team: x.team } : {}
 
-const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16)
+// An id off the wire: anything but a string or a number is nobody's.
+const idOf = v => typeof v === 'string' || typeof v === 'number' ? String(v) : ''
+const clean = s => (typeof s === 'string' ? s : '').replace(/[^\p{L}\p{N} _.\-']/gu, '').trim().slice(0, 16)
 
 export default {
   async fetch(req, env) {
