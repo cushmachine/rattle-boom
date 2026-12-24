@@ -140,7 +140,7 @@ async function sock(code, map) {
   return c
 }
 const same = (a, b) => !!a && !!b && a.map === b.map && a.mode === b.mode && a.seed === b.seed
-const say = a => a ? `${a.map} ${a.seed}` : a
+const say = a => a ? `${a.map} ${a.seed ?? a.mode}` : a
 
 /** The vote, and everything that can come after it is settled. */
 async function settled() {
@@ -303,6 +303,17 @@ try {
   await page.waitForFunction(() => BR.net.next, null, { timeout: 4000 })
   const locked = await page.evaluate(() => ({ next: BR.net.next, cards: [...document.querySelectorAll('#immaps button')].filter(b => !b.disabled).length, status: document.getElementById('imstatus').textContent }))
   await page.keyboard.press('1')
+  // The host changes the game now: it is a change to what is settled, for the round after; and back again.
+  const pick = async mode => {
+    await page.evaluate(m => { document.querySelector(`#roommodes [data-k="${m}"]`).click(); document.getElementById('nextround').click() }, mode)
+    await page.waitForFunction(m => (BR.net.pending?.mode ?? 'dm') === m, mode, { timeout: 500 }).catch(() => {})
+    return page.evaluate(() => ({ pending: BR.net.pending, note: document.getElementById('setupnote').textContent }))
+  }
+  const notes = [await page.evaluate(() => document.getElementById('setupnote').textContent)]
+  const teams = await pick('team'), undone = await pick('dm')
+  notes.push(teams.note, undone.note)
+  check(teams.pending?.map === locked.next.map && teams.pending.mode === 'team' && undone.pending === null, `b. the host's change then keeps the settled map (${say(teams.pending)}), and undoing it leaves none`)
+  check(/ from the next round\.$/.test(notes[0]) && /TEAM from the round after next\.$/.test(notes[1]) && notes[2] === notes[0], `b. the note: "${notes.join('" "')}"`)
   await atRound(page)
   await settle(page)
   const up = await page.evaluate(() => {

@@ -315,10 +315,10 @@ export class Room extends DurableObject {
       case 'settings': {
         // The host's game and map. Anything else it names is the current one.
         if (this._host()?.id !== me.id) return
-        const map = validMap(msg.map) ? msg.map : this.map
-        const mode = MODES.includes(msg.mode) ? msg.mode : this.mode
-        // Once the next arena is settled, a change is for the round after that one.
+        // Once the next arena is settled, a change is to that one, for the round after it.
         const from = this.next ?? this
+        const map = validMap(msg.map) ? msg.map : from.map
+        const mode = MODES.includes(msg.mode) ? msg.mode : from.mode
         const same = map === from.map && mode === from.mode
         if (!this.started) {
           // A no-op re-rolls nothing. And a rebuild is everybody's whole arena,

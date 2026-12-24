@@ -294,7 +294,8 @@ export function layoutRoom(ingame) {
  *
  *   SWITCH NOW  — `settings` with `now`: the round ends on its score and the
  *                 next one, a few seconds later, is the new arena.
- *   NEXT ROUND  — `settings`: it waits for the round's clock (net.pending).
+ *   NEXT ROUND  — `settings`: it waits for the round's clock (net.pending), or in
+ *                 a break whose next arena is settled (net.next), for the round after.
  *   END ROUND   — `end`: the round ends now, same arena.
  *
  * The setup screen's one button: host START, guest WAITING FOR THE HOST, then
@@ -302,7 +303,8 @@ export function layoutRoom(ingame) {
  */
 export function wireRoom(getNet, onEnter) {
   let draft = null // the host's in-game pick, not yet sent
-  const current = () => ({ map: resolveMap(getNet().map), mode: getNet().mode })
+  // What a pick is a change to: the arena, or once the next round's is settled, that.
+  const current = () => getNet().next ?? { map: resolveMap(getNet().map), mode: getNet().mode }
   const want = () => draft ?? getNet().pending ?? current()
   const same = (a, b) => !!a && !!b && resolveMap(a.map) === resolveMap(b.map) && a.mode === b.mode
   // Held back to the last of a burst: before the start every settings change
@@ -360,10 +362,13 @@ export function wireRoom(getNet, onEnter) {
     $('switchnow').disabled = !target || same(target, current()) || over
     $('nextround').disabled = !draft || same(draft, net.pending ?? current())
     $('endround').disabled = !net.started || over
+    const later = net.next && net.pending && !same(net.pending, net.next)
+    const coming = net.next && !same(net.next, net) ? net.next : net.pending
     note.textContent = draft && !same(draft, current())
-      ? `${label(draft)}: switch now, or at the end of this round.`
-      : net.pending ? `${label(net.pending)} from the next round.`
-        : host ? '' : `${hostName} is the host and sets the game and map.`
+      ? `${label(draft)}: ${net.next ? 'the round after next' : 'switch now, or at the end of this round'}.`
+      : later ? `${label(net.pending)} from the round after next.`
+        : coming ? `${label(coming)} from the next round.`
+          : host ? '' : `${hostName} is the host and sets the game and map.`
     btn.querySelector('.pre').textContent = net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
     btn.disabled = !net.started && !host
   }
@@ -371,7 +376,7 @@ export function wireRoom(getNet, onEnter) {
     clearTimeout(timer)
     timer = null
     held = {}
-    for (const t of ['roster', 'settings', 'round']) net.on(t, draw)
+    for (const t of ['roster', 'settings', 'round', 'next']) net.on(t, draw)
     draft = null
     draw()
   }
