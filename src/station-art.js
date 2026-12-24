@@ -297,9 +297,7 @@ void main() {
   gl_FragColor = vec4(sign(n) * sqrt(abs(n)) * 0.5 + 0.502, clamp(0.5 + (cloud - 0.5) * 1.6 - nick * 0.2, 0.0, 1.0), clamp(0.5 + (fbm(vUv * 11.0 + 31.0, vec2(11.0)) - 0.5) * 1.5 + nick * 0.2, 0.0, 1.0));
 }`
 
-// Stone, STONE metres to the tile: its height, once, and then what follows from it.
-export const STONE = 4
-const HEIGHT_FRAG = NOISE + /* glsl */ `
+export const CELLS = /* glsl */ `
 // Distance to the nearest wall between cells: broken faces, with cracks along them.
 vec3 cells(vec2 p, vec2 per) {
   vec2 i = floor(p), f = fract(p), mg, mr; float md = 8.0;
@@ -315,6 +313,11 @@ vec3 cells(vec2 p, vec2 per) {
   vec2 id = mod(i + mg, per);
   return vec3(e, dot(mr, hash2(id + 3.3) - 0.5), hash(id));
 }
+`
+
+// Stone, STONE metres to the tile: its height, once, and then what follows from it.
+export const STONE = 4
+const HEIGHT_FRAG = NOISE + CELLS + /* glsl */ `
 float height(vec2 u) {
   vec2 w = u + (vec2(fbm(u * 5.0, vec2(5.0)), fbm(u * 5.0 + 2.5, vec2(5.0))) - 0.5) * 0.22;
   vec3 a = cells(w * 4.0, vec2(4.0)), b = cells(w * 13.0 + 0.5, vec2(13.0));

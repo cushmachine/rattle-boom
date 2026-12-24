@@ -21,17 +21,15 @@ import { takeUp } from './slices.js'
 
 const SIZE = 512
 
-const vertexShader = /* glsl */ `
+export const vertexShader = /* glsl */ `
 varying vec3 vDir;
 void main() {
   vDir = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`
 
-const fragmentShader = /* glsl */ `
-uniform vec3 uCentre;
-varying vec3 vDir;
-
+/** snoise(vec3), and fbm of it. */
+export const NOISE3 = /* glsl */ `
 // Simplex noise in 3D: Ian McEwan and Stefan Gustavson, webgl-noise (MIT).
 vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -89,9 +87,10 @@ float fbm(vec3 p) {
   }
   return s;
 }
+`
 
-void main() {
-  vec3 d = normalize(vDir);
+/** The gas in direction d, round uCentre: leaves its colour in col. DEEP's high look has it too (src/deep-sky.js). */
+export const GAS = /* glsl */ `
   vec3 p = d * 1.35;
   vec3 w = vec3(fbm(p), fbm(p + vec3(5.2, 1.3, 2.8)), fbm(p + vec3(1.7, 9.2, 4.1)));
   float n = fbm(p + 1.25 * w);                // the gas, warped into filaments
@@ -119,6 +118,15 @@ void main() {
   col = mix(col, teal * lum, smoothstep(0.05, 0.6, w.y) * 0.55);
   col += gold * hot * 0.8;
   col *= 1.0 - 0.8 * dust;
+`
+
+const fragmentShader = /* glsl */ `
+uniform vec3 uCentre;
+varying vec3 vDir;
+${NOISE3}
+void main() {
+  vec3 d = normalize(vDir);
+${GAS}
   gl_FragColor = vec4(col * 0.8, 1.0);
 }`
 
