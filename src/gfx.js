@@ -3,8 +3,8 @@ import { IS_MOBILE } from './mobile.js'
 // How much the picture may cost.
 //
 //   low    the look the game launched with, and its cost
-//   high   TORUS dressed as a real station (src/station.js). The other maps are
-//          the same either way.
+//   high   TORUS dressed as a real station (src/station.js) and BLOCKS as an
+//          industrial hall (src/hall.js). The other maps are the same either way.
 //
 // High on a desktop, low on a phone, and ?gfx=low|high says otherwise.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gfx')

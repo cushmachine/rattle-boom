@@ -3,7 +3,9 @@
 // and the host's START NOW is ENTER; ESC frees the pointer and brings up the
 // menu, and that pilot is out of the next round, unhurt, until the pointer is
 // back, in the menu or at the drop-in prompt; a dropped room says DISCONNECTED
-// in the menu, not LIVE. It builds, then starts
+// in the menu, not LIVE. And the next arena (2026-12-24): the room settles it
+// before the round and the round gets just that, whatever comes in after; the page
+// builds it off screen meanwhile and swaps it in. It builds, then starts
 // its own `wrangler dev` with 8 s rounds and 4 s breaks:
 //
 //   PLAYWRIGHT_DIR=<dir with playwright> node tools/round-check.mjs
@@ -17,6 +19,7 @@ import { createRequire } from 'node:module'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PROTOCOL } from '../src/net.js'
 
 let chromium
 try {
@@ -101,6 +104,139 @@ const hurtMe = page => page.evaluate(() => {
   return lost
 })
 
+// --- the next arena, as the room settles it: bare sockets, no page ---------------
+
+/** Someone in room `code`, whose round is running if they are the first there. */
+async function sock(code, map) {
+  const ws = new WebSocket(`ws://localhost:${PORT}/room/${code}`), inbox = [], waiting = []
+  ws.onmessage = e => {
+    const m = { ...JSON.parse(e.data), at: Date.now() }, i = waiting.findIndex(w => w.test(m))
+    if (i >= 0) waiting.splice(i, 1)[0].take(m)
+    else inbox.push(m)
+  }
+  const c = {
+    ws, inbox,
+    send: m => ws.send(JSON.stringify(m)),
+    /** The first message `test` likes, from those not asked for yet; null if there is none in `ms`. */
+    get: (test, ms = 13000) => {
+      const i = inbox.findIndex(test)
+      if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0])
+      return new Promise(take => {
+        const w = { test, take }
+        waiting.push(w)
+        setTimeout(() => { if (waiting.includes(w)) { waiting.splice(waiting.indexOf(w), 1); take(null) } }, ms)
+      })
+    },
+    over: () => c.get(m => m.t === 'round' && m.round.over),
+    round: () => c.get(m => m.t === 'round' && !m.round.over),
+    next: ms => c.get(m => m.t === 'next', ms),
+    clear: () => { inbox.length = 0 },
+  }
+  await new Promise(r => { ws.onopen = r })
+  c.send({ t: 'hello', v: PROTOCOL, name: 'Sock', map, mode: 'dm', cls: 'assault' })
+  c.hi = await c.get(m => m.t === 'welcome')
+  c.send({ t: 'in' })
+  if (map) { c.send({ t: 'start' }); await c.round() }
+  return c
+}
+const same = (a, b) => !!a && !!b && a.map === b.map && a.mode === b.mode && a.seed === b.seed
+const say = a => a ? `${a.map} ${a.seed ?? a.mode}` : a
+
+/** The vote, and everything that can come after it is settled. */
+async function settled() {
+  const a = await sock('CHKSA', 'blocks'), b = await sock('CHKSA')
+  let over = await a.over()
+  a.send({ t: 'vote', map: 'torus' })
+  b.send({ t: 'vote', map: 'torus' })
+  let next = await a.next()
+  const lead = over.round.until - next.now
+  check(next.map === 'torus' && next.until === over.round.until && lead > 500 && lead < 1300, `e. the vote settles ${say(next)}, ${lead} ms before the round`)
+  b.clear()
+  a.send({ t: 'vote', map: 'deep' })
+  b.send({ t: 'vote', map: 'deep' })
+  b.send({ t: 'next', map: 'deep', mode: 'dm', seed: 1 })
+  a.send({ t: 'settings', map: 'lane', mode: 'dm' }) // the host, after it is settled
+  const c = await sock('CHKSA')
+  check(same(c.hi.next, next) && c.hi.seed !== next.seed, `e. someone who joins then is told it too: ${say(c.hi.next)}`)
+  let round = await b.round()
+  check(same(round, next) && round.at >= over.round.until - 60, `e. the round is that arena, not a late vote's or a late host's: ${say(round)}`)
+  check(!b.inbox.some(m => m.t === 'votes') && !b.inbox.some(m => m.t === 'next'), 'e. late votes are dropped, and a client\'s own `next` goes nowhere')
+  // The host's late change is the round after's: known as the break begins, so settled then.
+  check(round.pending?.map === 'lane', `e. the host's late change waits: ${round.pending?.map}`)
+  over = await b.over()
+  next = await b.next(500)
+  check(next?.map === 'lane' && !over.round.vote, `e. a change waiting is settled as the break begins: ${say(next)}`)
+  // Now everyone but C goes, the host first: it changes nothing.
+  a.ws.close()
+  b.ws.close()
+  round = await c.get(m => m.t === 'round' && !m.round.over && m.map === 'lane')
+  check(same(round, next), `e. the host leaving then changes nothing: ${say(round)}`)
+  // Staying where we are is settled too, with the seed we have, so there is nothing to build.
+  const lane = round
+  c.clear()
+  await c.over()
+  c.send({ t: 'vote', map: 'lane' })
+  next = await c.next()
+  round = await c.round()
+  check(same(next, lane) && round.seed === undefined, `e. voting to stay keeps the arena: ${say(next)}, nothing new in the round`)
+  c.ws.close()
+}
+
+/** The host's START NOW, once, again and late. */
+async function skipped() {
+  const a = await sock('CHKSB', 'blocks')
+  await a.over()
+  a.send({ t: 'vote', map: 'deep' })
+  await a.get(m => m.t === 'votes')
+  const t = Date.now()
+  a.send({ t: 'skip' })
+  const next = await a.next(500)
+  await sleep(300)
+  a.send({ t: 'skip' })
+  a.send({ t: 'skip' })
+  const round = await a.round(), ms = round.at - t
+  check(next?.map === 'deep' && same(round, next) && ms > 1300 && ms < 2000, `f. skip settles at once (${say(next)}) and starts ${ms} ms later; more of them change nothing`)
+  check(!a.inbox.some(m => m.t === 'next'), 'f. and settle nothing again')
+  const over = await a.over()
+  a.send({ t: 'vote', map: 'deep' })
+  await a.get(m => m.t === 'votes')
+  const t2 = Date.now()
+  a.send({ t: 'skip' })
+  const stay = await a.round()
+  check(stay.at - t2 < 400 && stay.seed === undefined && over.round.until - stay.at > 2000, `f. with no arena to build, skip starts at once (${stay.at - t2} ms)`)
+  a.ws.close()
+}
+
+/** SWITCH NOW. */
+async function switched() {
+  const a = await sock('CHKSC', 'blocks')
+  a.send({ t: 'settings', map: 'torus', mode: 'team', now: true })
+  const over = await a.over(), next = await a.next(500)
+  check(next?.map === 'torus' && next.mode === 'team' && over.round.until - next.now > 3500, `g. SWITCH NOW settles as its break begins: ${say(next)}`)
+  const round = await a.round()
+  check(same(round, next) && round.pending === null && round.at >= over.round.until - 60, `g. and the round is it: ${say(round)}`)
+  a.ws.close()
+}
+
+/** Everybody goes while an arena is settled, and somebody comes back. */
+async function emptied() {
+  const a = await sock('CHKSD', 'blocks')
+  await a.over()
+  const next = await a.next()
+  a.ws.close()
+  await sleep(150)
+  const b = await sock('CHKSD')
+  check(!b.hi.started && !b.hi.round.over && b.hi.next === null && b.hi.seed !== next.seed, 'h. emptied with an arena settled: back to setup, and it is forgotten')
+  const stray = await b.get(m => m.t === 'round' || m.t === 'next', 2500)
+  check(!stray, `h. its alarm starts nothing (${stray?.t ?? 'quiet'})`)
+  b.send({ t: 'start' })
+  await b.round()
+  await b.over()
+  const again = await b.next(), round = await b.round()
+  check(again.seed !== next.seed && same(round, again), `h. and the next break settles its own: ${say(again)}`)
+  b.ws.close()
+}
+
 try {
   for (let t = 0; !/Ready on/.test(out); t += 250) {
     if (t > 60e3) { console.log(out); throw new Error('wrangler dev never came up') }
@@ -147,8 +283,48 @@ try {
   check(s.vote === second && s.weapon === 0 && s.lock, `b. key 2 votes ${s.vote} with the lock held, and draws no gun (slot ${s.weapon})`)
   const left = s.left
   await page.keyboard.press('Enter')
-  const early = await atRound(page, 1500).then(() => true, () => false)
-  check(early && left > 2, `b. ENTER as host ends the break, with ${left?.toFixed(1)} s still on it`)
+  // Not at once: the arena it settles is given 1.5 s to be built (worker.js SKIP_LEAD).
+  const early = await atRound(page, 1900).then(() => true, () => false)
+  check(early && left > 2.2, `b. ENTER as host ends the break, with ${left?.toFixed(1)} s still on it`)
+
+  // The arena settled in the break is built off screen, and is the one that goes up.
+  await page.evaluate(() => {
+    const half = BR.CFG.roomHalf, seed = BR.world.seed
+    window.__lead = { steps: 0, wrong: 0 }
+    BR.onFrame = () => {
+      const a = BR.ahead()
+      if (!a) return
+      __lead.steps++
+      __lead.world = a.world
+      if (BR.CFG.roomHalf !== half || BR.world.seed !== seed) __lead.wrong++
+    }
+  })
+  await atBreak(page)
+  await page.waitForFunction(() => BR.net.next, null, { timeout: 4000 })
+  const locked = await page.evaluate(() => ({ next: BR.net.next, cards: [...document.querySelectorAll('#immaps button')].filter(b => !b.disabled).length, status: document.getElementById('imstatus').textContent }))
+  await page.keyboard.press('1')
+  // The host changes the game now: it is a change to what is settled, for the round after; and back again.
+  const pick = async mode => {
+    await page.evaluate(m => { document.querySelector(`#roommodes [data-k="${m}"]`).click(); document.getElementById('nextround').click() }, mode)
+    await page.waitForFunction(m => (BR.net.pending?.mode ?? 'dm') === m, mode, { timeout: 500 }).catch(() => {})
+    return page.evaluate(() => ({ pending: BR.net.pending, note: document.getElementById('setupnote').textContent }))
+  }
+  const notes = [await page.evaluate(() => document.getElementById('setupnote').textContent)]
+  const teams = await pick('team'), undone = await pick('dm')
+  notes.push(teams.note, undone.note)
+  check(teams.pending?.map === locked.next.map && teams.pending.mode === 'team' && undone.pending === null, `b. the host's change then keeps the settled map (${say(teams.pending)}), and undoing it leaves none`)
+  check(/ from the next round\.$/.test(notes[0]) && /TEAM from the round after next\.$/.test(notes[1]) && notes[2] === notes[0], `b. the note: "${notes.join('" "')}"`)
+  await atRound(page)
+  await settle(page)
+  const up = await page.evaluate(() => {
+    BR.onFrame = null
+    let lights = 0
+    BR.scene.traverse(o => { if (o.isLight) lights++ })
+    return { ...__lead, world: BR.world === __lead.world, seed: BR.world.seed, map: BR.net.map, vote: BR.net.votes[BR.net.you] ?? null, left: !!BR.ahead(), lights }
+  })
+  check(locked.cards === 0 && /^Next: /.test(locked.status) && up.vote === null, `b. settled: "${locked.status}", no card to press, a late key votes nothing`)
+  check(up.steps > 5 && up.world && up.seed === locked.next.seed && up.map === locked.next.map && !up.left, `b. the arena built in the break (${up.map}, ${up.steps} frames of it) is the one that goes up`)
+  check(up.wrong === 0 && up.lights === (up.map === 'lattice' ? 8 : 7), `b. the game never ran on the next map's numbers meanwhile (${up.wrong} frames), ${up.lights} lights after`)
 
   // c. ESC in the break frees the pointer. Until it is back you are out of the
   // round and nothing hurts, in the menu or at the prompt.
@@ -242,6 +418,10 @@ try {
   await atBreak(two)
   s = await gone(two)
   check(dropped(s), `d. dropped in a break, the menu reads "${s.live}" ${s.clock}`)
+
+  await two.context().close()
+
+  await Promise.all([settled(), skipped(), switched(), emptied()])
 
   check(errors.length === 0, `no page errors ${errors.join(' | ')}`)
 } catch (e) {

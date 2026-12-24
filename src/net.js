@@ -57,6 +57,7 @@ export class Net {
     this.started = false // the host has pressed START (server, `start`)
     this.pending = null  // { map, mode } the host has set for the next round
     this.votes = {}      // human id -> map key, during intermission
+    this.next = null     // { map, mode, seed } of the next round, once the room has settled it
     this.teams = null // [CYAN, AMBER] kills, in team mode
     this.skew = 0        // the room's clock minus ours, ms (rounds end on ITS clock)
     this.cap = 8
@@ -103,7 +104,7 @@ export class Net {
         if (msg.t === 'reload') { clearTimeout(fail); reject('a new version is out, reload the page'); return }
         if (msg.t === 'welcome') {
           clearTimeout(fail)
-          Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, votes: msg.votes ?? {}, cap: msg.cap })
+          Object.assign(this, { you: msg.you, scores: msg.scores, round: msg.round, votes: msg.votes ?? {}, next: msg.next ?? null, cap: msg.cap })
           this._clock(msg)
           this._arena(msg)
           this.open = true
@@ -118,12 +119,18 @@ export class Net {
         }
         if (msg.t === 'roster') { this.host = msg.host; this.roster = msg.roster; this.scores = msg.scores }
         if (msg.t === 'votes') { this.votes = msg.votes ?? {} }
+        if (msg.t === 'next') {
+          this.next = { map: msg.map, mode: msg.mode, seed: msg.seed >>> 0 }
+          if (this.round && msg.until) this.round.until = msg.until // the host's START NOW brings it nearer
+          this._clock(msg)
+        }
         if (msg.t === 'died' || msg.t === 'round') {
           this.scores = msg.scores ?? this.scores
           this.teams = msg.teams ?? this.teams
         }
         if (msg.t === 'round') {
           this.round = msg.round
+          this.next = null
           if (msg.started) this.started = true
           if ('pending' in msg) this.pending = msg.pending
           this.votes = msg.votes ?? (msg.round?.over ? this.votes : {})

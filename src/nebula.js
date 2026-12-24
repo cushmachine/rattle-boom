@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { takeUp } from './slices.js'
 
 // DEEP's nebula (2026-11-24, Charles: "a giant, beautiful nebula taking up
 // about half the sky"). Painted once on the GPU into a cube map and hung as
@@ -127,8 +128,14 @@ let baked = null
  * The nebula as a cube texture, round `centre` (a unit direction). Bakes on
  * the first call and returns the same texture after that.
  */
-export function nebula(renderer, centre, size = SIZE) {
-  if (baked) return baked
+export function nebula(renderer, centre, size) {
+  for (const _ of nebulaPieces(renderer, centre, size));
+  return baked
+}
+
+/** The same in pieces (src/slices.js), so its shader is built off the main thread; nebula() has it after. */
+export function* nebulaPieces(renderer, centre, size = SIZE) {
+  if (baked) return
   const target = new THREE.WebGLCubeRenderTarget(size, {
     colorSpace: THREE.SRGBColorSpace,
     generateMipmaps: true,
@@ -138,12 +145,19 @@ export function nebula(renderer, centre, size = SIZE) {
     vertexShader, fragmentShader, side: THREE.BackSide, depthWrite: false, depthTest: false,
     uniforms: { uCentre: { value: centre.clone().normalize() } },
   })
-  const sky = new THREE.Scene()
+  const sky = new THREE.Scene(), was = renderer.getRenderTarget()
   const ball = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat)
   sky.add(ball)
-  new THREE.CubeCamera(0.1, 100, target).update(renderer, sky)
-  ball.geometry.dispose()
-  mat.dispose()
-  baked = target.texture
-  return baked
+  try {
+    renderer.setRenderTarget(target)
+    renderer.compile(sky, new THREE.Camera())
+    renderer.setRenderTarget(was)
+    yield* takeUp(renderer)
+    new THREE.CubeCamera(0.1, 100, target).update(renderer, sky)
+    baked = target.texture
+  } finally {
+    ball.geometry.dispose()
+    mat.dispose()
+    if (!baked) target.dispose()
+  }
 }

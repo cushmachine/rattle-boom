@@ -13,8 +13,10 @@ import { IS_MOBILE, MOBILE_GRAPHICS, preserveParams } from './mobile.js'
 import { RatioSteps } from './gfx.js'
 import { Match, MODES, TEAMS, homeStars, clock } from './match.js'
 import { Fx } from './fx.js'
+import { Ahead } from './ahead.js'
+import { inTime } from './slices.js'
 import { MAPS, applyMap, mapFromLocation, savedMap, resolveMap } from './maps.js'
-import { nebula } from './nebula.js'
+import { nebula, nebulaPieces } from './nebula.js'
 import { savedName } from './net.js'
 import { wireFeedback, setFeedbackVisible } from './feedback.js'
 
@@ -108,29 +110,31 @@ scene.add(rim)
 // same lights either way, retuned: a map change never changes the light
 // count, which would rebuild every lit shader (see the lamp below).
 const roomBackground = scene.background
-function applySky() {
-  const s = world.sky
+const nebulaSize = IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined
+function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig) {
+  const air = station?.air
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
-  const outside = s?.nebula ?? world.backdrop
-  scene.background = outside ? nebula(renderer, outside, IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined) : roomBackground
+  const outside = s?.nebula ?? backdrop
+  scene.background = outside ? nebula(renderer, outside, nebulaSize) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
-  scene.fog.near = s ? 140 : world.station ? 4 : 90
-  scene.fog.far = s ? 700 : world.station ? 170 : 420
-  hemi.color.set(s ? 0x3b5576 : 0x5b82ab)
+  scene.fog.near = s ? 140 : air?.near ?? 90
+  scene.fog.far = s ? 700 : air?.far ?? 420
+  hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
   hemi.intensity = s ? 1.5 : 1.15
-  key.color.set(s ? 0xfff0dc : 0xd2e4f7)
+  key.color.set(s ? 0xfff0dc : air?.key ?? 0xd2e4f7)
   key.intensity = s ? 2.5 : 2.1
   if (s) key.position.copy(s.sun).multiplyScalar(200)
   else key.position.set(110, 150, 80)
   // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
-  rim.color.set(s ? 0x9a6ad0 : world.station ? 0x7d8ea0 : 0x4d86bd)
-  rim.intensity = s ? 0.9 : world.station ? 0.7 : 1.0
+  rim.color.set(s ? 0x9a6ad0 : air?.rim ?? 0x4d86bd)
+  rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
 }
-applySky()
+const rig = { scene, hemi, key, rim }
+applySky(world)
 
 // Travels with the body so you never lose yourself against a dark face.
 // In the scene, not on the body (2026-11-17): the body is hidden while you are
@@ -162,9 +166,14 @@ const contactShadow = new THREE.Mesh(
 contactShadow.visible = false
 scene.add(contactShadow)
 if (world.station) { // here, once every light is in the scene
-  await world.station.ready(renderer)
-  world.station.light(renderer, arenaObjects)
+  await inTime(world.station.bake(renderer, arenaObjects))
+  renderer.setRenderTarget(null)
 }
+// Where the next arena is built (src/ahead.js): the same lights, for the light
+// count is part of every program, and the two you carry are dark.
+const stage = { scene: new THREE.Scene(), hemi: hemi.clone(), key: key.clone(), rim: rim.clone() }
+stage.scene.fog = scene.fog.clone()
+stage.scene.add(stage.hemi, stage.key, stage.rim, ...[lamp, rimLamp].map(l => { const c = l.clone(); c.intensity = 0; return c }))
 const _rimBeyond = new THREE.Vector3()
 const _Z = new THREE.Vector3(0, 0, 1)
 
@@ -416,14 +425,15 @@ function warmDraw(objs) {
  */
 function dressBodyEnv(p) {
   if (!p?.mesh || p.disposed) return
-  // TORUS on the high look has a reflection for each stretch of the ring, and
+  // A dressed map (high look) has a reflection for each stretch of the room, and
   // the suit wears it too (model.js armShine).
   const st = world.station
-  const env = st ? st.envAt(p.pos) : world.envMap
-  p.envNow = env
-  const isLocal = p === player
-  p.mesh.traverse(o => {
-    if (isLocal && !o.isLight && o !== p.mesh) o.layers.set(SELF)
+  p.envNow = st ? st.envAt(p.pos) : world.envMap
+  if (p === player) tagSelf()
+  wearEnv(p.mesh, p.envNow, !!st)
+}
+function wearEnv(mesh, env, st) {
+  mesh.traverse(o => {
     if (!o.material) return
     for (const m of [o.material].flat()) {
       if (m.isMeshStandardMaterial && m.envMap !== env) {
@@ -647,6 +657,40 @@ const intermissionUi = {
   skip: document.getElementById('imskip'),
 }
 
+// The next round's arena, on its way (src/ahead.js), or null.
+let ahead = null
+const aheadKit = {
+  renderer, stage: stage.scene, fx, free: disposeArena,
+  *sky(w) {
+    const outside = w.sky?.nebula ?? w.backdrop
+    if (outside) yield* nebulaPieces(renderer, outside, nebulaSize)
+    applySky(w, stage)
+  },
+  target: () => composer?.readBuffer ?? null,
+  bodies: () => allBodies().filter(p => p.gunsDone && !p.disposed),
+  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station),
+}
+function dropAhead() {
+  ahead?.dispose()
+  ahead = null
+}
+/** Start on an arena, unless it is begun. */
+function prepare({ map, seed }) {
+  map = resolveMap(map)
+  if (ahead?.map === map && ahead.seed === seed) return
+  dropAhead()
+  ahead = new Ahead(aheadKit, map, seed)
+}
+/** A frame's worth of it. A piece that throws loses only the head start: the round builds its own. */
+function stepAhead() {
+  try { ahead.step(8) } catch (err) {
+    console.warn('[ahead]', err)
+    const bad = ahead
+    ahead = null
+    try { bad.dispose() } catch {}
+  }
+}
+
 /** The match for the room this page is in now. */
 const makeMatch = () => new Match({
   net, world, scene, combat, player,
@@ -662,6 +706,7 @@ const makeMatch = () => new Match({
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
     arena: (respawn = true) => setArena(net.map, net.seed, net.mode, respawn),
+    prepare: next => { if (next.seed !== world.seed) prepare(next) }, // else it is the one we are in
     onRoundOver: () => { if (started) enterPause() },
     onRoundStart: () => {
       const mapLabel = MAPS[resolveMap(net.map)].label
@@ -678,6 +723,7 @@ const makeMatch = () => new Match({
       input.dropMouse()
     },
     onDisconnect: () => {
+      dropAhead()
       intermissionMenu = false
       awaitLock = false
       if (document.pointerLockElement) document.exitPointerLock()
@@ -765,6 +811,7 @@ async function switchRoom(code) {
   let next
   try { next = await connectRoom(code) } finally { switching = false }
   match.dispose()
+  dropAhead()
   net.close()
   net = next
   match = null
@@ -804,6 +851,9 @@ async function switchRoom(code) {
  * would be simpler and cannot be had: everyone reloading at once empties the
  * room for a moment, and an empty room forgets its bots and its host.
  *
+ * The new one may have been built already, off screen in the break (prepare); if
+ * it was only begun, the rest is done here, and if it was not, all of it.
+ *
  * The old world's GPU side is freed (disposeArena): every World paints its own
  * textures, so nothing of it is reused, but the free is still checked against
  * what the scene holds afterwards, which is what keeps a shared asset safe if
@@ -812,15 +862,16 @@ async function switchRoom(code) {
 function setArena(map, seed, mode, respawn = true) {
   const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
   const retiring = env => env === oldEnv || oldStation?.envs.has(env)
+  prepare({ map, seed })
+  const next = ahead
+  ahead = null
+  next.finish()
   for (const o of old) scene.remove(o)
-  fx.disposeWarm()
   mapKey = applyMap(map)
   modeKey = modePref.resolve(mode)
-  const before = scene.children.slice()
-  world = new World(scene, seed)
-  arenaObjects = scene.children.filter(o => !before.includes(o))
-  applySky()
-  world.station?.light(renderer, arenaObjects) // before the swap: world.envMap is its to give
+  world = next.world
+  arenaObjects = next.enter(scene)
+  applySky(world)
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
   for (const p of allBodies()) p.mesh.traverse(o => {
     for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
@@ -853,8 +904,8 @@ addEventListener('resize', () => {
   viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
 
-// Too much for this machine (gfx.js RatioSteps): fewer pixels, on the one map
-// that asks for more. The ratio found is kept, for the next time TORUS is up.
+// Too much for this machine (gfx.js RatioSteps): fewer pixels, on the dressed
+// maps, which ask for more. The ratio found is kept, for the next time one is up.
 const ratioSteps = new RatioSteps(fullRatio())
 function applyRatio() {
   const r = world.station ? Math.min(ratioSteps.ratio, fullRatio()) : fullRatio()
@@ -875,6 +926,7 @@ const BR = {
   aimNow: () => aim,
   bodyFade: () => bodyFade,
   dt: () => lastDt,
+  ahead: () => ahead,
   onFrame: null, // set to fn(dt) to sample at the real frame rate
   preRender: null, // set to fn(dt) to move things after the sim and before the draw (tools/trailer's camera)
 }
@@ -951,14 +1003,15 @@ renderer.setAnimationLoop(now => {
 
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
-  // TORUS, high: each body wears the reflection of the stretch it is in.
+  // Dressed maps: each body wears the reflection of the stretch it is in.
   if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
   BR.preRender?.(dt)
-  world.station?.update(dt, camera, scene.fog, renderer.domElement.height)
+  world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)
   hideUnseenTags()
   if (composer) composer.render()
   else renderer.render(scene, camera)
 
+  if (ahead) stepAhead()
   BR.onFrame?.(dt) // dev hook: sample feel metrics at the real frame rate
 })
 
@@ -1017,6 +1070,7 @@ function disposeArena(objects) {
   for (const g of geos) if (!keepG.has(g) && !g.userData?.shared) g.dispose()
   for (const m of mats) if (!keepM.has(m) && !m.userData?.shared) m.dispose()
   for (const t of texs) if (!keepT.has(t) && !t.userData?.shared) t.dispose()
+  for (const r of objects) r.traverse(o => { if (o.isInstancedMesh) o.dispose() }) // its matrices
 }
 
 // --- the backdrop -----------------------------------------------------------

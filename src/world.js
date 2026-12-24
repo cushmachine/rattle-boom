@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
-import { Station } from './station.js'
+import { Wheel } from './station.js'
+import { Hall } from './hall.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -26,7 +27,8 @@ const HALF_X = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0
 const HALF_Y = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
 
 export class World {
-  constructor(scene, seed = randomSeed()) {
+  /** `staged`: nothing is built yet, and build() is the caller's to run a piece at a time (src/ahead.js). */
+  constructor(scene, seed = randomSeed(), staged = false) {
     this.scene = scene
     this.seed = seed >>> 0
     this.seedText = formatSeed(this.seed)
@@ -46,20 +48,37 @@ export class World {
     this.surfaces = []     // everything the body and the camera collide with
     this.gates = []        // [{ pos, normal, color, w, h }]: [0] cyan, [1] amber
     this.ray = new THREE.Raycaster()
-    this.cells = roomCells() // the room's free space, a union of boxes; none on DEEP
+    this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS on the high look: what is drawn over the walls (station.js)
-    this._room()
+    this.station = null      // TORUS and BLOCKS on the high look: what is drawn over the walls (station.js, hall.js)
+    if (staged) return
+    for (const _ of this.build());
+    this.station?.wear()
+  }
+
+  /**
+   * The whole build, in order, stopping for breath: a caller with a frame to
+   * draw may leave it at any `yield` and come back. Off the seed's own stream,
+   * so it comes out the same however it is cut up. CFG must hold this map's
+   * numbers whenever it runs (maps.js withMap).
+   */
+  *build() {
+    this.cells = roomCells()
+    yield* this._room()
+    yield
     this._environment() // after _room: it paints the gates
-    this._stars()
+    yield
+    yield* this._stars()
+    yield
     this._stones()
+    yield
     // Raycasts read matrixWorld, and three only fills that in when it renders.
     // Without this the FIRST spawn sweeps rocks that are all still sitting at
     // the origin as far as the raycaster knows, lands 3 m off the real hull,
     // and you float there until the first crawl step re-seats you.
-    scene.updateMatrixWorld(true)
+    this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
@@ -143,11 +162,12 @@ export class World {
    * cube is one box and still comes out as six walls, twelve bars and the two
    * gates at -Z and +Z, pixel for pixel what the six hard-coded planes were.
    */
-  _room() {
+  *_room() {
     if (CFG.room === 'deep') return this._space()
-    if (CFG.room === 'torus') return this._wheel()
+    if (CFG.room === 'torus') return yield* this._wheel()
     if (CFG.room === 'lattice') return this._lattice()
-    const mat = roomMaterial()
+    const st = this.station = CFG.hall && GFX_HIGH ? new Hall(this) : null
+    const mat = st ? st.hidden : roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
     // inverted box: a mesh is what you are standing on (player.host), what a
@@ -180,7 +200,8 @@ export class World {
       }
     }
 
-    this._neon(outline)
+    if (st) yield* st.build(outline)
+    else this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -202,7 +223,8 @@ export class World {
         w: lane ? 18 : airlock ? 36 : 58, h: lane ? 12 : airlock ? 24 : 36,
       }))
     }
-    this._gates(this.gates)
+    if (st) yield* st.gates(this.gates)
+    else this._gates(this.gates)
   }
 
   /**
@@ -465,13 +487,13 @@ export class World {
    * skips only the piece you stand on, so the next panel round is still
    * somewhere to go.
    */
-  _wheel() {
+  *_wheel() {
     const N = CFG.wheelPanels, Rc = CFG.wheelRadius, W = CFG.wheelWidth, Y = CFG.wheelHeight / 2
     const Ri = Rc - W / 2, Ro = Rc + W / 2, half = Math.PI / N
     const ci = Ri * Math.tan(half), co = Ro * Math.tan(half)   // half an inner, an outer panel
     const S = CFG.wheelSpokeH / 2                               // half a spoke's height
     const V = (x, y, z) => new THREE.Vector3(x, y, z)
-    const st = this.station = GFX_HIGH ? new Station(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
+    const st = this.station = GFX_HIGH ? new Wheel(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
     const mat = st ? st.hidden : roomMaterial()
     const glass = st ? st.hidden : new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
     this.roomQuads = []
@@ -545,7 +567,7 @@ export class World {
         edges.push([V(x0, -S, z), V(x0, S, z)])                              // the junction's corners
       }
     }
-    if (st) st.build(edges)
+    if (st) yield* st.build(edges)
     else {
       this._bars(edges, 0.7)
       this._axisMarks(Ri, Ro, Y, W, co)
@@ -556,7 +578,7 @@ export class World {
       pos: gate(th).multiplyScalar(Ro - 0.8), normal: gate(th).negate(),
       color: i ? AMBER : CYAN, w: 0.55 * W, h: 0.5 * CFG.wheelHeight,
     }))
-    if (st) st.gates(this.gates)
+    if (st) yield* st.gates(this.gates)
     else this._gates(this.gates)
     this._starfield()
     this.backdrop = NEBULA.clone()
@@ -618,9 +640,10 @@ export class World {
 
   // --------------------------------------------------------------- the stars
 
-  _stars() {
+  *_stars() {
     const rng = this.rng
-    const tex = rockTextures(rng)
+    const tex = yield* rockTextures(rng)
+    yield
 
     // One material for every star. The colour that used to live per-mesh is
     // in the vertex colours now, so they share a single shader program and a
@@ -715,6 +738,7 @@ export class World {
         const tint = TINTS[(rng() * TINTS.length) | 0], turn = randomTurn(rng, new THREE.Quaternion())
         place(p, r, tint, turn)
         place(q, r, tint, HALF_Y.clone().multiply(turn))
+        yield
         i++
       }
       return
@@ -743,6 +767,7 @@ export class World {
         if (p.distanceTo(q) < 2 * reach(r) + CFG.rockGap) continue
         if (placed.some(o => overlaps(p, r, o) || overlaps(q, r, o))) continue
         pair(p, r)
+        yield
         made++
       }
       return
@@ -789,6 +814,7 @@ export class World {
         const p = new THREE.Vector3(x, y, z)
         if (placed.some(o => overlaps(p, r, o))) continue
         pair(p, r)
+        yield
         made++
       }
       return
@@ -806,6 +832,7 @@ export class World {
         const p = randomInBall(CFG.fieldRadius - reach(r), rng)
         if (placed.some(o => overlaps(p, r, o))) continue
         place(p, r)
+        yield
         made++
       }
     }
@@ -829,6 +856,7 @@ export class World {
       // Leave a real gap between stars — the gaps are the game.
       if (placed.some(o => overlaps(p, r, o))) continue
       place(p, r)
+      yield
       field++
     }
   }
@@ -2185,7 +2213,7 @@ function seamTexture() {
  * together, which is what makes it read as a material rather than three
  * unrelated patterns stacked.
  */
-function fbm(N, octaves, rng) {
+function* fbm(N, octaves, rng) {
   const h = new Float32Array(N * N)
   let amp = 1, norm = 0
 
@@ -2196,6 +2224,7 @@ function fbm(N, octaves, rng) {
     for (let i = 0; i < L * L; i++) g[i] = rng()
 
     const cell = N / L
+    yield
     for (let y = 0; y < N; y++) {
       const fy = y / cell
       const y0 = Math.floor(fy) % L, y1 = (y0 + 1) % L
@@ -2221,9 +2250,10 @@ function fbm(N, octaves, rng) {
 
 const ease = t => t * t * (3 - 2 * t)
 
-function rockTextures(rng) {
+function* rockTextures(rng) {
   const N = 256
-  const h = fbm(N, 6, rng)
+  const h = yield* fbm(N, 6, rng)
+  yield
   const at = (x, y) => h[((y + N) % N) * N + ((x + N) % N)]
 
   // --- albedo: mottled stone, with a few bright flecks to catch the eye
@@ -2243,6 +2273,7 @@ function rockTextures(rng) {
   actx.putImageData(img, 0, 0)
   const albedo = wrapped(ac)
   albedo.colorSpace = THREE.SRGBColorSpace
+  yield
 
   // --- normal: Sobel on the same field. This is the one that does the work —
   // without it a facet is a single flat lambert wash whatever you paint on it.
@@ -2265,6 +2296,7 @@ function rockTextures(rng) {
     }
   }
   nctx.putImageData(nimg, 0, 0)
+  yield
 
   // --- roughness lives in the green channel; high ground is polished smoother
   const [rc, rctx] = canvas2d(N)

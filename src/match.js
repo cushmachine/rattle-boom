@@ -112,6 +112,7 @@ export class Match {
     net.on('left', m => this._drop(m.id))
     net.on('round', m => this._round(m))
     net.on('votes', () => this._drawIntermission())
+    net.on('next', () => { this.ui.prepare(net.next); this._drawIntermission(); this._drawIntermissionTimer() })
     // The host changed the game or the map before the start: a new arena now.
     net.on('settings', () => { this._arenaCheck(); this._sync(); this._drawIntermission() })
     // The seed the arena on screen was built from: the WORLD's, not the room's.
@@ -162,6 +163,7 @@ export class Match {
     // Joined during an intermission: the round that just ended was not yours,
     // so no VICTORY or DEFEAT, just where things are and the next-map vote.
     if (net.round?.over) {
+      if (net.next && net.open) this.ui.prepare(net.next)
       this._imResult = { head: 'ROUND OVER', sub: 'next round in a moment', team: null, kind: '' }
       this._drawIntermission()
       this._drawIntermissionTimer(true)
@@ -615,7 +617,7 @@ export class Match {
 
   /** Cast or clear your next-map vote during intermission. */
   vote(map) {
-    if (!this.net.round?.over || !this.net.round.vote || this.net.pending) return
+    if (!this.net.round?.over || !this.net.round.vote || this.net.pending || this.net.next) return
     const mine = this.net.votes?.[this.net.you] ?? null
     this.net.send({ t: 'vote', map: mine === map ? null : map })
   }
@@ -733,14 +735,15 @@ export class Match {
     if (!voting) {
       im.vlab.textContent = 'NEXT ROUND'
       im.maps.hidden = true
-      const next = net.pending ?? net.round.next
-      im.status.innerHTML = next
-        ? `Next: <b>${esc(MAPS[resolveMap(next.map)].label)}</b> · ${esc(MODES[next.mode]?.label ?? '')}`
-        : 'Starting next round…'
+      const next = net.next ?? net.pending ?? net.round.next
+      if (next) sayNext(im.status, next)
+      else im.status.textContent = 'Starting next round…'
       return
     }
 
-    im.vlab.textContent = 'VOTE NEXT MAP'
+    // Settled: the vote is over, and the cards stay where they are with it lit.
+    const settled = net.next && resolveMap(net.next.map)
+    im.vlab.textContent = settled ? 'NEXT ROUND' : 'VOTE NEXT MAP'
     im.maps.hidden = false
     const here = new Set(net.roster.filter(r => !r.bot).map(r => r.id))
     const counts = {}
@@ -754,15 +757,16 @@ export class Match {
     im.maps.innerHTML = Object.entries(MAPS).map(([key, m], i) => {
       const n = counts[key] ?? 0
       const on = mine === key
-      const lead = top > 0 && n === top
-      return `<button type="button" data-map="${key}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}">` +
+      const lead = settled ? key === settled : top > 0 && n === top
+      return `<button type="button"${settled ? ' disabled' : ''} data-map="${key}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}">` +
         `<span class="mtop"><kbd>${i + 1}</kbd>${key === curMap ? '<i class="cur">current</i>' : ''}<em class="vc">${n || ''}</em></span>` +
         `<span class="mart">${mapSvg(key)}</span>` +
         `<span class="mlbl"><b>${esc(m.label)}</b><small>${esc(MAP_HINTS[key] ?? '')}</small></span>` +
         `</button>`
     }).join('')
 
-    if (top === 0) {
+    if (settled) sayNext(im.status, net.next)
+    else if (top === 0) {
       im.status.textContent = 'No votes yet — a random next map will be chosen.'
     } else if (leaders.length === 1) {
       im.status.innerHTML = `Leading: <b>${esc(MAPS[leaders[0]].label)}</b> (${top} vote${top === 1 ? '' : 's'})`
@@ -813,6 +817,8 @@ export class Match {
     this.ui.status.textContent = `ROOM ${net.code} · ${mode} · ${bodies}/${net.cap}`
   }
 }
+
+const sayNext = (el, next) => { el.innerHTML = `Next: <b>${esc(MAPS[resolveMap(next.map)].label)}</b> · ${esc(MODES[next.mode]?.label ?? '')}` }
 
 /** 4:07 */
 export const clock = secs => {

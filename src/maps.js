@@ -82,6 +82,7 @@ export const MAPS = {
     label: 'BLOCKS',
     roomHalf: 58, fieldRadius: 40, starCount: 14,
     rockMin: 4, rockMax: 8, rockGap: 6,
+    hall: true,             // what it is dressed as on the high look (src/hall.js)
   },
   // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
   // between the gates and a few more big ones round it, so the straight line
@@ -194,6 +195,16 @@ export function applyMap(name) {
   const { label, ...nums } = MAPS[key]
   Object.assign(CFG, DEFAULTS, nums)
   return key
+}
+
+/**
+ * Run `fn` with another map's numbers in CFG, and put back what was there: for
+ * building the next arena while this one is still being played (src/ahead.js).
+ */
+export function withMap(name, fn) {
+  const was = Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, CFG[k]]))
+  applyMap(name)
+  try { return fn() } finally { Object.assign(CFG, was) }
 }
 
 export const mapFromLocation = () => pref.fromLocation('map')

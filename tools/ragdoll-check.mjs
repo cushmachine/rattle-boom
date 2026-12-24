@@ -92,6 +92,9 @@ async function helpers() {
   spawnOn(0)
   const rig = P.model.bones
   const roles = Object.keys(rig).filter(r => rig[r]?.isBone)
+  // Read once off the body as it stood when its model came in (model.js), which a load may do a
+  // few frames sooner or later: the same but for the last bit.
+  const measured = () => ['hipLat', 'chestLat', 'headUp'].map(k => rig[k])
   const HINGES = [['armL', 'foreL', 'handL'], ['armR', 'foreR', 'handR'], ['hipL', 'kneeL', 'footL'], ['hipR', 'kneeR', 'footR']]
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion()
   const W = (o, v) => o.getWorldPosition(v)
@@ -173,10 +176,11 @@ async function helpers() {
     // it to another page whole, so only the corpse's own code differs.
     snapshot() {
       const bones = []; P.model.root.traverse(o => { if (o.isBone) bones.push([o.quaternion.toArray(), o.position.toArray()]) })
-      return { bones, at: P.mesh.position.toArray(), q: P.mesh.quaternion.toArray() }
+      return { bones, at: P.mesh.position.toArray(), q: P.mesh.quaternion.toArray(), axes: measured().map(v => v.toArray()) }
     },
     restore(s) {
       let i = 0; P.model.root.traverse(o => { if (o.isBone) { o.quaternion.fromArray(s.bones[i][0]); o.position.fromArray(s.bones[i][1]); i++ } })
+      measured().forEach((v, i) => v.fromArray(s.axes[i]))
       P.mesh.position.fromArray(s.at); P.mesh.quaternion.fromArray(s.q); P.mesh.updateMatrixWorld(true)
       return i === s.bones.length
     },

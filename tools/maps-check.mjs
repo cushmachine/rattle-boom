@@ -16,7 +16,8 @@
 //            2.5x that (a hop at a saddle measured 93x before the fix)
 //   sight    Corner only: 200 point pairs per pair of arms, each more than
 //            2*armHalf + junctionHalf out, walls only: every one blocked
-//   counts   the cube maps still build 6 walls, 12 neon bars, 2 gates; LANE
+//   counts   the cube maps still build 6 walls, 12 neon bars (BLOCKS none on
+//            the high look: src/hall.js), 2 gates; LANE
 //            every stone and cube, and eight stones in each gate's own cell
 //   torus    TORUS's walls are flat panels at any angle (polygon quads), and
 //            the walls check above crawls them along each panel's own axes:
@@ -371,7 +372,7 @@ for (const map of maps) {
       if (W.inside(new V(22, 22, 22)) !== true) out.bad.push('bay center should be free')
       if (W.inside(new V(0, 0, CFG.latField[2] + 5)) !== false) out.bad.push('outside latField should be lost')
       out.sight = `${S.length} cubes, ${out.walls} girder faces, open-space bounds ok`
-    } else if (out.walls !== 6 || out.neon !== 12 || out.gates !== 2) {
+    } else if (out.walls !== 6 || (out.neon !== 12 && !W.station) || out.gates !== 2) {
       out.bad.push(`cube built ${out.walls} walls, ${out.neon} neon bars, ${out.gates} gates`)
     }
     return out
