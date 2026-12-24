@@ -396,6 +396,7 @@ export class Wheel extends Station {
       const th = i * Math.PI / 2, R = (d.Ri + d.ci) / 2
       this.probes.push({ pos: V(Math.cos(th) * R, 0, Math.sin(th) * R), tube: new THREE.Vector4(d.ci, d.Ri, d.S, i % 2 ? 2 : 1), mats: [], env: null })
     }
+    shared.uMark.value = 0
     shared.uAmber.value.set(Math.cos(d.gate + Math.PI), Math.sin(d.gate + Math.PI))
     shared.uNeon.value.set(CYAN).lerp(_c.set(0xffffff), 0.12).multiplyScalar(9)
   }

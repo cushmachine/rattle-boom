@@ -32,6 +32,7 @@ export const shared = {
   uHazeB: { value: new THREE.Color() },   // amber's
   uAmber: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) }, // which way amber's gate is
   uTime: { value: 0 },
+  uMark: { value: 0 },                    // how far a pilot stands out of the haze (model.js)
 }
 
 const ROOM = /* glsl */ `

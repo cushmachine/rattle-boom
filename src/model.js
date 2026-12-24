@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CFG } from './config.js'
 import { dressGuns } from './guns.js'
+import { shared } from './station-mat.js'
 
 /**
  * Optional rigged character. Drop a .glb at `assets/player.glb` and it takes
@@ -346,7 +347,7 @@ const SHINE_VERT = `#include <fog_vertex>
       vShineP = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vShineN = transformedNormal;`
 const SHINE_PARS = `
-      uniform sampler2D uShine;
+      uniform sampler2D uShine; uniform float uMark;
       varying vec3 vShineP, vShineN;
       float shineL(vec2 uv) { return sqrt(dot(texture2D(map, uv).rgb, vec3(0.3, 0.6, 0.1))); }
       #include <cube_uv_reflection_fragment>
@@ -376,6 +377,9 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         outgoingLight = lit + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(1.8, 0.8, far);
         float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
         outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
+        // On BLOCKS's grey (uMark) a far one keeps more of its side's colour, and gets back what the haze takes.
+        outgoingLight = max(mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, 1.0 + 0.13 * uMark * far), 0.0);
+        outgoingLight *= 1.0 + uMark * smoothstep(6.0, 330.0, length(toP));
       }`
 
 /** The suit's shader, with whatever it has on. */
@@ -389,6 +393,7 @@ function wear(mt) {
     }
     if (shine) {
       sh.uniforms.uShine = shine
+      sh.uniforms.uMark = shared.uMark
       const { width, height } = shine.value.image, mip = Math.log2(height) - 2
       sh.vertexShader = 'varying vec3 vShineP, vShineN;\n' + sh.vertexShader.replace('#include <fog_vertex>', SHINE_VERT)
       sh.fragmentShader = `#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ${1 / width}\n#define CUBEUV_TEXEL_HEIGHT ${1 / height}\n#define CUBEUV_MAX_MIP ${mip.toFixed(1)}\n` +

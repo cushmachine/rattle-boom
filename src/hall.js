@@ -41,6 +41,7 @@ export class Hall extends Station {
       hemi: lamp.clone().lerp(new THREE.Color(0x9fb0c4), 0.5), key: lamp.clone().lerp(white, 0.5), rim: lamp, rimLight: 0.6,
     })
     shared.uAmber.value.set(0, 1) // amber's gate is on +z
+    shared.uMark.value = 2
     const H = this.H = CFG.roomHalf
     this.grid = [-0.6, -0.2, 0.2, 0.6].map(f => f * H)   // where the ribs run
     // Three pieces of room, one at each gate and the middle, each with a
