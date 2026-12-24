@@ -325,8 +325,7 @@ export class Station {
     const map = this._map?.(renderer) // BLOCKS's light map
     try {
       for (const p of this.probes) for (const m of p.mats) m.envMap = black.texture
-      renderer.setRenderTarget(black)
-      renderer.clear()
+      renderer.clear() // black: reflector() has it bound
       yield* compileEach(renderer, this.scene, black)
       renderer.setRenderTarget(black)
       const art = this.art = yield* stationArt(renderer, this.drawn)

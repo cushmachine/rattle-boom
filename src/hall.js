@@ -50,7 +50,7 @@ export class Hall extends Station {
     this.sheets = this.probes.map(() => new Sheet())
     this.on = new Flat(); this.off = new Flat() // the lamps' faces
     this.grates = new Sheet()
-    this.charts = []      // { x, y, px, c, U, V, n }: a flat piece of the light map
+    this.charts = []      // { x, y, px, c, U, W, n, uv }: a flat piece of the light map
     this.lamps = []       // { p, n, color, power, beam, soft }
     this.blocks = []      // { c, h }
     const u = v => ({ value: v })
@@ -66,10 +66,11 @@ export class Hall extends Station {
   _chart(c, U, W, n) {
     const i = this.charts.length, wall = i < 6, px = wall ? WALL_PX : FACE_PX, k = i - 6
     const x = wall ? (i % 3) * px : (k % 32) * px, y = wall ? ((i / 3) | 0) * px : 2 * WALL_PX + ((k / 32) | 0) * px
-    this.charts.push({ x, y, px, c, U, W, n })
     const lu = U.lengthSq(), lw = W.lengthSq(), d = V(0, 0, 0)
     const f = t => 0.5 + (THREE.MathUtils.clamp(t, -1, 1) * 0.5 + 0.5) * (px - 1)
-    return p => { d.copy(p).sub(c); return [(x + f(d.dot(U) / lu)) / MAP_W, (y + f(d.dot(W) / lw)) / MAP_H] }
+    const uv = p => { d.copy(p).sub(c); return [(x + f(d.dot(U) / lu)) / MAP_W, (y + f(d.dot(W) / lw)) / MAP_H] }
+    this.charts.push({ x, y, px, c, U, W, n, uv })
+    return uv
   }
 
   /** What the shader is told at a point: its paint, how dirty, where its light is, whose glow (0 the lamps', 1 the gate's), how shut in. */
@@ -94,7 +95,7 @@ export class Hall extends Station {
     const c = n.clone().multiplyScalar(-H)
     const uv = this._chart(c, U.clone().multiplyScalar(H), W.clone().multiplyScalar(H), n)
     const P = (u, v, d = 0) => c.clone().addScaledVector(U, u).addScaledVector(W, v).addScaledVector(n, -d)
-    const sheet = (u, v) => this.sheets[axis === 2 ? 1 + s : ((z = P(u, v).z) => z < grid[1] ? 0 : z > grid[2] ? 2 : 1)()]
+    const sheet = (u, v) => this.sheets[axis === 2 ? 1 + s : this._piece(P(u, v).z)]
     const at = (paint, o) => this._at(uv, paint, o)
     const gated = axis === 2, G = 0.6 * H - RIB // a gate has the nine middle bays to itself
 
@@ -218,14 +219,13 @@ export class Hall extends Station {
     const [x, y] = [0, 1, 2].filter(i => Math.abs(L.getComponent(i)) < 0.5).map(i => V(0, 0, 0).setComponent(i, -Math.sign(mid.getComponent(i))))
     const n = x.clone().add(y).normalize(), t = x.clone().sub(y).normalize()
     const on = [0, 1, 2].find(i => x.getComponent(i)) // the axis across the wall it leans on, which build() made in the order -, +
-    const uv = () => { const w = this.charts[2 * on + (mid.getComponent(on) > 0 ? 1 : 0)]; return [(w.x + w.px / 2) / MAP_W, (w.y + w.px / 2) / MAP_H] }
+    const wall = this.charts[2 * on + (mid.getComponent(on) > 0 ? 1 : 0)], uv = () => wall.uv(wall.c)
     // Its own light, for want of a chart: the middle of the wall it leans on.
     const steel = this._at(uv, 'rib', { open: 0.45 }), pit = this._at(uv, 'deep', { open: 0.4 }), rng = this.rng
     const P = (s, w, d) => a.clone().addScaledVector(L, s).addScaledVector(t, w).addScaledVector(n, d)
     const count = 20, step = len / count
     for (let i = 0; i < count; i++) {
-      const s0 = i * step, s1 = s0 + step, m = (s0 + s1) / 2, z = P(m, 0, 0).z
-      const sheet = this.sheets[z < this.grid[1] ? 0 : z > this.grid[2] ? 2 : 1]
+      const s0 = i * step, s1 = s0 + step, m = (s0 + s1) / 2, sheet = this.sheets[this._piece(P(m, 0, 0).z)]
       const lit = i % 5 % 4 > 0, glow = lit ? 1 : 0 // dark where a rib comes in
       for (const s of [-1, 1]) {
         this._lay(sheet, PIECES.side.box, [P(s0, s * 0.2, 0.5), P(s1, s * 0.2, 0.5), P(s1, s * 0.52, 0.5), P(s0, s * 0.52, 0.5)], n, 0, false, steel, [1, 0, glow * 0.06, rng()])
@@ -257,10 +257,8 @@ export class Hall extends Station {
   *gates(gates) {
     for (const { pos, normal, color } of gates) {
       const end = pos.z < 0 ? 0 : 2, k = GATE.k, r = normal.clone().negate(), t = V(1, 0, 0), c = r.clone().multiplyScalar(this.H)
-      const chart = this.charts[4 + end / 2]
-      const uv = p => [(chart.x + 0.5 + (p.x / this.H * 0.5 + 0.5) * (WALL_PX - 1)) / MAP_W, (chart.y + 0.5 + (p.y / this.H * 0.5 + 0.5) * (WALL_PX - 1)) / MAP_H]
       this.probes[end].accent = new THREE.Color(color).multiplyScalar(1.6)
-      this._gate(this.sheets[end], this._at(uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k, PROUD)
+      this._gate(this.sheets[end], this._at(this.charts[4 + end / 2].uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k, PROUD)
       const glow = new THREE.Color(color)
       for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
         this.lamps.push({ p: V((i / 2.5 - 1) * GATE.w * 0.85, (j / 1.5 - 1) * GATE.h * 0.8, pos.z).addScaledVector(normal, 1.6), n: normal, color: glow, power: 120, beam: 1, soft: 30 })

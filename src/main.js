@@ -674,12 +674,12 @@ function dropAhead() {
   ahead?.dispose()
   ahead = null
 }
-/** Start on the arena the room has settled on, if it is not the one we are in. */
+/** Start on an arena, unless it is begun. */
 function prepare({ map, seed }) {
   map = resolveMap(map)
   if (ahead?.map === map && ahead.seed === seed) return
   dropAhead()
-  if (seed !== world.seed) ahead = new Ahead(aheadKit, map, seed)
+  ahead = new Ahead(aheadKit, map, seed)
 }
 /** A frame's worth of it. A piece that throws loses only the head start: the round builds its own. */
 function stepAhead() {
@@ -706,7 +706,7 @@ const makeMatch = () => new Match({
     onHit: killed => flashHit(killed),
     respawn: () => { combat.onRespawn(); combat.revive() },
     arena: (respawn = true) => setArena(net.map, net.seed, net.mode, respawn),
-    prepare: next => prepare(next),
+    prepare: next => { if (next.seed !== world.seed) prepare(next) }, // else it is the one we are in
     onRoundOver: () => { if (started) enterPause() },
     onRoundStart: () => {
       const mapLabel = MAPS[resolveMap(net.map)].label
@@ -863,7 +863,7 @@ function setArena(map, seed, mode, respawn = true) {
   const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
   const retiring = env => env === oldEnv || oldStation?.envs.has(env)
   prepare({ map, seed })
-  const next = ahead ?? new Ahead(aheadKit, resolveMap(map), seed)
+  const next = ahead
   ahead = null
   next.finish()
   for (const o of old) scene.remove(o)
