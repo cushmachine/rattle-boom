@@ -82,6 +82,7 @@ export const MAPS = {
     label: 'BLOCKS',
     roomHalf: 58, fieldRadius: 40, starCount: 14,
     rockMin: 4, rockMax: 8, rockGap: 6,
+    hall: true,             // what it is dressed as on the high look (src/hall.js)
   },
   // BIG STAR (2026-10-23): Compact's room, with one big star dead centre
   // between the gates and a few more big ones round it, so the straight line

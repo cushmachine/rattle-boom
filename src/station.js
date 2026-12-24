@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
-import { stationArt, WHEEL_ART, MODULES, SHEET, STONE, STENCIL } from './station-art.js'
+import { stationArt, WHEEL_ART, MODULES, SHEET, STONE } from './station-art.js'
 
 // TORUS, dressed (the high look, src/gfx.js). World._wheel still builds the
 // room: its flat walls and its cubes are what everything lands on, crawls over
@@ -19,11 +19,11 @@ import { stationArt, WHEEL_ART, MODULES, SHEET, STONE, STENCIL } from './station
 // the gates, and the two stretches between; and the spokes in four. Each piece
 // is one mesh, one material and one reflection taken from its middle (light()).
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z)
+export const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const FAR = 999            // "no lit band here"
 const PROBE = 256          // px to a face of a reflection
 const HOT = 5              // how much brighter the neon is in a reflection than on the screen
-const PROUD = 0.05         // m a rail or a frame stands off the wall
+export const PROUD = 0.05         // m a rail or a frame stands off the wall
 const _c = new THREE.Color()
 const pick = (rng, list) => list[(rng() * list.length) | 0]
 
@@ -31,7 +31,7 @@ const pick = (rng, list) => list[(rng() * list.length) | 0]
 const sector = (p, n) => ((Math.round(Math.atan2(p.z, p.x) / (2 * Math.PI / n)) % n) + n) % n
 
 /** Quads with everything the wall shader reads at each corner. */
-class Sheet {
+export class Sheet {
   constructor() { this.pos = []; this.nrm = []; this.uv = []; this.tan = []; this.sec = []; this.loc = []; this.vary = [] }
 
   /** Four points round, a normal, a uv for each, and at(p) -> { sec, loc }. */
@@ -119,8 +119,8 @@ function pack(nu, nv, rng, skip = () => false) {
   return out
 }
 
-/** The corners of a module on the sheet, turned as asked. `cut` keeps that much of its length. */
-function sheetUv([x, y, w, h], turn, flip, cut = 1) {
+/** The corners of a module's box on the sheet, turned as asked. `cut` keeps that much of its length. */
+export function sheetUv([x, y, w, h], turn, flip, cut = 1) {
   const e = 1.5 / 2048
   const u0 = x / 8 + e, u1 = (x + w * cut) / 8 - e, v1 = 1 - y / 8 - e, v0 = 1 - (y + h) / 8 + e
   let c = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
@@ -216,8 +216,8 @@ export class Station {
     this.scene.add(lamp)
   }
 
-  _mat(kind, probe, uniforms = {}, params = {}, stone = false) {
-    const mat = stationMaterial(kind, { uProbe: { value: probe.pos }, uTube: { value: probe.tube }, uA: { value: null }, uB: { value: null }, uGrain: { value: null }, ...uniforms }, params)
+  _mat(kind, probe, uniforms = {}, params = {}, stone = false, hall = false) {
+    const mat = stationMaterial(kind, { uProbe: { value: probe.pos }, uTube: { value: probe.tube }, uA: { value: null }, uB: { value: null }, uGrain: { value: null }, ...uniforms }, params, hall)
     mat.userData.kind = kind
     mat.userData.stone = stone
     if (kind !== 'STENCIL') probe.mats.push(mat)
@@ -227,18 +227,18 @@ export class Station {
 
   /** Panel number `no`, h metres tall, its middle at c. */
   _number(no, c, up, n, h, at) {
-    const right = up.clone().cross(n)
-    const x = no % 6, y = (no / 6) | 0, w = h, hh = h / 2
+    const right = up.clone().cross(n), { cols, rows, wide } = this.drawn.marks
+    const x = no % cols, y = (no / cols) | 0, w = h * wide, hh = h / 2
     const p = (a, b) => c.clone().addScaledVector(right, a * w).addScaledVector(up, b * hh)
-    const u0 = x / STENCIL.cols, u1 = (x + 1) / STENCIL.cols, v1 = 1 - y / STENCIL.rows, v0 = v1 - 1 / STENCIL.rows
+    const u0 = x / cols, u1 = (x + 1) / cols, v1 = 1 - y / rows, v0 = v1 - 1 / rows
     this.stencils.quad([p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], at)
   }
 
   /** Hazard tape from a to b, w wide. */
   _tape(a, b, n, w, at) {
     const d = b.clone().sub(a), len = d.length(), s = d.clone().normalize().cross(n).multiplyScalar(w / 2)
-    const long = 12 * w, parts = Math.ceil(len / long)
-    const v0 = 1 - 4.95 / STENCIL.rows, v1 = 1 - 4.05 / STENCIL.rows
+    const { rows, tape, long: ratio } = this.drawn.marks, long = ratio * w, parts = Math.ceil(len / long)
+    const v0 = 1 - (tape + 0.95) / rows, v1 = 1 - (tape + 0.05) / rows
     for (let i = 0; i < parts; i++) {
       const f0 = i * long / len, f1 = Math.min(1, (i + 1) * long / len), u = (f1 - f0) * len / long
       const p = a.clone().addScaledVector(d, f0), q = a.clone().addScaledVector(d, f1)
@@ -675,7 +675,7 @@ export class Wheel extends Station {
 }
 
 /** Unlit quads: neon that is not a bar. */
-class Flat {
+export class Flat {
   constructor() { this.pos = [] }
   quad(p, n) {
     const flip = p[1].clone().sub(p[0]).cross(p[3].clone().sub(p[0])).dot(n) < 0

@@ -52,7 +52,7 @@ export const disc = (x, y, r) => g => { g.beginPath(); g.arc(x, y, r, 0, 7) }
 export const shape = pts => g => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath() }
 
 // Dark paint over steel, cold like the rest of the game, with one worn ochre.
-export const INK = {
+const INK = {
   base: '#51565d', dark: '#30343a', pale: '#73787f', black: '#17191d', steel: '#8d97a3',
   ochre: '#a8651f', white: '#a9b3bd', yellow: '#b98a24',
 }
@@ -353,8 +353,11 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-/** Stencils: 24 panel numbers, six across, then hazard tape and a row of arrows. */
-export const STENCIL = { cols: 6, rows: 6 }
+/**
+ * Stencils: 24 panel numbers, six across, then hazard tape and a row of arrows.
+ * Tape is on row `tape`, `long` times as long as it is wide; a number is twice `wide` as wide as it is tall.
+ */
+const STENCIL = { cols: 6, rows: 6, tape: 4, long: 12, wide: 1 }
 function drawStencils() {
   const W = 1536, H = 768
   const c = document.createElement('canvas')
@@ -379,7 +382,7 @@ function drawStencils() {
 }
 
 /** TORUS's art. BLOCKS's is in src/hall-art.js, painted by the same shaders. */
-export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG, stencils: drawStencils }
+export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG, stencils: drawStencils, marks: STENCIL }
 
 const canvasTex = (c, srgb = false) => {
   const t = new THREE.CanvasTexture(c)

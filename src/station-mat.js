@@ -89,6 +89,9 @@ varying vec3 vW, vT, vB; varying vec2 vS;
   attribute vec4 aLoc;
   varying vec4 vLoc;
 #endif
+#ifdef ST_HALL
+  varying vec2 vFlat;   // across the wall it is on, m
+#endif
 `
 const VERT = /* glsl */ `
 vW = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -97,6 +100,12 @@ vT = (modelViewMatrix * vec4(aTan.xyz, 0.0)).xyz;
 vB = cross(vNormal, vT) * aTan.w;
 #if defined(ST_WALL) || defined(ST_STENCIL)
   vSec = aSec; vLoc = aLoc; vVar = aVar;
+#endif
+#ifdef ST_HALL
+{
+  vec3 n = abs(mat3(modelMatrix) * normal);
+  vFlat = n.x > max(n.y, n.z) ? vW.zy : n.y > n.z ? vW.xz : vW.xy;
+}
 #endif
 #ifdef ST_ROCK
   vLoc = aLoc;
@@ -113,6 +122,21 @@ uniform sampler2D uA, uB, uGrain;
 #ifdef ST_ROCK
   varying vec4 vLoc;
 #endif
+#ifdef ST_HALL
+  uniform sampler2D uLit, uDir; uniform vec3 uLamp, uAmbient, uGateA, uGateB; uniform float uGateAt;
+  varying vec2 vFlat;
+  // The air in front of a gate, lit by it: what a point of light scatters toward
+  // you along the whole of the ray, which has an answer in one line.
+  vec3 stGlow(vec3 to) {
+    float L = length(to); vec3 d = to / L, e = vec3(0.0);
+    for (int i = 0; i < 2; i++) {
+      vec3 q = cameraPosition - vec3(0.0, 0.0, i == 0 ? -uGateAt : uGateAt);
+      float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 0.0) + 190.0);
+      e += (i == 0 ? uGateA : uGateB) * (atan((L + b) / h) - atan(b / h)) / h;
+    }
+    return e;
+  }
+#endif
 float stAo = 1.0;
 // Slopes are kept as square roots: eight bits then go where a polished plate
 // needs them, near flat, and its reflections do not break into terraces.
@@ -121,7 +145,21 @@ vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
 
 // The surface: colour, roughness, bareness, slope.
 const SURFACE = /* glsl */ `
-#ifdef ST_WALL
+#if defined(ST_WALL) && defined(ST_HALL)
+  // BLOCKS: aSec is the paint, and how dirty; aVar as below.
+  vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
+  if (vVar.w < -0.5) { kA = vec4(0.502, 0.502, 0.42, 1.0); kB = vec4(0.20, 0.20, 0.20, 0.7); }
+  vec4 gN = texture2D(uGrain, vS * 8.0 + vVar.w);
+  vec4 gF = texture2D(uGrain, vec2(dot(vW, vec3(0.031, 0.022, 0.015)), dot(vW, vec3(-0.012, 0.029, 0.034))));
+  // Grime has run a little way from the edges of each plate, and only here and there.
+  float run = texture2D(uGrain, vFlat * vec2(0.17, 0.011) + vVar.w).a;
+  float dirt = smoothstep(0.50, 0.85, run) * smoothstep(0.45, 0.65, gF.a) * vSec.w;
+  stAo = kA.a * vLoc.w;
+  diffuseColor.rgb = kB.rgb * mix(vSec.rgb, vec3(0.75), kB.a * 0.75) * vVar.x * (0.74 + 0.52 * gF.a) * (0.86 + 0.28 * gN.a) * (1.0 - 0.32 * dirt);
+  metalnessFactor = kB.a;
+  roughnessFactor = clamp(kA.b + vVar.y + (gF.b - 0.5) * 0.35 + (gN.b - 0.5) * 0.14 + dirt * 0.2, 0.2, 1.0);
+  vec2 slope = stSlope(kA.rg) + stSlope(gN.rg) * 0.05;
+#elif defined(ST_WALL)
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
   if (vVar.w < -0.5) { kA = vec4(0.502, 0.502, 0.36, 1.0); kB = vec4(0.052, 0.057, 0.065, 0.75); }  // a rail, a frame: plain metal
   vec4 gN = texture2D(uGrain, vS * 8.0 + vVar.w);
@@ -147,7 +185,11 @@ const SURFACE = /* glsl */ `
 #ifdef ST_STENCIL
   vec4 kB = texture2D(uB, vS);
   vec4 gN = texture2D(uGrain, vW.xy * 0.31 + vW.z * 0.23);
-  diffuseColor.rgb = kB.rgb * 0.62;
+  #ifdef ST_HALL
+    diffuseColor.rgb = kB.rgb * vSec.rgb;
+  #else
+    diffuseColor.rgb = kB.rgb * 0.62;
+  #endif
   diffuseColor.a = kB.a * smoothstep(0.34, 0.52, gN.a + 0.12) * 0.72;
   if (diffuseColor.a < 0.01) discard;
   vec2 slope = vec2(0.0);
@@ -168,7 +210,18 @@ const NORMAL = /* glsl */ `
 `
 const LIGHT = /* glsl */ `
 vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
-#if defined(ST_WALL) || defined(ST_STENCIL)
+#ifdef ST_HALL
+{
+  // Every lamp and both gates, with the blocks in their way, are in a light map
+  // (hall.js), and beside it which way the light mostly came, for the bumps.
+  vec3 lit = texture2D(uLit, vLoc.xy).rgb, dir = texture2D(uDir, vLoc.xy).xyz;
+  float one = length(dir) + 1e-5;
+  dir /= one;
+  float flat_ = dot(inverseTransformDirection(normalize(vNormal), viewMatrix), dir);
+  float bend = clamp(dot(wN, dir) / max(flat_, 0.2), 0.25, 2.2);
+  irradiance = uAmbient + lit * mix(1.0, bend, 0.85) + mix(uLamp, uAccent, vLoc.z) * vVar.z;
+}
+#elif defined(ST_WALL) || defined(ST_STENCIL)
 {
   irradiance = vec3(dot(irradiance, vec3(0.33))) * vec3(1.0, 1.0, 1.03) * 6.8;  // a grey working light, so the paint keeps its colour
   irradiance += uNeon * stNeon(vSec.xy, vec2(dot(wN.xz, vSec.zw), wN.y), uTube.w < 0.5 ? uTube.xyz : vec3(-uTube.x, uTube.x, uTube.z));
@@ -223,19 +276,27 @@ const FOG = /* glsl */ `
   #endif
   , smoothstep(fogNear, fogFar, vFogDepth));
 #endif
+#ifdef ST_HALL
+  gl_FragColor.rgb += stGlow(vW - cameraPosition)
+  #ifdef ST_STENCIL
+    * 0.0
+  #endif
+  ;
+#endif
 `
 
 /**
  * One of the station's materials. `kind` is WALL, ROCK, GLASS or STENCIL;
  * `uniforms` are the material's own, on top of the shared ones. Its textures live
- * in `mat.station`, not on the material: they are the station's to free.
+ * in `mat.station`, not on the material: they are the station's to free. `hall`
+ * is BLOCKS's version: painted, and lit off a light map instead of by its neon.
  */
-export function stationMaterial(kind, uniforms, params = {}) {
+export function stationMaterial(kind, uniforms, params = {}, hall = false) {
   const mat = new THREE.MeshStandardMaterial(params)
   mat.station = { ...shared, ...uniforms }
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.station)
-    const flag = `#define ST_${kind}\n`
+    const flag = `#define ST_${kind}\n${hall ? '#define ST_HALL\n' : ''}`
     sh.vertexShader = flag + VERT_PARS + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n' + VERT)
     let f = sh.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + ROOM + NEON + HAZE + FRAG_PARS)
@@ -246,8 +307,10 @@ export function stationMaterial(kind, uniforms, params = {}) {
       .replace('#include <opaque_fragment>', FOG)
       .replace('#include <fog_fragment>', '')
     if (kind !== 'ROCK') f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_DIR_LIGHTS > 0 )', '( 0 > 0 )'))
+    // The light map has the gates in it, and the lamps you carry were a pool of light round your feet.
+    if (hall) f = f.replace('( NUM_POINT_LIGHTS > 0 )', '( 0 > 0 )')
     sh.fragmentShader = flag + f
   }
-  mat.customProgramCacheKey = () => 'station-' + kind
+  mat.customProgramCacheKey = () => 'station-' + kind + hall
   return mat
 }

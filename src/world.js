@@ -3,6 +3,7 @@ import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
 import { Wheel } from './station.js'
+import { Hall } from './hall.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -50,7 +51,7 @@ export class World {
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS on the high look: what is drawn over the walls (station.js)
+    this.station = null      // TORUS and BLOCKS on the high look: what is drawn over the walls (station.js, hall.js)
     this._room()
     this._environment() // after _room: it paints the gates
     this._stars()
@@ -147,7 +148,8 @@ export class World {
     if (CFG.room === 'deep') return this._space()
     if (CFG.room === 'torus') return this._wheel()
     if (CFG.room === 'lattice') return this._lattice()
-    const mat = roomMaterial()
+    const st = this.station = CFG.hall && GFX_HIGH ? new Hall(this) : null
+    const mat = st ? st.hidden : roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
     // inverted box: a mesh is what you are standing on (player.host), what a
@@ -180,7 +182,8 @@ export class World {
       }
     }
 
-    this._neon(outline)
+    if (st) st.build(outline)
+    else this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -202,7 +205,8 @@ export class World {
         w: lane ? 18 : airlock ? 36 : 58, h: lane ? 12 : airlock ? 24 : 36,
       }))
     }
-    this._gates(this.gates)
+    if (st) st.gates(this.gates)
+    else this._gates(this.gates)
   }
 
   /**

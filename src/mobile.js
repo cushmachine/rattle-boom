@@ -36,6 +36,8 @@ export function preserveParams(url) {
   if (detected.forced !== null) url.searchParams.set('mobile', detected.forced)
   const gfx = new URLSearchParams(location.search).get('gfx')
   if (gfx) url.searchParams.set('gfx', gfx)
+  const look = new URLSearchParams(location.search).get('look') // BLOCKS's four, until one is picked (src/hall.js)
+  if (look) url.searchParams.set('look', look)
   return url
 }
 
