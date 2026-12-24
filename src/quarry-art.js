@@ -12,8 +12,9 @@ export const TILE = 6               // m
 export const LAYER = { raw: 0, drilled: 1, sawn: 2, steel: 3 }
 const SIZE = 1024, LAYERS = 4
 
-// Heights in metres, for a tile of TILE.
-const HEIGHT_FRAG = NOISE + CELLS + /* glsl */ `
+// Heights in metres, for a tile of TILE: rock, and what a tool or a hand made. Two
+// shaders, as what a driver takes over one is what a frame waits.
+const ROCK_FRAG = NOISE + CELLS + /* glsl */ `
 uniform float uLayer;
 float rock(vec2 u) {
   vec2 w = u + (vec2(fbm(u * 4.0, vec2(4.0)), fbm(u * 4.0 + 2.5, vec2(4.0))) - 0.5) * 0.20;
@@ -29,13 +30,18 @@ float rock(vec2 u) {
   return h;
 }
 float height(vec2 u) {
-  if (uLayer < 0.5) return rock(u);
-  if (uLayer < 1.5) {
-    // Half of each hole is left in the face, seven to the tile, and past the end of a hole the rock broke as it liked.
-    float x = u.x * 7.0 + (vn(vec2(u.y * 3.0, floor(u.x * 7.0)), vec2(3.0, 7.0)) - 0.5) * 0.12, d = abs(fract(x) - 0.5) * 0.857, r = 0.062;
-    float there = smoothstep(0.42, 0.50, vn(vec2(u.y * 3.0, floor(u.x * 7.0) + 0.5), vec2(3.0, 7.0)));
-    return 0.62 * rock(u) - sqrt(max(r * r - d * d, 0.0)) * there * 1.6;
-  }
+  float all = rock(u);
+  if (uLayer < 0.5) return all;
+  // Half of each hole is left in the face, seven to the tile, and past the end of a hole the rock broke as it liked.
+  float x = u.x * 7.0 + (vn(vec2(u.y * 3.0, floor(u.x * 7.0)), vec2(3.0, 7.0)) - 0.5) * 0.12, d = abs(fract(x) - 0.5) * 0.857, r = 0.062;
+  float there = smoothstep(0.42, 0.50, vn(vec2(u.y * 3.0, floor(u.x * 7.0) + 0.5), vec2(3.0, 7.0)));
+  return 0.62 * all - sqrt(max(r * r - d * d, 0.0)) * there * 1.6;
+}
+void main() { gl_FragColor = vec4(height(vUv), 0.0, 0.0, 1.0); }`
+
+const MADE_FRAG = NOISE + CELLS + /* glsl */ `
+uniform float uLayer;
+float height(vec2 u) {
   if (uLayer < 2.5) {
     // The saw: fine ridges bowed a little, in passes that do not quite meet.
     float bow = 0.012 * sin(u.x * 6.2832) + 0.004 * sin(u.x * 18.85 + 1.0), y = u.y + bow, pass = floor(y * 5.0);
@@ -57,9 +63,18 @@ float height(vec2 u) {
 void main() { gl_FragColor = vec4(height(vUv), 0.0, 0.0, 1.0); }`
 
 // PASS 0: slope.xy, roughness, occlusion. PASS 1: tone, pale grains, stain, height.
-const LOOK_FRAG = NOISE + CELLS + /* glsl */ `
-uniform float uLayer; uniform int uPass; uniform sampler2D tHeight;
+const LOOK_FRAG = NOISE + /* glsl */ `
+uniform float uLayer; uniform sampler2D tHeight;
 float H(vec2 u) { return textureLod(tHeight, u, 0.0).r; }
+// Which of a scatter of cells this is in, as a number.
+float mosaic(vec2 p, vec2 per) {
+  vec2 i = floor(p), f = fract(p); vec3 best = vec3(8.0, 0.0, 0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y)), id = mod(i + g, per), r = g + hash2(id) - f; float d = dot(r, r);
+    if (d < best.x) best = vec3(d, id);
+  }
+  return hash(best.yz);
+}
 float ring(vec2 e) { return 0.25 * (H(vUv + e.xy) + H(vUv - e.xy) + H(vUv + e.yx) + H(vUv - e.yx)); }
 void main() {
   const float px = 1.0 / ${SIZE}.0, M = ${TILE.toFixed(1)};
@@ -68,15 +83,15 @@ void main() {
   float sink = max(0.0, near - h) * 7.0 + max(0.0, wide - h) * 5.0, rise = max(0.0, h - near) * 6.0 + max(0.0, h - wide) * 3.5;
   if (uLayer > 1.5) { sink *= 2.4; rise *= 3.0; }
   float ao = clamp(1.0 - sink, 0.2, 1.0);
-  float cloud = fbm(vUv * 4.0 + 7.0, vec2(4.0)), fine = fbm(vUv * 70.0, vec2(70.0));
-  if (uPass == 0) {
+  float cloud = fbm(vUv * 4.0 + 7.0, vec2(4.0));
+  #if PASS == 0
     const float r = 1.5; vec2 k = e * r, q = vec2(px * 0.75);   // a texel's step would show as a stair
     vec2 d = vec2(H(vUv + k.xy + q.yx * 0.5) + H(vUv + k.xy - q.yx * 0.5) - H(vUv - k.xy + q * 0.5) - H(vUv - k.xy - q * 0.5), H(vUv + k.yx + q * 0.5) + H(vUv + k.yx - q * 0.5) - H(vUv - k.yx + q * 0.5) - H(vUv - k.yx - q * 0.5)) / (4.0 * r * px * M);
     vec3 n = normalize(vec3(-d, 1.0));
     float rough = uLayer > 2.5 ? 0.45 + (cloud - 0.5) * 0.5 : uLayer > 1.5 ? 0.62 + (cloud - 0.5) * 0.35 : 0.84 + (cloud - 0.5) * 0.3;
     gl_FragColor = vec4(n.xy * 0.5 + 0.502, clamp(rough, 0.2, 1.0), ao);
-  } else {
-    float tone = 0.5 + (cloud - 0.5) * 0.55 + (fine - 0.5) * 0.45 + clamp(rise, 0.0, 1.0) * 0.30 - (1.0 - ao) * 0.35;
+  #else
+    float fine = fbm(vUv * 70.0, vec2(70.0)), tone = 0.5 + (cloud - 0.5) * 0.55 + (fine - 0.5) * 0.45 + clamp(rise, 0.0, 1.0) * 0.30 - (1.0 - ao) * 0.35;
     // Round grains in it, as a chondrite has, of three sizes.
     float grains = 0.0;
     for (int i = 0; i < 3; i++) {
@@ -89,11 +104,11 @@ void main() {
       float y = vUv.y + 0.012 * sin(vUv.x * 6.2832) + 0.004 * sin(vUv.x * 18.85 + 1.0);
       tone += (vn(vec2(vUv.x * 2.0, y * 40.0), vec2(2.0, 40.0)) - 0.5) * 0.15 + (hash(vec2(mod(floor(y * 5.0), 5.0), 8.0)) - 0.5) * 0.22;
       // Cut across, it shows what it is made of: crystals, light and dark.
-      for (int i = 0; i < 2; i++) { float f = i == 0 ? 88.0 : 171.0; tone += (cells(vUv * f + 0.3, vec2(f)).z - 0.5) * (i == 0 ? 0.40 : 0.30); }
+      for (int i = 0; i < 2; i++) { float f = i == 0 ? 88.0 : 171.0; tone += (mosaic(vUv * f + 0.3, vec2(f)) - 0.5) * (i == 0 ? 0.40 : 0.30); }
     }
     float stain = smoothstep(0.48, 0.72, fbm(vUv * vec2(9.0, 3.0) + 60.0, vec2(9.0, 3.0)));
     gl_FragColor = vec4(clamp(tone, 0.0, 1.0), grains * (0.6 + 0.4 * fine), stain, clamp(0.5 + (h - wide) * 3.0, 0.0, 1.0));
-  }
+  #endif
 }`
 
 // The close-up, GRAIN metres to the tile: slope.xy, tone, glitter. Its tone is
@@ -152,10 +167,10 @@ export function painter(renderer) {
 /** Paints it all, in pieces, onto `targets`, which are the caller's to free. Returns { a, b, grain, marks }. */
 export function* quarryArt(renderer, targets) {
   const kit = painter(renderer), aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
-  const u = { uLayer: { value: 0 } }
-  const height = kit.shader(HEIGHT_FRAG, u), look = kit.shader(LOOK_FRAG, { ...u, uPass: { value: 0 }, tHeight: { value: null } }), grain = kit.shader(GRAIN_FRAG)
-  const opts = { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: aniso }
   const relief = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false, type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping })
+  const u = { uLayer: { value: 0 } }
+  const rock = kit.shader(ROCK_FRAG, u), made = kit.shader(MADE_FRAG, u), tHeight = { value: relief.texture }, looks = [0, 1].map(p => kit.shader(`#define PASS ${p}\n` + LOOK_FRAG, { ...u, tHeight })), grain = kit.shader(GRAIN_FRAG)
+  const opts = { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: aniso }
   try {
     const stack = () => {
       const rt = new THREE.WebGLArrayRenderTarget(SIZE, SIZE, LAYERS, opts)
@@ -167,11 +182,10 @@ export function* quarryArt(renderer, targets) {
     }
     yield* takeUp(renderer)
     const a = stack(), b = stack()
-    look.uniforms.tHeight.value = relief.texture
     for (let l = 0; l < LAYERS; l++) {
       u.uLayer.value = l
-      kit.paint(height, relief)
-      for (const [pass, rt] of [[0, a], [1, b]]) { look.uniforms.uPass.value = pass; kit.paint(look, rt, l) }
+      kit.paint(l < 2 ? rock : made, relief)
+      for (const [p, rt] of [a, b].entries()) kit.paint(looks[p], rt, l)
       yield fence(renderer)
     }
     const gl = renderer.getContext()

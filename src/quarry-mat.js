@@ -49,9 +49,9 @@ vec3 fall(vec3 n, vec3 g, float ao, float micro, out float sun) {
   return e + uLamp * max(dot(n, to), 0.0) * uCarry.w / (sqrt(d2) * (d2 + 6.0));
 }
 vec3 done(vec3 c) {
-  // Under the bloom's threshold (main.js), however square to the sun.
+  // Under the bloom's threshold (main.js), and a good way under a pilot's white, however square to the sun.
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c /= 1.0 + max(l - 0.28, 0.0) * 1.3;
+  c /= 1.0 + max(l - 0.18, 0.0) * 1.8;
   return c * (1.0 - smoothstep(uFade.x, uFade.y, distance(vW, cameraPosition)) * 0.9);
 }
 `

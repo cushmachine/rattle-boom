@@ -112,6 +112,7 @@ varying vec2 vUv;
 uniform vec3 uPlanet, uU, uW, uAxis, uSun;
 uniform vec4 uStorm[6];
 uniform sampler2D tFlow;
+uniform ivec2 uLoops;  // not written out as numbers: a driver would unroll them, and take five times as long over it
 ${NOISE3}
 const float R2 = 1.92;
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -137,7 +138,7 @@ vec3 onMap(vec3 p, float y) { return texture2D(tFlow, vec2(atan(p.z, p.x) / 6.28
 /** What colour the cloud tops are at p: carried back along the flow to the band it came out of. */
 vec3 cloudTops(vec3 n) {
   vec3 p = n;
-  for (int i = 0; i < 56; i++) p = normalize(p - onMap(p, p.y) * 0.020);
+  for (int i = 0; i < uLoops.x; i++) p = normalize(p - onMap(p, p.y) * 0.020);
   float y = p.y + 0.012 * snoise(p * vec3(3.0, 9.0, 3.0));
   float band = o1(y * 9.0 + 4.3), thin = o1(y * 31.0 + 1.7), streak = snoise(vec3(p.x * 5.0, y * 70.0, p.z * 5.0)) * 0.5 + 0.5;
   float t = 0.5 + (band - 0.5) * 1.55 + (thin - 0.5) * 0.75 + (streak - 0.5) * 0.20;
@@ -180,10 +181,10 @@ vec4 look(vec3 d, float px, vec3 up, vec3 ea, vec3 eb) {
     // The rings' shadow on it.
     float k = -dot(n, up) / dot(uSun, up);
     if (k > 0.0) sun *= 1.0 - 0.94 * rings(length(n + uSun * k), 0.004 + 0.012 * k).x;
-    vec3 c = cloudTops(m) * sun * (0.50 + 0.50 * pow(mu, 0.45));
+    vec3 tops = cloudTops(m), c = tops * sun * (0.50 + 0.50 * pow(mu, 0.45));
     c = mix(c, c * vec3(1.0, 0.72, 0.50), smoothstep(0.30, 0.0, s) * 0.6);         // low sun through its air
     c += vec3(0.55, 0.74, 1.0) * pow(1.0 - mu, 4.5) * smoothstep(-0.12, 0.5, s) * 0.48;
-    c += cloudTops(m).r * vec3(0.010, 0.009, 0.010) * smoothstep(0.0, -0.3, s);       // ringshine on the night
+    c += tops.r * vec3(0.010, 0.009, 0.010) * smoothstep(0.0, -0.3, s);       // ringshine on the night
     globe = vec4(c * 0.46, 1.0);
   }
   // Its air, past the edge: thin, blue, and gone on the night side.
@@ -218,7 +219,7 @@ void main() {
   vec3 up = uAxis, ea = normalize(uPlanet - up * dot(uPlanet, up)), eb = cross(up, ea);
   const vec2 px = vec2(1.0 / ${WIDE}.0, 1.0 / ${HIGH}.0);
   vec4 c = vec4(0.0);
-  for (int i = 0; i < 4; i++) c += look(dir(vUv + px * (vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25)), ${(2 * TURN / WIDE).toFixed(8)}, up, ea, eb);
+  for (int i = 0; i < uLoops.y; i++) c += look(dir(vUv + px * (vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25)), ${(2 * TURN / WIDE).toFixed(8)}, up, ea, eb);
   c *= 0.25;
   vec2 edge = smoothstep(vec2(0.0), vec2(0.02), min(vUv, 1.0 - vUv));
   c *= edge.x * edge.y;
@@ -238,7 +239,7 @@ export function* skyArt(renderer, targets, at, centre) {
   const uStorm = { value: [storm(3.42, 0.17, 0.088), storm(3.75, 0.52, -0.045), storm(3.93, 0.50, -0.036), storm(2.75, 0.44, -0.040), storm(3.35, -0.55, -0.048), storm(2.35, -0.52, -0.040)] }
   const v = x => ({ value: x })
   const flow = kit.shader(FLOW_FRAG, { uStorm })
-  const planet = kit.shader(PLANET_FRAG, { uStorm, tFlow: v(null), uPlanet: v(at.planet.clone().multiplyScalar(DIST)), uU: v(at.u), uW: v(at.w), uAxis: v(at.axis), uSun: v(at.sun) })
+  const planet = kit.shader(PLANET_FRAG, { uStorm, uLoops: v(new THREE.Vector2(56, 4)), tFlow: v(null), uPlanet: v(at.planet.clone().multiplyScalar(DIST)), uU: v(at.u), uW: v(at.w), uAxis: v(at.axis), uSun: v(at.sun) })
   const heart = V(-1, 0.1, 0.4); heart.addScaledVector(at.galaxy, -heart.dot(at.galaxy)).normalize()
   const cubeMat = new THREE.ShaderMaterial({
     vertexShader, fragmentShader: CUBE_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: false,
@@ -269,7 +270,7 @@ export function* skyArt(renderer, targets, at, centre) {
     planet.uniforms.tFlow.value = wind.texture
     yield fence(renderer)
     picture.scissorTest = true
-    const parts = 8
+    const parts = 12
     for (let i = 0; i < parts; i++) {
       picture.texture.generateMipmaps = i === parts - 1
       picture.scissor.set(0, i * HIGH / parts, WIDE, HIGH / parts)

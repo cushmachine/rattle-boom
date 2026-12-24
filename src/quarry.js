@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, neonMaterial } from './world.js'
-import { Station, Flat, V, fieldMaterial } from './station.js'
+import { Station, Flat, V, PROBE, fieldMaterial } from './station.js'
 import { shared } from './station-mat.js'
 import { rockMaterial, markMaterial } from './quarry-mat.js'
 import { quarryArt, painter, LAYER, MARKS } from './quarry-art.js'
@@ -333,7 +333,7 @@ export class Quarry extends Station {
 
   /**
    * The light map: a texel a point on a face, and in it how much of the sun, of
-   * cyan's gate, of amber's and of the open sky it can see. A row of blocks a
+   * cyan's gate, of amber's and of the open sky it can see. Two rows of blocks a
    * piece. The gates are square-rooted: eight bits then go where they are faint.
    */
   *_lightMap(renderer) {
@@ -408,14 +408,14 @@ export class Quarry extends Station {
       renderer.compile(mesh, cam)
       yield* takeUp(renderer)
       map.scissorTest = true
-      for (let r = 0; r < ROWS; r++) {
-        map.scissor.set(0, r * PX, COLS * 6 * PX, PX)
-        geo.setDrawRange(r * COLS * 36, COLS * 36)
+      for (let r = 0; r < ROWS; r += 2) {
+        map.scissor.set(0, r * PX, COLS * 6 * PX, 2 * PX)
+        geo.setDrawRange(r * COLS * 36, 2 * COLS * 36)
         renderer.setRenderTarget(map)
         renderer.render(mesh, cam)
         yield fence(renderer)
       }
-      this.light.uLit.value = map.texture
+      return map.texture
     } finally { geo.dispose(); mat.dispose() }
   }
 
@@ -425,19 +425,26 @@ export class Quarry extends Station {
     for (const [name, a, k] of [['position', o.pos, 3], ['normal', o.nrm, 3], ['uv', o.uv, 2], ['aLit', o.lit, 2]]) marks.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
     this.scene.add(new THREE.Mesh(marks, markMaterial(this.light)))
     this.numbers = this.shapes = null
-    const size = 128, any = new THREE.WebGLRenderTarget(3 * size, 4 * size, { type: THREE.HalfFloatType, depthBuffer: false })
+    // As big as the other dressed maps' are: the size is part of every suit's and gun's program.
+    const size = PROBE, any = new THREE.WebGLRenderTarget(3 * size, 4 * size, { type: THREE.HalfFloatType, depthBuffer: false })
     const pmrem = reflector(renderer, size, any)
     const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube), alone = new THREE.Scene()
+    // Each stops first when it has asked for its programs: so all of them are asked
+    // for before any is waited on, and the driver builds them side by side.
+    const parts = [this._lightMap(renderer), quarryArt(renderer, this.targets), skyArt(renderer, this.targets, this.sky, this.nebula)]
     try {
+      for (const p of parts) { p.next(); yield }
       yield* compileEach(renderer, this.scene, any)
-      yield* this._lightMap(renderer)
-      const art = yield* quarryArt(renderer, this.targets)
-      Object.assign(this.light.uA, { value: art.a }); this.light.uB.value = art.b; this.light.uGrain.value = art.grain; this.light.uMarks.value = art.marks
-      const sky = yield* skyArt(renderer, this.targets, this.sky, this.nebula)
-      this.heaven = this.scene.background = sky.cube
-      this.uPicture.value = sky.picture
+      yield* takeUp(renderer)
+      const [light, rock, sky] = parts
+      this.light.uLit.value = yield* light
+      const art = yield* rock
+      for (const [k, t] of [['uA', art.a], ['uB', art.b], ['uGrain', art.grain], ['uMarks', art.marks]]) this.light[k].value = t
+      const heaven = yield* sky
+      this.heaven = this.scene.background = heaven.cube
+      this.uPicture.value = heaven.picture
       // Its portrait, for the suits and the guns to wear.
-      alone.background = sky.cube
+      alone.background = heaven.cube
       const [, planet] = this.up, twin = new THREE.Mesh(planet.geometry, planet.material)
       twin.frustumCulled = false
       alone.add(twin)
@@ -446,7 +453,7 @@ export class Quarry extends Station {
       this.targets.push(rt)
       this.env = this.world.envMap = rt.texture
       this.envs = new Set([rt.texture])
-    } finally { pmrem.dispose(); cube.dispose(); any.dispose() }
+    } finally { for (const p of parts) p.return(); pmrem.dispose(); cube.dispose(); any.dispose() }
   }
 
   update(dt, camera, fog, height, lamp) {
