@@ -18,58 +18,25 @@ import { CFG } from './config.js'
 // both gates, with the blocks in the way. So the lamps throw pools, the blocks
 // throw shadows, and a pixel pays two texture reads for all of it.
 
-/**
- * The four looks up for choosing, on ?look= until one is. A whole one is this
- * table's row, so taking the scaffolding out is deleting three rows and _asked.
- *
- *   lamp, cove    the light: the lamps in the walls, and the bars in the corners
- *   flood         the banks of floodlights' power; 0 is off
- *   strip, bar    the power of the strips in the channels, and of the corner bars
- *   lit, run      how many of the strips are working, 0-1, and how many bars in five
- *   ambient, gloss  light from nowhere, and how polished it all is
- *   haze, far     the air, linear, and how far off it is all you see, m
- *   wall, rib, deep, accent   paint: the plates, the ribs and bands, the channels, a few bays
- *   cast, armour, mark        the blocks, their steel, and the stencils
- */
-const LOOKS = {
-  white: {
-    lamp: 0xe9f2ff, cove: 0xe9f2ff, flood: 1, strip: 0.6, bar: 0.4, lit: 0.45, run: 3,
-    ambient: [0.07, 0.075, 0.08], gloss: 0.04, haze: [0.022, 0.025, 0.028], far: 330,
-    wall: 0x969da3, rib: 0x5f666d, deep: 0x3a3e43, accent: 0x54705f, cast: 0x9b9a97, armour: 0x7d848c, mark: 0x9a9f9f,
-  },
-  violet: {
-    lamp: 0x8a3dff, cove: 0xff2fd0, flood: 0, strip: 1.1, bar: 1.2, lit: 0.6, run: 3,
-    ambient: [0.09, 0.085, 0.13], gloss: 0.24, haze: [0.020, 0.009, 0.036], far: 300,
-    wall: 0x4d4b56, rib: 0x35333d, deep: 0x232129, accent: 0x6b6676, cast: 0x716f7a, armour: 0x5c5a66, mark: 0x8a8399,
-  },
-  green: {
-    lamp: 0x8dff4a, cove: 0xb8ff3a, flood: 0.3, strip: 1.1, bar: 0.0, lit: 0.4, run: 0,
-    ambient: [0.08, 0.11, 0.05], gloss: 0, haze: [0.020, 0.040, 0.008], far: 230,
-    wall: 0x7c8068, rib: 0x55583f, deep: 0x33352a, accent: 0x8c8a4a, cast: 0xa9a893, armour: 0x6a6a55, mark: 0x8f9270,
-  },
-  crimson: {
-    lamp: 0xff1c08, cove: 0xff1c08, flood: 0, strip: 1.3, bar: 2.4, lit: 0.16, run: 1,
-    ambient: [0.09, 0.075, 0.075], gloss: 0.08, haze: [0.026, 0.004, 0.004], far: 260,
-    wall: 0x6f6c6b, rib: 0x454241, deep: 0x2a2726, accent: 0x9a938c, cast: 0x9f9a96, armour: 0x605c5a, mark: 0x8f8780,
-  },
-}
-const _asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('look')
-const LOOK = LOOKS[_asked] ?? LOOKS.white
+const LAMP = 0xe9f2ff      // the lamps, as you see them
+const HAZE = [0.022, 0.025, 0.028]
+// What things are painted: the plates, the ribs and bands, the channels, a few
+// bays, and then the blocks, their steel, and the stencils.
+const PAINT = { wall: 0x969da3, rib: 0x5f666d, deep: 0x3a3e43, accent: 0x54705f, cast: 0x9b9a97, armour: 0x7d848c, mark: 0x9a9f9f }
+for (const k in PAINT) PAINT[k] = new THREE.Color(PAINT[k]).toArray()
 
 const RIB = 1.6           // half a channel's width, m
 const DEEP = 0.8          // and its depth
 const BAND = 1.2          // the fittings round a bay
 const WALL_PX = 128, FACE_PX = 16, MAP_W = 512, MAP_H = 384 // the light map: a wall, a block's face, the whole
-const tint = hex => new THREE.Color(hex).toArray()
 
 export class Hall extends Station {
   constructor(world) {
-    const pale = hex => new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.3) // what it lights is not quite so pure as it is
-    const lamp = pale(LOOK.lamp), haze = LOOK.haze
-    const toward = (hex, k) => new THREE.Color(hex).multiplyScalar(k).toArray().map((c, i) => c + haze[i])
+    const white = new THREE.Color(0xffffff), lamp = new THREE.Color(LAMP).lerp(white, 0.3) // what they light is not quite so blue as they are
+    const toward = hex => new THREE.Color(hex).multiplyScalar(0.02).toArray().map((c, i) => c + HAZE[i])
     super(world, HALL_ART, {
-      near: 6, far: LOOK.far, haze: [toward(CYAN, 0.02), toward(AMBER, 0.02)],
-      hemi: lamp.clone().lerp(new THREE.Color(0x9fb0c4), 0.5), key: lamp.clone().lerp(new THREE.Color(0xffffff), 0.5), rim: lamp, rimLight: 0.6,
+      near: 6, far: 330, haze: [toward(CYAN), toward(AMBER)],
+      hemi: lamp.clone().lerp(new THREE.Color(0x9fb0c4), 0.5), key: lamp.clone().lerp(white, 0.5), rim: lamp, rimLight: 0.6,
     })
     shared.uAmber.value.set(0, 1) // amber's gate is on +z
     const H = this.H = CFG.roomHalf
@@ -79,15 +46,13 @@ export class Hall extends Station {
     const tube = new THREE.Vector4(H, H, H, 1)
     for (const z of [-0.6 * H, 0, 0.6 * H]) this.probes.push({ pos: V(0, 0, z), tube, mats: [], env: null })
     this.sheets = this.probes.map(() => new Sheet())
-    this.on = new Flat(); this.off = new Flat(); this.coves = new Flat()
+    this.on = new Flat(); this.off = new Flat() // the lamps' faces
     this.charts = []      // { x, y, px, c, U, V, n }: a flat piece of the light map
     this.lamps = []       // { p, n, color, power, beam, soft }
     this.blocks = []      // { c, h }
-    this.paint_ = Object.fromEntries(['wall', 'rib', 'deep', 'accent', 'cast', 'armour', 'mark'].map(k => [k, tint(LOOK[k])]))
     const u = v => ({ value: v })
-    this.cove = pale(LOOK.cove)
     this.lit = {
-      uLit: u(null), uDir: u(null), uLamp: u(lamp), uAmbient: u(new THREE.Color(...LOOK.ambient)), uGateAt: u(H),
+      uLit: u(null), uDir: u(null), uLamp: u(lamp), uAmbient: u(new THREE.Color(0.07, 0.075, 0.08)), uGateAt: u(H),
       uGateA: u(new THREE.Color(CYAN).multiplyScalar(0.30)), uGateB: u(new THREE.Color(AMBER).multiplyScalar(0.26)),
     }
   }
@@ -106,7 +71,7 @@ export class Hall extends Station {
 
   /** What the shader is told at a point: its paint, how dirty, where its light is, whose glow (0 the lamps', 1 the gate's), how shut in. */
   _at(uv, paint, { dirt = 0.5, gate = 0, open = 1 } = {}) {
-    const at = { sec: [...this.paint_[paint], dirt], loc: [0, 0, gate, open] } // read at once, so one will do for every point
+    const at = { sec: [...PAINT[paint], dirt], loc: [0, 0, gate, open] } // read at once, so one will do for every point
     return p => { [at.loc[0], at.loc[1]] = uv(p); return at }
   }
 
@@ -132,7 +97,7 @@ export class Hall extends Station {
     // One piece from the sheet, over a rectangle d deep.
     const lay = (name, u0, v0, u1, v1, paint, o = {}) => {
       const { d = 0, turn = 0, tone = 0.90 + 0.2 * rng(), glow = 0, flip = rng() < 0.5 } = o
-      this._lay(sheet((u0 + u1) / 2, (v0 + v1) / 2), PIECES[name].box, [P(u0, v0, d), P(u1, v0, d), P(u1, v1, d), P(u0, v1, d)], n, turn, flip, at(paint, o), [tone, (rng() - 0.5) * 0.12 - LOOK.gloss, glow, rng()])
+      this._lay(sheet((u0 + u1) / 2, (v0 + v1) / 2), PIECES[name].box, [P(u0, v0, d), P(u1, v0, d), P(u1, v1, d), P(u0, v1, d)], n, turn, flip, at(paint, o), [tone, (rng() - 0.5) * 0.12 - 0.04, glow, rng()])
     }
     // A strip of pieces end to end along u (or v), as many as fit best.
     const run = (name, a, b, w0, w1, across, paint, o = {}) => {
@@ -163,7 +128,7 @@ export class Hall extends Station {
     // The ribs, in channels, along u and along v.
     grid.forEach((g, line) => spans.forEach(([a, b], i) => {
       if (gated && (line === 1 || line === 2) && i % 4) return
-      for (const across of [false, true]) this._rib({ run, P, n, at, sheet }, g, a, b, across, across === (axis === 1) && rng() < LOOK.lit)
+      for (const across of [false, true]) this._rib({ run, P, n, at, sheet }, g, a, b, across, across === (axis === 1) && rng() < 0.45)
     }))
     // Where they cross.
     for (const u of grid) for (const v of grid) {
@@ -189,7 +154,7 @@ export class Hall extends Station {
     run('beam', a, b, g - w, g + w, across, 'rib', { tone: 1.05 })
     const lamps = Math.round((b - a) / 5), step = (b - a) / lamps, side = across ? 1 : -1
     for (const s of [-1, 1]) {
-      const glow = lit && s === side ? LOOK.strip : 0, paint = glow ? 'wall' : 'deep' // white inside, as a light fitting is
+      const glow = lit && s === side ? 0.6 : 0, paint = glow ? 'wall' : 'deep' // white inside, as a light fitting is
       run('tray', a, b, ...[g + s * w, g + s * RIB].sort((x, y) => x - y), across, paint, { d: DEEP, open: 0.55, glow: glow * 4 })
       // The trench's two walls, facing each other.
       for (const [y, f] of [[s * w, s], [s * RIB, -s]]) {
@@ -207,14 +172,14 @@ export class Hall extends Station {
         S.block(Q(x, s * 1.1, DEEP - 0.12), axes, [L + 0.12, 0.2, 0.12], at('deep'), glow)
         const out = lit && rng() > 0.08 ? this.on : this.off
         out.quad([Q(x - L, s * 1.1 - 0.11, DEEP - 0.26), Q(x + L, s * 1.1 - 0.11, DEEP - 0.26), Q(x + L, s * 1.1 + 0.11, DEEP - 0.26), Q(x - L, s * 1.1 + 0.11, DEEP - 0.26)], n)
-        if (out === this.on && i % 2 === 0) this.lamps.push({ p: Q(x, s * 1.1, -0.8), n, color: this.lit.uLamp.value, power: 260 * LOOK.strip, beam: 1, soft: 5 })
+        if (out === this.on && i % 2 === 0) this.lamps.push({ p: Q(x, s * 1.1, -0.8), n, color: this.lit.uLamp.value, power: 156, beam: 1, soft: 5 })
       }
     }
   }
 
   /** Four floodlights in a recess where two ribs cross, aimed across the room. */
   _bank(P, n, U, W, u, v, sheet, at) {
-    const { rng } = this, r = 1.25, on = rng() < LOOK.flood * 0.6, glow = on ? 0.8 * LOOK.flood : 0
+    const { rng } = this, r = 1.25, on = rng() < 0.6, glow = on ? 0.8 : 0
     const steel = at('rib'), pit = at('deep', { open: 0.6 })
     for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]].map((q, i, all) => [q, all[(i + 1) % 4]])) {
       const at_ = (q, k, d) => P(u + q[0] * k, v + q[1] * k, d)
@@ -226,7 +191,7 @@ export class Hall extends Station {
     for (const s of [0, 1]) sheet.block(P(u, v, 0.3), [U, W, n], s ? [0.07, r, 0.16] : [r, 0.07, 0.16], steel, glow * 0.3)
     // Somewhere on the far wall, nearer its middle than this one is.
     const aim = P(u * (0.2 + 0.5 * rng()), v * (0.2 + 0.5 * rng()), -2 * this.H).sub(P(u, v)).normalize()
-    const power = 84000 * LOOK.flood * (0.5 + rng())
+    const power = 84000 * (0.5 + rng())
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
       const c = (a, b) => P(u + x * 0.62 + a * 0.44, v + y * 0.62 + b * 0.44, 0.45), lit = on && rng() > 0.12
       ;(lit ? this.on : this.off).quad([c(-1, -1), c(1, -1), c(1, 1), c(-1, 1)], n)
@@ -248,15 +213,15 @@ export class Hall extends Station {
     for (let i = 0; i < count; i++) {
       const s0 = i * step, s1 = s0 + step, m = (s0 + s1) / 2, z = P(m, 0, 0).z
       const sheet = this.sheets[z < this.grid[1] ? 0 : z > this.grid[2] ? 2 : 1]
-      const lit = Math.abs(i % 5 - 2) < LOOK.run / 2, glow = lit ? 2.5 * LOOK.bar : 0 // dark where a rib comes in
+      const lit = i % 5 % 4 > 0, glow = lit ? 1 : 0 // dark where a rib comes in
       for (const s of [-1, 1]) {
         this._lay(sheet, PIECES.side.box, [P(s0, s * 0.2, 0.5), P(s1, s * 0.2, 0.5), P(s1, s * 0.52, 0.5), P(s0, s * 0.52, 0.5)], n, 0, false, steel, [1, 0, glow * 0.06, rng()])
         sheet.plain([P(s0, s * 0.2, 0.5), P(s1, s * 0.2, 0.5), P(s1, s * 0.2, 0.3), P(s0, s * 0.2, 0.3)], t.clone().multiplyScalar(-s), pit, glow)
       }
       sheet.plain([P(s0, -0.2, 0.3), P(s1, -0.2, 0.3), P(s1, 0.2, 0.3), P(s0, 0.2, 0.3)], n, pit, glow)
       sheet.block(P(s0, 0, 0.42), [L, t, n], [0.14, 0.5, 0.13], steel, glow * 0.1)
-      ;(lit ? this.coves : this.off).quad([P(s0 + 0.3, -0.1, 0.36), P(s1 - 0.3, -0.1, 0.36), P(s1 - 0.3, 0.1, 0.36), P(s0 + 0.3, 0.1, 0.36)], n)
-      if (lit) this.lamps.push({ p: P(m, 0, 1), n, color: this.cove, power: 260 * LOOK.bar, beam: 1, soft: 6 })
+      ;(lit ? this.on : this.off).quad([P(s0 + 0.3, -0.1, 0.36), P(s1 - 0.3, -0.1, 0.36), P(s1 - 0.3, 0.1, 0.36), P(s0 + 0.3, 0.1, 0.36)], n)
+      if (lit) this.lamps.push({ p: P(m, 0, 1), n, color: this.lit.uLamp.value, power: 104, beam: 1, soft: 6 })
     }
   }
 
@@ -302,11 +267,11 @@ export class Hall extends Station {
       p.steel = this._wear('WALL', p)
       p.cast = this._wear('WALL', p, null, {}, true)
     })
-    const c = k => neonMaterial(LOOK[k], 0.84), dead = neonMaterial(0x23262a) // 0.84: white stays under the bloom's threshold
-    for (const [flat, mat] of [[this.on, c('lamp')], [this.off, dead], [this.coves, c('cove')]]) if (flat.pos.length) this.scene.add(new THREE.Mesh(flat.geometry(), mat))
+    const lamp = neonMaterial(LAMP, 0.84), dead = neonMaterial(0x23262a) // 0.84: white stays under the bloom's threshold
+    for (const [flat, mat] of [[this.on, lamp], [this.off, dead]]) this.scene.add(new THREE.Mesh(flat.geometry(), mat))
     this.marks = this._wear('STENCIL', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     this.scene.add(new THREE.Mesh(this.stencils.geometry(), this.marks))
-    this.sheets = this.on = this.off = this.coves = null
+    this.sheets = this.on = this.off = null
   }
 
   _wear(kind, probe, accent, params, stone) {
