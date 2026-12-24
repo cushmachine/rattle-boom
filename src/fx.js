@@ -62,6 +62,8 @@ function cone(out, axis, spread, rng = Math.random) {
   return out.copy(axis).multiplyScalar(z).addScaledVector(_a, r * Math.cos(t)).addScaledVector(_b, r * Math.sin(t))
 }
 
+const AHEAD = '/ahead' // on the key of a corpse copy that has not been drawn yet (warmAhead)
+
 /** Every gun model under a cloned body visible (guns.js names their holders `<kind>-model`). */
 function showGuns(root) {
   root.traverse(o => { if (/-model$/.test(o.name)) { for (let p = o; p && p !== root; p = p.parent) p.visible = true } })
@@ -423,18 +425,24 @@ export class Fx {
    * its own, that becomes the one above when the arena goes up. `dress` puts the
    * new reflection on a copy; so the plain copy needs materials of its own too,
    * held as long, or the bodies would find its programs gone when they change.
+   * Until drawnAhead() they count for that alone, and warm() still does its own.
    */
   warmAhead(player, dress, store) {
     if (!player.model) return []
     const key = `${player.tint ? player.tint.getHexString() : 'plain'}/true` // a dressed body always has one
-    if (store.has(key)) return []
+    if (store.has(key + AHEAD)) return []
     const made = this._clone(player)
     if (!made) return []
     const live = this._clone(player, true, false)
     for (const { m } of [made, live]) { dress(m); showGuns(m) }
-    store.set(key, made)
+    store.set(key + AHEAD, made)
     store.set(key + '/live', live)
     return [made.m, live.m]
+  }
+
+  /** Every copy in `store` has been drawn: warm() need not. */
+  drawnAhead(store) {
+    for (const [key, w] of [...store]) if (key.endsWith(AHEAD)) { store.delete(key); store.set(key.slice(0, -AHEAD.length), w) }
   }
 
   /** One of the corpse copies warm() holds on to. */

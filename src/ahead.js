@@ -141,6 +141,7 @@ export class Ahead {
         yield seen.has(key) ? undefined : fence(renderer)
         seen.add(key)
       }
+      fx.drawnAhead(this.copies)
     } finally {
       for (const l of lights) l.layers.disable(ONLY)
       stage.remove(wearing)

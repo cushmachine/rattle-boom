@@ -163,7 +163,7 @@ export class Match {
     // Joined during an intermission: the round that just ended was not yours,
     // so no VICTORY or DEFEAT, just where things are and the next-map vote.
     if (net.round?.over) {
-      if (net.next) this.ui.prepare(net.next)
+      if (net.next && net.open) this.ui.prepare(net.next)
       this._imResult = { head: 'ROUND OVER', sub: 'next round in a moment', team: null, kind: '' }
       this._drawIntermission()
       this._drawIntermissionTimer(true)
