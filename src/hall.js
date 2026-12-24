@@ -48,8 +48,8 @@ const LOOKS = {
     wall: 0x7c8068, rib: 0x55583f, deep: 0x33352a, accent: 0x8c8a4a, cast: 0xa9a893, armour: 0x6a6a55, mark: 0x8f9270,
   },
   crimson: {
-    lamp: 0xff1c08, cove: 0xff1c08, flood: 0, strip: 0.8, bar: 1.1, lit: 0.14, run: 1,
-    ambient: [0.10, 0.10, 0.11], gloss: 0.08, haze: [0.018, 0.004, 0.003], far: 260,
+    lamp: 0xff1c08, cove: 0xff1c08, flood: 0, strip: 1.3, bar: 2.4, lit: 0.16, run: 1,
+    ambient: [0.09, 0.075, 0.075], gloss: 0.08, haze: [0.026, 0.004, 0.004], far: 260,
     wall: 0x6f6c6b, rib: 0x454241, deep: 0x2a2726, accent: 0x9a938c, cast: 0x9f9a96, armour: 0x605c5a, mark: 0x8f8780,
   },
 }
@@ -74,8 +74,8 @@ export class Hall extends Station {
     shared.uAmber.value.set(0, 1) // amber's gate is on +z
     const H = this.H = CFG.roomHalf
     this.grid = [-0.6, -0.2, 0.2, 0.6].map(f => f * H)   // where the ribs run
-    // Three pieces of room, one at each gate and the middle, each lit by a
-    // reflection of its own and each with its own blocks.
+    // Three pieces of room, one at each gate and the middle, each with a
+    // reflection of its own for what is in it.
     const tube = new THREE.Vector4(H, H, H, 1)
     for (const z of [-0.6 * H, 0, 0.6 * H]) this.probes.push({ pos: V(0, 0, z), tube, mats: [], env: null })
     this.sheets = this.probes.map(() => new Sheet())
@@ -189,25 +189,25 @@ export class Hall extends Station {
     run('beam', a, b, g - w, g + w, across, 'rib', { tone: 1.05 })
     const lamps = Math.round((b - a) / 5), step = (b - a) / lamps, side = across ? 1 : -1
     for (const s of [-1, 1]) {
-      const glow = lit && s === side ? LOOK.strip : 0
-      run('tray', a, b, ...[g + s * w, g + s * RIB].sort((x, y) => x - y), across, 'deep', { d: DEEP, open: 0.55, glow: glow * 0.9 })
+      const glow = lit && s === side ? LOOK.strip : 0, paint = glow ? 'wall' : 'deep' // white inside, as a light fitting is
+      run('tray', a, b, ...[g + s * w, g + s * RIB].sort((x, y) => x - y), across, paint, { d: DEEP, open: 0.55, glow: glow * 4 })
       // The trench's two walls, facing each other.
       for (const [y, f] of [[s * w, s], [s * RIB, -s]]) {
         const nn = Q(0, f, 0).sub(Q(0, 0, 0)), count = Math.round((b - a) / PIECES.side.long)
         for (let i = 0; i < count; i++) {
           const x0 = a + (b - a) * i / count, x1 = a + (b - a) * (i + 1) / count
-          this._lay(S, PIECES.side.box, [Q(x0, y, DEEP), Q(x1, y, DEEP), Q(x1, y, 0), Q(x0, y, 0)], nn, 0, rng() < 0.5, at('deep', { open: 0.6 }), [1, 0, glow, rng()])
+          this._lay(S, PIECES.side.box, [Q(x0, y, DEEP), Q(x1, y, DEEP), Q(x1, y, 0), Q(x0, y, 0)], nn, 0, rng() < 0.5, at(paint, { open: 0.6 }), [1, 0, glow * 4, rng()])
         }
       }
       const axes = [Q(1, 0, 0).sub(Q(0, 0, 0)), Q(0, 1, 0).sub(Q(0, 0, 0)), n]
       for (let i = 0; i < lamps; i++) {
-        S.block(Q(a + i * step, s * 1.1, 0.13), axes, [0.16, 0.5, 0.1], at('rib'), glow * 0.25)
+        S.block(Q(a + i * step, s * 1.1, 0.13), axes, [0.16, 0.5, 0.1], at('rib'), glow)
         if (s !== side) continue
         const x = a + (i + 0.5) * step, L = step / 2 - 0.55
         S.block(Q(x, s * 1.1, DEEP - 0.12), axes, [L + 0.12, 0.2, 0.12], at('deep'), glow)
         const out = lit && rng() > 0.08 ? this.on : this.off
         out.quad([Q(x - L, s * 1.1 - 0.11, DEEP - 0.26), Q(x + L, s * 1.1 - 0.11, DEEP - 0.26), Q(x + L, s * 1.1 + 0.11, DEEP - 0.26), Q(x - L, s * 1.1 + 0.11, DEEP - 0.26)], n)
-        if (out === this.on && i % 2 === 0) this.lamps.push({ p: Q(x, s * 1.1, -0.8), n, color: this.lit.uLamp.value, power: 170 * LOOK.strip, beam: 1, soft: 6 })
+        if (out === this.on && i % 2 === 0) this.lamps.push({ p: Q(x, s * 1.1, -0.8), n, color: this.lit.uLamp.value, power: 260 * LOOK.strip, beam: 1, soft: 5 })
       }
     }
   }
@@ -248,7 +248,7 @@ export class Hall extends Station {
     for (let i = 0; i < count; i++) {
       const s0 = i * step, s1 = s0 + step, m = (s0 + s1) / 2, z = P(m, 0, 0).z
       const sheet = this.sheets[z < this.grid[1] ? 0 : z > this.grid[2] ? 2 : 1]
-      const lit = Math.abs(i % 5 - 2) < LOOK.run / 2, glow = lit ? 0.9 * LOOK.bar : 0 // dark where a rib comes in
+      const lit = Math.abs(i % 5 - 2) < LOOK.run / 2, glow = lit ? 2.5 * LOOK.bar : 0 // dark where a rib comes in
       for (const s of [-1, 1]) {
         this._lay(sheet, PIECES.side.box, [P(s0, s * 0.2, 0.5), P(s1, s * 0.2, 0.5), P(s1, s * 0.52, 0.5), P(s0, s * 0.52, 0.5)], n, 0, false, steel, [1, 0, glow * 0.06, rng()])
         sheet.plain([P(s0, s * 0.2, 0.5), P(s1, s * 0.2, 0.5), P(s1, s * 0.2, 0.3), P(s0, s * 0.2, 0.3)], t.clone().multiplyScalar(-s), pit, glow)
@@ -282,7 +282,7 @@ export class Hall extends Station {
       const chart = this.charts[4 + end / 2]
       const uv = p => [(chart.x + 0.5 + (p.x / this.H * 0.5 + 0.5) * (WALL_PX - 1)) / MAP_W, (chart.y + 0.5 + (p.y / this.H * 0.5 + 0.5) * (WALL_PX - 1)) / MAP_H]
       this.probes[end].accent = new THREE.Color(color).multiplyScalar(1.6)
-      this._gate(this.sheets[end], this._at(uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k)
+      this._gate(this.sheets[end], this._at(uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k, PROUD)
       const glow = new THREE.Color(color)
       for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
         this.lamps.push({ p: V((i / 2.5 - 1) * GATE.w * 0.85, (j / 1.5 - 1) * GATE.h * 0.8, pos.z).addScaledVector(normal, 1.6), n: normal, color: glow, power: 120, beam: 1, soft: 30 })
@@ -291,21 +291,26 @@ export class Hall extends Station {
     this._finish()
   }
 
-  /** The walls' geometry is in. */
+  /**
+   * The walls' geometry is in. They all wear the reflection taken in the middle:
+   * two of them meeting at a rib was a step in the light. The blocks and the
+   * bodies wear the nearest.
+   */
   _finish() {
     this.probes.forEach((p, i) => {
-      this.scene.add(new THREE.Mesh(this.sheets[i].geometry(), this._wear('WALL', p)))
-      p.cast = this._wear('WALL', p, {}, true)
+      this.scene.add(new THREE.Mesh(this.sheets[i].geometry(), this._wear('WALL', this.probes[1], p.accent)))
+      p.steel = this._wear('WALL', p)
+      p.cast = this._wear('WALL', p, null, {}, true)
     })
     const c = k => neonMaterial(LOOK[k], 0.84), dead = neonMaterial(0x23262a) // 0.84: white stays under the bloom's threshold
     for (const [flat, mat] of [[this.on, c('lamp')], [this.off, dead], [this.coves, c('cove')]]) if (flat.pos.length) this.scene.add(new THREE.Mesh(flat.geometry(), mat))
-    this.marks = this._wear('STENCIL', this.probes[1], { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+    this.marks = this._wear('STENCIL', this.probes[1], null, { transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     this.scene.add(new THREE.Mesh(this.stencils.geometry(), this.marks))
     this.sheets = this.on = this.off = this.coves = null
   }
 
-  _wear(kind, probe, params, stone) {
-    return this._mat(kind, probe, { ...this.lit, uAccent: { value: probe.accent ?? new THREE.Color(0) } }, params, stone, true)
+  _wear(kind, probe, accent, params, stone) {
+    return this._mat(kind, probe, { ...this.lit, uAccent: { value: accent ?? new THREE.Color(0) } }, params, stone, true)
   }
 
   // ---------------------------------------------------------------- the blocks
@@ -340,7 +345,7 @@ export class Hall extends Station {
       for (const x of [-1, 1]) for (const y of [-1, 1]) this._lay(steel, PIECES.cap.box, [P(x * f, y * f, 0.055), P(x * (f - r), y * f, 0.055), P(x * (f - r), y * (f - r), 0.055), P(x * f, y * (f - r), 0.055)], n, 0, false, worn, [0.9 + 0.2 * rng(), 0, 0, rng()])
       if ((axis + (s > 0 ? 1 : 0)) % 2) this._number(no, P(-0.5 * h, 0.5 * h, 0.01), W, n, h * 0.6, this._at(lit, 'mark'))
     }
-    for (const [sheet, mat] of [[cast, probe.cast], [steel, probe.mats[0]], [this.stencils, this.marks]]) mesh.add(new THREE.Mesh(sheet.geometry(), mat))
+    for (const [sheet, mat] of [[cast, probe.cast], [steel, probe.steel], [this.stencils, this.marks]]) mesh.add(new THREE.Mesh(sheet.geometry(), mat))
     this.stencils = null
     this.moving.push(mesh)
   }

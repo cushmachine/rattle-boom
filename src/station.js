@@ -169,9 +169,9 @@ export class Station {
    * step, and a sheet of light at the bottom. The wall you land on still runs
    * straight across the top of it. G(d, x, y) is the point d into the wall and
    * x, y from its middle; r points into the wall and t along it. All of it is in
-   * units of k metres, but for what stands proud.
+   * units of k metres, but for how far its frame stands `proud`.
    */
-  _gate(sheet, at, G, r, t, hw, hh, color, k = 1) {
+  _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06) {
     const back = r.clone().negate()
     // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
     const ring = (a, i, b, j, glow, flat) => {
@@ -191,9 +191,9 @@ export class Station {
     ring(1.5, 1.5, 1.5, 2.0, 1.4, true)
     // The frame round it, and lugs at the corners and the middles.
     for (const s of [-1, 1]) {
-      sheet.rail(G(0, -hw - 0.5, s * (hh + 0.25)), G(0, hw + 0.5, s * (hh + 0.25)), back, 0.5 * k, 0.06, at, 0.3)
-      sheet.rail(G(0, s * (hw + 0.25), -hh), G(0, s * (hw + 0.25), hh), back, 0.5 * k, 0.06, at, 0.3)
-      this._tape(G(-0.065 / k, -hw + 1, s * (hh + 0.25)), G(-0.065 / k, hw - 1, s * (hh + 0.25)), back, 0.24 * k, at)
+      sheet.rail(G(0, -hw - 0.5, s * (hh + 0.25)), G(0, hw + 0.5, s * (hh + 0.25)), back, 0.5 * k, proud, at, 0.3)
+      sheet.rail(G(0, s * (hw + 0.25), -hh), G(0, s * (hw + 0.25), hh), back, 0.5 * k, proud, at, 0.3)
+      this._tape(G(-(proud + 0.005) / k, -hw + 1, s * (hh + 0.25)), G(-(proud + 0.005) / k, hw - 1, s * (hh + 0.25)), back, 0.24 * k, at)
     }
     const lit = new Flat()
     const side = (x0, y0, x1, y1) => lit.quad([G(0.44, x0, y0), G(0.44, x1, y0), G(0.44, x1, y1), G(0.44, x0, y1)], back)

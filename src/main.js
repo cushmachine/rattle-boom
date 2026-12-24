@@ -416,7 +416,7 @@ function warmDraw(objs) {
  */
 function dressBodyEnv(p) {
   if (!p?.mesh || p.disposed) return
-  // TORUS on the high look has a reflection for each stretch of the ring, and
+  // A dressed map (high look) has a reflection for each stretch of the room, and
   // the suit wears it too (model.js armShine).
   const st = world.station
   const env = st ? st.envAt(p.pos) : world.envMap
@@ -853,8 +853,8 @@ addEventListener('resize', () => {
   viewShift = null // the offset is in pixels of the old size: showMenu redoes it
 })
 
-// Too much for this machine (gfx.js RatioSteps): fewer pixels, on the one map
-// that asks for more. The ratio found is kept, for the next time TORUS is up.
+// Too much for this machine (gfx.js RatioSteps): fewer pixels, on the dressed
+// maps, which ask for more. The ratio found is kept, for the next time one is up.
 const ratioSteps = new RatioSteps(fullRatio())
 function applyRatio() {
   const r = world.station ? Math.min(ratioSteps.ratio, fullRatio()) : fullRatio()
@@ -951,7 +951,7 @@ renderer.setAnimationLoop(now => {
 
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
-  // TORUS, high: each body wears the reflection of the stretch it is in.
+  // Dressed maps: each body wears the reflection of the stretch it is in.
   if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height)
