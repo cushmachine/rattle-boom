@@ -34,6 +34,21 @@ export function* takeUp(renderer) {
   for (const p of [...renderer.info.programs]) if (p.program) { p.getUniforms(); yield }
 }
 
+/**
+ * three's maker of blurred reflections, for cubes `size` across, its programs
+ * already asked for: left alone, it builds them as it draws with them. `target`:
+ * anything but the screen, as they are drawn into.
+ */
+export function reflector(renderer, size, target) {
+  const made = new THREE.PMREMGenerator(renderer)
+  made._setSize(size)
+  made._allocateTargets().dispose()
+  renderer.setRenderTarget(target)
+  made.compileCubemapShader()
+  made._compileMaterial(made._blurMaterial)
+  return made
+}
+
 const eye = new THREE.PerspectiveCamera()
 export const drawable = o => o.isMesh || o.isPoints || o.isLine || o.isSprite
 

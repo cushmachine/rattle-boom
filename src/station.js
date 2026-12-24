@@ -3,7 +3,7 @@ import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
 import { stationArt, WHEEL_ART, MODULES, SHEET, STONE } from './station-art.js'
-import { compileEach, fence } from './slices.js'
+import { compileEach, fence, reflector } from './slices.js'
 
 // TORUS, dressed (the high look, src/gfx.js). World._wheel still builds the
 // room: its flat walls and its cubes are what everything lands on, crawls over
@@ -320,7 +320,7 @@ export class Station {
   *bake(renderer, arena) {
     const black = new THREE.WebGLRenderTarget(3 * PROBE, 4 * PROBE, { type: THREE.HalfFloatType, depthBuffer: false })
     black.texture.mapping = THREE.CubeUVReflectionMapping
-    const pmrem = new THREE.PMREMGenerator(renderer)
+    const pmrem = reflector(renderer, PROBE, black)
     const cube = new THREE.WebGLCubeRenderTarget(PROBE, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube)
     const map = this._map?.(renderer) // BLOCKS's light map
     try {
@@ -329,8 +329,6 @@ export class Station {
       renderer.clear()
       yield* compileEach(renderer, this.scene, black)
       renderer.setRenderTarget(black)
-      pmrem.compileCubemapShader()
-      pmrem._setSize(PROBE); pmrem._allocateTargets().dispose(); pmrem._compileMaterial(pmrem._blurMaterial) // or it is built as the first reflection is blurred
       const art = this.art = yield* stationArt(renderer, this.drawn)
       map?.draw()
       for (const m of this.mats) {

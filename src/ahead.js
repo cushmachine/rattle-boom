@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { World } from './world.js'
 import { withMap } from './maps.js'
-import { compileEach, drawable, fence, takeUp } from './slices.js'
+import { compileEach, drawable, fence, reflector, takeUp } from './slices.js'
 
 // The next round's arena, built off screen in the last seconds of the break
 // (server/worker.js, `next`) while the last one is still up, so that the round
@@ -107,9 +107,13 @@ export class Ahead {
     // Like the buffer a frame is drawn into (main.js compileOffFrame), and tiny.
     const real = target(), small = real && new THREE.WebGLRenderTarget(16, 16, { type: real.texture.type, samples: real.samples })
     const wearing = new THREE.Group() // the bodies' copies
+    // three blurs a painted reflection as its rock's program is asked for. This is
+    // never used: it is there for that to find its programs built.
+    const blur = !world.station && small && reflector(renderer, world.envMap.image[0].width, small)
     const lights = []
     stage.traverse(o => { if (o.isLight) lights.push(o) })
     try {
+      if (blur) yield* takeUp(renderer)
       yield* compileEach(renderer, stage, small)
       for (const p of bodies()) {
         for (const m of fx.warmAhead(p, m => dress(m, world), this.copies)) {
@@ -141,6 +145,7 @@ export class Ahead {
       for (const l of lights) l.layers.disable(ONLY)
       stage.remove(wearing)
       small?.dispose()
+      if (blur) blur.dispose()
       wearing.traverse(o => o.skeleton?.dispose()) // the bones' textures
     }
   }
