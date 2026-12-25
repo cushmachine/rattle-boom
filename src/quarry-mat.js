@@ -41,9 +41,9 @@ vec3 fall(vec3 n, vec3 g, float ao, float micro, out float sun) {
   sun = max(dot(n, uSun), 0.0) * smoothstep(0.0, 0.10, face) * m.r * micro;
   vec3 e = uSunColor * sun;
   float open = m.a * ao;
-  // The planet and the nebula are big and faint: they say which way a dark face lies, and light nothing.
+  // The planet and the nebula are big and faint: they say which way a dark face lies, and light it only enough to land on.
   float p = max(dot(n, uPlanetDir) * 0.85 + 0.15, 0.0), k = max(dot(n, uNebulaDir) * 0.85 + 0.15, 0.0);
-  e += (uPlanetColor * p * p + uNebulaColor * k * k) * 0.12 * open;
+  e += (uPlanetColor * p * p + uNebulaColor * k * k) * 0.55 * open;
   e += uAmbient * open;
   vec3 a = normalize(vec3(0.0, 0.0, -uGateAt) - vW), b = normalize(vec3(0.0, 0.0, uGateAt) - vW);
   // A gate's light is on what sticks up toward it, and not a wash: amber spread over blue rock is brown.
@@ -55,7 +55,7 @@ vec3 fall(vec3 n, vec3 g, float ao, float micro, out float sun) {
 vec3 done(vec3 c) {
   // Under the bloom's threshold (main.js), and a good way under a pilot's white, however square to the sun.
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c /= 1.0 + max(l - 0.075, 0.0) * 3.4;
+  c /= 1.0 + max(l - 0.085, 0.0) * 3.0;
   return c * (1.0 - smoothstep(uFade.x, uFade.y, distance(vW, cameraPosition)) * 0.9);
 }
 `

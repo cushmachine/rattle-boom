@@ -17,7 +17,7 @@ import { compileEach, fence, reflector, takeUp } from './slices.js'
 //
 // Nothing here moves and there is one sun, so its light is worked out once into
 // a light map, the blocks in each other's way (quarry-mat.js says what is in it).
-// What the sun does not reach is all but black, and drawn by its edges: the
+// What the sun does not reach is a deep blue, a shape and no more, and drawn by its edges: the
 // nebula's violet, the planet's blue, and the neon a third of the blocks carry.
 
 const PX = 96                       // of the light map, to a face
@@ -101,7 +101,7 @@ export class Quarry extends Station {
       uSun: v(this.sky.sun), uSunColor: v(new THREE.Color(0.74, 0.88, 1.08).multiplyScalar(1.9)),
       uPlanetDir: v(this.sky.planet), uPlanetColor: v(new THREE.Color(0.16, 0.36, 0.95).multiplyScalar(0.55)),
       uNebulaDir: v(sky.nebula), uNebulaColor: v(new THREE.Color(0.52, 0.22, 0.95).multiplyScalar(0.55)),
-      uAmbient: v(new THREE.Color(0.042, 0.060, 0.115)),
+      uAmbient: v(new THREE.Color(0.36, 0.47, 0.74)),
       uGateA: v(new THREE.Color(CYAN).multiplyScalar(3.0)), uGateB: v(new THREE.Color(AMBER).multiplyScalar(2.25)), uGateAt: v(0),
     }
     const c = () => v(new THREE.Color())
