@@ -6,6 +6,7 @@ import { shared } from './station-mat.js'
 import { rockMaterial, markMaterial, TUBES } from './quarry-mat.js'
 import { quarryArt, painter, LAYER, MARKS } from './quarry-art.js'
 import { layout, skyArt, skyObjects, skyLights } from './deep-sky.js'
+import { Shade } from './shade.js'
 import { compileEach, fence, reflector, takeUp } from './slices.js'
 
 // DEEP, dressed (the high look, src/gfx.js): a quarry in orbit. The rocks you
@@ -107,7 +108,9 @@ export class Quarry extends Station {
     const c = () => v(new THREE.Color())
     this.own = { uHalf: v(1), uSeed: v(0), uChart: v(new THREE.Vector2()), uDark: c(), uPale: c(), uStain: c(), uVeinColor: c(), uGlow: c(), uNeon: c(), uTubes: v(0), uTubeA: v(_tubes), uTubeB: v(_tubes), uVein: v(new THREE.Vector4()), uMix: v(new THREE.Vector3()) }
     this.rock = rockMaterial(this.light, this.own)
-    this.wears.uMark = 2
+    Object.assign(this.wears, { uSunAt: this.sky.sun, uPlanetAt: this.sky.planet, uNebulaAt: sky.nebula })
+    this.shade = null     // what falls on a body, once every block is in (shade.js)
+    this.tubes = []       // the neon, for that
   }
 
   /** A mesh in the quarry's one material, with a block's numbers put in as it is drawn. */
@@ -133,6 +136,7 @@ export class Quarry extends Station {
     look.quaternion.copy(turn)
     mesh.add(look)
     this.blocks.push({ c: mesh.position, h, q: turn.clone() })
+    for (const [a, b, n] of tubes) this.tubes.push({ a: a.clone().applyQuaternion(turn).add(mesh.position), b: b.clone().applyQuaternion(turn).add(mesh.position), n: n.clone().applyQuaternion(turn), color: neon })
     for (const { f, u, w, s } of marks) this._stencil(no, mesh.position, turn, h, chart, f, u, w, s)
   }
 
@@ -224,7 +228,7 @@ export class Quarry extends Station {
     }
   }
 
-  /** What the crew has left on a block: a strap, an anchor, bolts, a lamp, its number, and on a third of them neon. Few, and 5 cm proud at the most. `tubes`: what the neon shines from, end to end, for the rock beside it. */
+  /** What the crew has left on a block: a strap, an anchor, bolts, a lamp, its number, and on a third of them neon. Few, and 5 cm proud at the most. `tubes`: what the neon shines from, end to end, and which way its face looks. */
   _fittings(cut, h, k, how, normal) {
     const rng = this.rng, frame = f => { const [u, w] = across(f >> 1); return { n: normal(f), u, w } }
     const steel = (f, paint = false) => [f, paint ? 5 : LAYER.steel, rng() * 8 | 0, 0]
@@ -235,7 +239,7 @@ export class Quarry extends Station {
     const sawn = how.findIndex(x => x === LAYER.sawn), marks = [], tubes = []
     // Lit glass, a to each side of u and b of w, let in between what stands `up` high round it.
     const glass = (f, u, w, a, b, up) => { const q = frame(f); cut.box(on(f, u, w, up), [q.n, q.u, q.w], [0.003, a, b], [f, 6, 0, 0], [0, -1]) }
-    const shines = (f, from, to) => tubes.push([on(f, ...from, 0.30), on(f, ...to, 0.30)])
+    const shines = (f, from, to) => tubes.push([on(f, ...from, 0.30), on(f, ...to, 0.30), normal(f)])
 
     if (k % 5 === 1 && h > 3.4) { // a strap round it, with a shoe over each edge it crosses and a tube let into it between them
       const c = (sawn >> 1), [a, b] = [0, 1, 2].filter(i => i !== c), s = (0.35 + 0.2 * rng()) * h * (rng() < 0.5 ? 1 : -1)
@@ -450,6 +454,8 @@ export class Quarry extends Station {
 
   /** As Station.bake: programs, then what is painted, then the reflection, which here is the sky alone. */
   *bake(renderer) {
+    const at = this.light.uGateAt.value
+    this.shade = new Shade({ sun: this.sky.sun, blocks: this.blocks, tubes: this.tubes, gates: [{ z: -at, color: new THREE.Color(CYAN) }, { z: at, color: new THREE.Color(AMBER) }], w: W, h: H })
     const o = this.numbers, marks = new THREE.BufferGeometry()
     for (const [name, a, k] of [['position', o.pos, 3], ['normal', o.nrm, 3], ['uv', o.uv, 2], ['aLit', o.lit, 2]]) marks.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
     this.scene.add(new THREE.Mesh(marks, markMaterial(this.light)))

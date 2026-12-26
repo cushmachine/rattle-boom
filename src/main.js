@@ -4,7 +4,8 @@ import { World, CYAN, AMBER, contactTexture } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES, passiveOf } from './combat.js'
-import { attachModel, bodyReady, armShine } from './model.js'
+import { attachModel, bodyReady, armShine, ownSuit } from './model.js'
+import { BodyLight, dim, undim } from './shade.js'
 import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
@@ -443,9 +444,12 @@ function dressBodyEnv(p) {
   const st = world.station
   p.envNow = st ? st.envAt(p.pos) : world.envMap
   if (p === player) tagSelf()
-  wearEnv(p.mesh, p.envNow, !!st)
+  if (st?.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
+  wearEnv(p.mesh, p.envNow, !!st, st?.shade ? p.light : null)
 }
-function wearEnv(mesh, env, st) {
+/** `light`: DEEP's (shade.js), whose guns these then are. */
+function wearEnv(mesh, env, st, light = null) {
+  if (light) light.guns.length = 0
   mesh.traverse(o => {
     if (!o.material) return
     for (const m of [o.material].flat()) {
@@ -454,7 +458,8 @@ function wearEnv(mesh, env, st) {
         m.envMapIntensity = 0.9
         m.needsUpdate = true
       }
-      if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null)
+      if (m.isMeshStandardMaterial) light ? dim(m, light) : undim(m)
+      if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null, light)
     }
   })
 }
@@ -681,7 +686,7 @@ const aheadKit = {
   },
   target: () => composer?.readBuffer ?? null,
   bodies: () => allBodies().filter(p => p.gunsDone && !p.disposed),
-  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station),
+  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station, w.station?.shade ? new BodyLight() : null),
 }
 function dropAhead() {
   ahead?.dispose()
@@ -1017,7 +1022,13 @@ renderer.setAnimationLoop(now => {
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
   // Dressed maps: each body wears the reflection of the stretch it is in.
-  if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+  const shade = world.station?.shade
+  if (world.station) for (const p of allBodies()) {
+    if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+    if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
+  }
+  // And on DEEP, the sun that gets to it, on the dead as on the living.
+  if (shade) for (const c of fx.corpses) if (c.light) shade.fall(c.light, c.mesh.position, c.mesh.quaternion, true, dt)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)
   hideUnseenTags()

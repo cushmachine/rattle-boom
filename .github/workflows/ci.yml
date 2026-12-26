@@ -30,6 +30,9 @@ jobs:
       - name: Pixel ratio steps
         run: node tools/gfx-check.mjs
 
+      - name: Who is in the sun on DEEP
+        run: node tools/shade-check.mjs
+
       - name: Production build
         run: npm run build
 

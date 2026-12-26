@@ -1,0 +1,162 @@
+// What falls on a body on DEEP's high look (src/quarry.js), worked out here and
+// not on the GPU: how much of the sun gets to it, and what the neon and the gates
+// near it add. The suit's shader (model.js) and the guns' own colours take it from
+// there. It is worked out from where a body is and nothing else, so everybody on
+// the high look sees a pilot as bright as everybody else does.
+//
+// The sun does not move and neither do the blocks, so it is one question asked a
+// few times a body: is there a block between here and there? No three in here:
+// tools/shade-check.mjs runs it in Node.
+
+const POINTS = [0.72, 0.36, 0, -0.36, -0.72] // up the body from its middle, m: crown to boots
+const EASE = 0.07       // s: a shadow's edge is crossed in about 0.2
+const JUMP = 9          // m² in a frame: placed there, not flown
+const NEAR = 9          // m: how far a neon tube reaches
+const GUN = 0.13        // what is left of a gun where there is no sun
+const HOT = 0.35        // and of what glows on it
+
+/** What one body has falling on it, and the materials that cannot ask for it themselves: its guns'. */
+export class BodyLight {
+  constructor() {
+    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] } }
+    this.guns = []       // standard materials, each with its `day` (dim)
+    this.fresh = true    // the next word is where it is, not where it is going
+    this.x = this.y = this.z = 0
+  }
+
+  copy(o) {
+    const a = this.uniforms, b = o.uniforms
+    a.uReach.value = b.uReach.value
+    for (const k of ['uNear', 'uNearAt']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
+    this.fresh = o.fresh; this.x = o.x; this.y = o.y; this.z = o.z
+    return this
+  }
+
+  /**
+   * The guns are three's own material, lit by every lamp in the scene and by the
+   * reflection, and none of those know about the shadow. So it is their paint that
+   * goes dark: no new program, and all of it is put back (undim).
+   */
+  dimGuns() {
+    const [r, g, b] = this.uniforms.uNear.value, sun = this.uniforms.uReach.value
+    const k = Math.min(1, GUN + (1 - GUN) * sun + 0.5 * (0.2126 * r + 0.7152 * g + 0.0722 * b))
+    for (let i = 0; i < this.guns.length; i++) {
+      const m = this.guns[i], { color, env, glow } = m.day
+      m.color.setRGB(color.r * k, color.g * k, color.b * k)
+      m.envMapIntensity = env * k
+      if (!m.userData.em) m.emissiveIntensity = glow * (HOT + (1 - HOT) * sun) // a corpse's flash is its own (fx.js)
+    }
+  }
+}
+
+/** Have `light` see to this standard material. */
+export function dim(m, light) {
+  m.day ??= { color: m.color.clone(), env: m.envMapIntensity, glow: m.emissiveIntensity }
+  light.guns.push(m)
+}
+/** As it was made. */
+export function undim(m) {
+  if (!m.day) return
+  m.color.copy(m.day.color)
+  m.envMapIntensity = m.day.env
+  if (!m.userData.em) m.emissiveIntensity = m.day.glow
+  m.day = null
+}
+
+function add(e, k, c, x, y, z) {
+  e[0] += c.r * k; e[1] += c.g * k; e[2] += c.b * k
+  e[3] += x * k; e[4] += y * k; e[5] += z * k
+  return k
+}
+
+export class Shade {
+  /**
+   * `sun`: which way it is. `blocks`: [{ c, h, q }], middle, half side, how it lies.
+   * `tubes`: [{ a, b, n, color }], a length of neon and which way its face looks.
+   * `gates`: [{ z, color }], w by h round the z axis, looking at the middle.
+   */
+  constructor({ sun, blocks, tubes = [], gates = [], w = 0, h = 0 }) {
+    Object.assign(this, { sun, gates, w, h, n: blocks.length })
+    // Nine numbers a block: its middle, its reach squared for a quick no, its half side, and the turn undone.
+    this.box = new Float64Array(blocks.length * 9)
+    blocks.forEach(({ c, h, q }, i) => this.box.set([c.x, c.y, c.z, 3 * h * h, h, -q.x, -q.y, -q.z, q.w], i * 9))
+    this.tubes = tubes
+    this.e = new Float64Array(6) // what is near: its light, and the way to it
+  }
+
+  /** Is there nothing in the way from p to p + d? */
+  clear(px, py, pz, dx, dy, dz) {
+    const { box, n } = this, l2 = dx * dx + dy * dy + dz * dz
+    for (let i = 0; i < n * 9; i += 9) {
+      const cx = box[i] - px, cy = box[i + 1] - py, cz = box[i + 2] - pz, h = box[i + 4]
+      const k = Math.max(0, Math.min(1, (cx * dx + cy * dy + cz * dz) / l2))
+      const mx = cx - dx * k, my = cy - dy * k, mz = cz - dz * k
+      if (mx * mx + my * my + mz * mz > box[i + 3]) continue
+      // Into the block's own frame, where it is square to the axes.
+      const x = box[i + 5], y = box[i + 6], z = box[i + 7], w = box[i + 8]
+      let near = 0, far = 1
+      for (let a = 0; a < 3 && near <= far; a++) {
+        // Row a of the turn, on p from the middle and on d.
+        const r0 = a === 0 ? 1 - 2 * (y * y + z * z) : a === 1 ? 2 * (x * y + w * z) : 2 * (x * z - w * y)
+        const r1 = a === 0 ? 2 * (x * y - w * z) : a === 1 ? 1 - 2 * (x * x + z * z) : 2 * (y * z + w * x)
+        const r2 = a === 0 ? 2 * (x * z + w * y) : a === 1 ? 2 * (y * z - w * x) : 1 - 2 * (x * x + y * y)
+        const p = -(r0 * cx + r1 * cy + r2 * cz), inv = 1 / (r0 * dx + r1 * dy + r2 * dz || 1e-12)
+        const s = (-h - p) * inv, t = (h - p) * inv
+        near = Math.max(near, Math.min(s, t)); far = Math.min(far, Math.max(s, t))
+      }
+      if (near < far) return false
+    }
+    return true
+  }
+
+  /** How much of the sun gets to a body at p, stood along u: 0 to 1. */
+  reach(p, ux, uy, uz) {
+    const { sun } = this
+    let n = 0
+    for (let i = 0; i < POINTS.length; i++) {
+      const t = POINTS[i]
+      if (this.clear(p.x + ux * t, p.y + uy * t, p.z + uz * t, sun.x * 500, sun.y * 500, sun.z * 500)) n++
+    }
+    return n / POINTS.length
+  }
+
+  /** Into `e`: what the neon and the gates near p put on a body there, and which way that is. */
+  near(p) {
+    const e = this.e.fill(0)
+    let sum = 0
+    for (let i = 0; i < this.tubes.length; i++) {
+      const { a, b, n, color } = this.tubes[i], x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+      const ax = p.x - a.x, ay = p.y - a.y, az = p.z - a.z
+      const t = Math.max(0, Math.min(1, (ax * x + ay * y + az * z) / (x * x + y * y + z * z)))
+      const tx = x * t - ax, ty = y * t - ay, tz = z * t - az, d2 = tx * tx + ty * ty + tz * tz
+      if (d2 > NEAR * NEAR) continue
+      if (n.x * tx + n.y * ty + n.z * tz > 0) continue // round the back of the face it is on
+      const l = Math.sqrt(d2) + 1e-6, fade = 1 - d2 / (NEAR * NEAR)
+      if (this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, 1.5 / (d2 + 0.6) * fade * fade, color, tx / l, ty / l, tz / l)
+    }
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i], tx = Math.max(-this.w / 2, Math.min(this.w / 2, p.x)) - p.x, ty = Math.max(-this.h / 2, Math.min(this.h / 2, p.y)) - p.y, tz = g.z - p.z
+      const d2 = tx * tx + ty * ty + tz * tz, l = Math.sqrt(d2) + 1e-6, k = 130 / (d2 + 130) * Math.abs(tz) / l
+      if (k > 0.02 && this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, k - 0.02, g.color, tx / l, ty / l, tz / l)
+    }
+    if (sum > 0) { e[3] /= sum; e[4] /= sum; e[5] /= sum }
+  }
+
+  /** A frame of `light`, for a body at p, turned q. One that is not `seen` has no last place to ease from. */
+  fall(light, p, q, seen, dt) {
+    if (!seen) { light.fresh = true; return }
+    const dx = p.x - light.x, dy = p.y - light.y, dz = p.z - light.z
+    const k = light.fresh || dx * dx + dy * dy + dz * dz > JUMP ? 1 : 1 - Math.exp(-dt / EASE)
+    light.fresh = false
+    light.x = p.x; light.y = p.y; light.z = p.z
+    const { uReach, uNear, uNearAt } = light.uniforms, e = this.e
+    const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
+    this.near(p)
+    uReach.value += (sun - uReach.value) * k
+    for (let i = 0; i < 3; i++) {
+      uNear.value[i] += (e[i] - uNear.value[i]) * k
+      uNearAt.value[i] += (e[i + 3] - uNearAt.value[i]) * k
+    }
+    light.dimGuns()
+  }
+}
