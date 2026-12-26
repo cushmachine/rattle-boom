@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+// A suit after the maps have changed under it (src/model.js wear), headless,
+// against a running `npm start`:
+//
+//   PLAYWRIGHT_DIR=<dir> node tools/suits-check.mjs [http://localhost:8123]
+//
+// Each map lights a suit by a program of its own, and three keeps one set of
+// uniforms a material whatever program it is on. So a suit that had been to DEEP,
+// then to a map that leaves it bare, came back to DEEP with nothing to say
+// whether it was in the sun (2026-12-26). On both looks, plain and CYAN:
+//
+//   sun      DEEP, bigstar, DEEP, lattice, DEEP: your own body, drawn in the sun and
+//            out of it, is as bright each time as it was the first
+//   corpse   and one thrown on the last visit goes by its own light, not yours
+//   bare     on bigstar a plain suit is on the program three gives an untouched one
+//   shine    TORUS, bigstar, TORUS (high): as bright as at first, with the reflection
+//            of the TORUS that is up and not of the one that is gone
+//   late     a body whose guns have not come yet is lit like anybody else
+//
+// Playwright is not a dependency: npm i it in a scratch dir, PLAYWRIGHT_DIR.
+import { createRequire } from 'node:module'
+
+const { chromium } = createRequire((process.env.PLAYWRIGHT_DIR ?? '.') + '/')('playwright')
+const base = process.argv[2]?.startsWith('http') ? process.argv[2] : 'http://localhost:8123'
+const b = await chromium.launch({ channel: process.env.PW_CHANNEL, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const errors = []
+let failed = 0
+const say = (ok, what, info) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  [${JSON.stringify(info)}]`); if (!ok) failed++ }
+
+/** `door`: what the guns' files wait for. */
+async function open(map, gfx, door) {
+  const page = await b.newPage({ viewport: { width: 320, height: 240 } })
+  page.on('pageerror', e => errors.push(String(e)))
+  // The arena swap, which only a room's settings reach.
+  await page.route('**/src/main.js', async r => { const x = await r.fetch(); await r.fulfill({ response: x, body: await x.text() + '\nglobalThis.__set = setArena' }) })
+  if (door) await page.route('**/assets/guns/*.glb', async r => { await door; await r.continue() })
+  await page.goto(`${base}/?map=${map}&seed=1a2b3c4d&gfx=${gfx}`)
+  await page.waitForFunction(late => globalThis.__set && (late ? BR.player.model : BR.player.gunsDone), !!door, { timeout: 60000 })
+  await page.evaluate(() => {
+    /** How bright `mesh` is with `light` saying `sun`: drawn as a frame is, far over the arena, and nothing else counted. In what the screen is sent, so half as bright is not half the number. */
+    globalThis.__bright = (mesh, light, sun) => {
+      const pass = BR.composer().passes[0], eye = pass.camera, c = BR.camera.clone(), gl = BR.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight
+      const was = { at: mesh.position.clone(), q: mesh.quaternion.clone(), seen: mesh.visible, sun: light?.uniforms.uReach.value, near: light && [...light.uniforms.uNear.value] }, guns = []
+      mesh.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible) { o.visible = false; guns.push(o) } })
+      mesh.position.set(0, 230, 0); mesh.quaternion.identity()
+      c.clearViewOffset(); c.position.set(0, 230.2, 4); c.up.set(0, 1, 0); c.lookAt(0, 230, 0); c.layers.enable(1); c.updateMatrixWorld()
+      if (light) { light.uniforms.uReach.value = sun; light.uniforms.uNear.value.fill(0) } // no neon, wherever it spawned
+      const draw = seen => { mesh.visible = seen; mesh.updateMatrixWorld(true); BR.composer().render(); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
+      pass.camera = c
+      const on = draw(true), off = draw(false)
+      pass.camera = eye
+      let sum = 0
+      for (let i = 0; i < on.length; i += 4) for (const k of [0, 1, 2]) sum += Math.max(0, on[i + k] - off[i + k])
+      for (const o of guns) o.visible = true
+      mesh.position.copy(was.at); mesh.quaternion.copy(was.q); mesh.visible = was.seen
+      if (light) { light.uniforms.uReach.value = was.sun; was.near.forEach((v, i) => { light.uniforms.uNear.value[i] = v }) }
+      return Math.round(sum / 1000)
+    }
+    globalThis.__suit = mesh => { let m; mesh.traverse(o => { if (o.isSkinnedMesh && o.material.map) m ??= o.material }); return m }
+    BR.player._pose = () => {} // the same pose each time
+  })
+  return page
+}
+const dye = (page, team) => team && page.evaluate(async t => { (await import('/src/avatar.js')).wear(BR.player, { name: t }) }, team)
+const go = async (page, map) => { await page.evaluate(m => __set(m, 7, BR.modeKey), map); await page.waitForTimeout(700) }
+const near = (a, b) => Math.abs(a - b) <= 0.02 * Math.max(a, b) + 1
+
+for (const gfx of ['high', 'low']) {
+  for (const team of [null, 'CYAN']) {
+    const who = `${gfx}, ${team ?? 'plain'}`
+    const page = await open('deep', gfx)
+    await dye(page, team)
+    await page.waitForTimeout(700)
+    const look = () => page.evaluate(() => [1, 0].map(s => __bright(BR.player.mesh, BR.player.light, s)))
+    const seen = [await look()]
+    let bare = null
+    for (const m of ['bigstar', 'lattice']) {
+      await go(page, m)
+      bare ??= await page.evaluate(async () => { const { MeshBasicMaterial } = await import('three'); return __suit(BR.player.mesh).customProgramCacheKey() === new MeshBasicMaterial().customProgramCacheKey() })
+      await go(page, 'deep')
+      seen.push(await look())
+    }
+    const [[sun, dark]] = seen
+    say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun) && near(d, dark)), `sun (${who}): in it and out of it, each time DEEP is up`, seen)
+    if (!team) say(bare, `bare (${who}): a suit with nothing on is on three's own program`, bare)
+    const corpse = await page.evaluate(() => {
+      BR.fx.corpse(BR.player, BR.player.pos.clone().set(0, 1, 0))
+      const c = BR.fx.corpses.at(-1), was = BR.player.light.uniforms.uReach.value
+      BR.player.light.uniforms.uReach.value = 1
+      const got = [1, 0].map(s => __bright(c.mesh, c.light, s))
+      BR.player.light.uniforms.uReach.value = was
+      return got
+    })
+    say(corpse[0] > 1.4 * corpse[1] && corpse[1] > 0, `corpse (${who}): lit by its own light`, corpse)
+    await page.close()
+  }
+  // The guns held back at the door, and then let in.
+  let let_in
+  const door = new Promise(r => { let_in = r })
+  const page = await open('deep', gfx, door)
+  const state = () => page.evaluate(() => { const p = BR.player; return { armed: !!p.gunsDone, sunlit: !!__suit(p.mesh).sunlit, dims: p.light?.guns.length ?? 0 } })
+  await page.waitForTimeout(500)
+  const before = await state()
+  let_in()
+  await page.waitForFunction(() => BR.player.gunsDone, null, { timeout: 60000 })
+  await page.waitForTimeout(300)
+  const after = await state()
+  say(!before.armed && before.sunlit && after.sunlit && after.dims > 0 && after.dims !== before.dims, `late (${gfx}): lit before its guns come, and they with it after`, { before, after })
+  await page.close()
+}
+
+for (const team of [null, 'CYAN']) {
+  const page = await open('torus', 'high')
+  await dye(page, team)
+  await page.waitForTimeout(700)
+  const look = () => page.evaluate(() => {
+    const m = __suit(BR.player.mesh), live = BR.renderer.properties.get(m).uniforms
+    return { bright: __bright(BR.player.mesh, null, 1), up: BR.world.station.envs.has(live.uShine?.value) }
+  })
+  const seen = [await look()]
+  for (const m of ['bigstar', 'corner']) { await go(page, m); await go(page, 'torus'); seen.push(await look()) }
+  say(seen.every(s => s.up && near(s.bright, seen[0].bright)), `shine (high, ${team ?? 'plain'}): as at first, each time TORUS is up`, seen)
+  await page.close()
+}
+say(!errors.length, 'no page errors', errors.slice(0, 3))
+await b.close()
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

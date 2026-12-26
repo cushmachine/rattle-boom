@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
+import { Shade } from './shade.js'
 import { Wheel } from './station.js'
 import { Hall } from './hall.js'
+import { Quarry } from './quarry.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -17,6 +19,13 @@ export const AMBER = 0xffa42e
 // same sky over every seed, so you learn it.
 const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
 const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
+// On the high look it is nearer the side the nebula is not on (src/deep-sky.js).
+const DRESSED_PLANET = new THREE.Vector3(-0.62, -0.76, 0.12).normalize()
+// Two gates in open space, Z either way.
+const floating = Z => [-1, 1].map(face => ({
+  pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
+  color: face < 0 ? CYAN : AMBER, w: 26, h: 17,
+}))
 // The nebula's middle (src/nebula.js, baked by main.js applySky): off the
 // field's side, so both ends see it alike, and the half turn that makes amber's
 // half of the field from cyan's leaves it nearly where it is.
@@ -50,9 +59,11 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
+    this.blocks = []         // DEEP: { c, h, q }, its rocks as boxes: middle, half side, how each lies
+    this.shade = null        // DEEP: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS and BLOCKS on the high look: what is drawn over the walls (station.js, hall.js)
+    this.station = null      // TORUS, BLOCKS and DEEP on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js)
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -80,6 +91,10 @@ export class World {
     // and you float there until the first crawl step re-seats you.
     this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
+    if (this.blocks.length) {
+      const [{ w, h }] = this.gates
+      this.shade = new Shade({ sun: this.sky.sun, blocks: this.blocks, tubes: this.station?.tubes, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h })
+    }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
     // so let it throw instead of quietly shifting the next arena.
@@ -163,7 +178,7 @@ export class World {
    * gates at -Z and +Z, pixel for pixel what the six hard-coded planes were.
    */
   *_room() {
-    if (CFG.room === 'deep') return this._space()
+    if (CFG.room === 'deep') return yield* this._space()
     if (CFG.room === 'torus') return yield* this._wheel()
     if (CFG.room === 'lattice') return this._lattice()
     const st = this.station = CFG.hall && GFX_HIGH ? new Hall(this) : null
@@ -298,10 +313,15 @@ export class World {
    * camera's 5 km far plane: stars, the sun the key light comes from, and a
    * banded planet under the field, lit by that sun.
    */
-  _space() {
+  *_space() {
     this.roomQuads = []
     this.open = true
-    this._spaceSky(CFG.deepField[2] + 14)
+    const Z = CFG.deepField[2] + 14
+    if (!GFX_HIGH) return this._spaceSky(Z)
+    this.gates = floating(Z)
+    this.sky = { sun: SUN.clone(), planet: DRESSED_PLANET.clone(), nebula: NEBULA.clone() }
+    this.station = new Quarry(this, this.sky)
+    yield* this.station.gates(this.gates)
   }
 
   /**
@@ -422,10 +442,7 @@ export class World {
 
   /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
   _spaceSky(Z) {
-    this.gates = [-1, 1].map(face => ({
-      pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
-      color: face < 0 ? CYAN : AMBER, w: 26, h: 17,
-    }))
+    this.gates = floating(Z)
     this._gates(this.gates)
     this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
     // The sky's own stream, so drawing it never moves a rock.
@@ -702,7 +719,7 @@ export class World {
       mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
-      if (this.station) this.station.stone(mesh, r, turn, tint)
+      if (this.station) this.station.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
       else {
         const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
         // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
@@ -711,6 +728,8 @@ export class World {
         wire.scale.setScalar(1.004)
         mesh.add(wire)
       }
+
+      if (CFG.room === 'deep') this.blocks.push({ c: mesh.position, h: r, q: turn.clone() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

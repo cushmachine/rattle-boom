@@ -22,7 +22,7 @@ import { compileEach, fence, reflector } from './slices.js'
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const FAR = 999            // "no lit band here"
-const PROBE = 256          // px to a face of a reflection
+export const PROBE = 256          // px to a face of a reflection
 const HOT = 5              // how much brighter the neon is in a reflection than on the screen
 export const PROUD = 0.05         // m a rail or a frame stands off the wall
 const _c = new THREE.Color()
@@ -142,7 +142,8 @@ function plate(sheet, S, n, nu, nv, rng, at, skip) {
 }
 
 /**
- * What the two dressed maps share (TORUS below, BLOCKS in src/hall.js): the
+ * What the dressed maps share (TORUS below, BLOCKS in src/hall.js, and some of it
+ * DEEP in src/quarry.js, which is lit and painted its own way): the
  * gates, the stencils, the dust, and how it is all painted, lit and freed. This
  * is what main.js talks to. A map of its own says where its walls are, and has
  * envAt(p), the reflection for a body at p.
@@ -699,7 +700,7 @@ export class Flat {
 }
 
 /** The sheet of light in a gate: slow bands through a hex mesh, brighter at the rim. */
-function fieldMaterial(color, w, h) {
+export function fieldMaterial(color, w, h) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: shared.uTime, uColor: { value: new THREE.Color(color) }, uBox: { value: new THREE.Vector2(w, h) } },
     vertexShader: 'varying vec2 vP; uniform vec2 uBox; void main() { vP = (uv - 0.5) * uBox; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

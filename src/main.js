@@ -4,7 +4,8 @@ import { World, CYAN, AMBER, contactTexture } from './world.js'
 import { Player } from './player.js'
 import { Input } from './input.js'
 import { Combat, CLASSES, passiveOf } from './combat.js'
-import { attachModel, bodyReady, armShine } from './model.js'
+import { attachModel, bodyReady, armShine, ownSuit } from './model.js'
+import { BodyLight, dim, undim } from './shade.js'
 import { updateCamera, boomReach, resetCamera, MIN_REACH } from './camera.js'
 import { sfx } from './audio.js'
 import { seedFromLocation, randomSeed, mulberry32 } from './rng.js'
@@ -116,10 +117,13 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
-  scene.background = outside ? nebula(renderer, outside, nebulaSize) : roomBackground
+  // Dressed, DEEP has a sky of its own, painted when the rest of it is (src/quarry.js).
+  const own = station && 'heaven' in station
+  scene.background = own ? station.heaven ?? roomBackground : outside ? nebula(renderer, outside, nebulaSize) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
+  if (own) return lightOwn(s, { hemi, key, rim })
   hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
   hemi.intensity = s ? 1.5 : 1.15
@@ -132,6 +136,16 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
+}
+// Dressed, DEEP is colder and far darker, and a body in it is lit by the same
+// three things as its rock (src/quarry.js), only not left as black as rock is:
+// a hard white sun, the nebula's violet for a rim, the planet's blue from below.
+function lightOwn(s, { hemi, key, rim }) {
+  hemi.color.set(0x33406e); hemi.groundColor.set(0x24449a); hemi.intensity = 1.3
+  key.color.set(0xdcecff); key.intensity = 2.7
+  key.position.copy(s.sun).multiplyScalar(200)
+  rim.color.set(0x8a4cff); rim.intensity = 1.5
+  rim.position.copy(s.nebula).multiplyScalar(200)
 }
 const rig = { scene, hemi, key, rim }
 applySky(world)
@@ -430,9 +444,12 @@ function dressBodyEnv(p) {
   const st = world.station
   p.envNow = st ? st.envAt(p.pos) : world.envMap
   if (p === player) tagSelf()
-  wearEnv(p.mesh, p.envNow, !!st)
+  if (world.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
+  wearEnv(p.mesh, p.envNow, !!st, world.shade ? p.light : null)
 }
-function wearEnv(mesh, env, st) {
+/** `light`: DEEP's (shade.js), whose guns these then are. */
+function wearEnv(mesh, env, st, light = null) {
+  if (light) light.guns.length = 0
   mesh.traverse(o => {
     if (!o.material) return
     for (const m of [o.material].flat()) {
@@ -441,9 +458,15 @@ function wearEnv(mesh, env, st) {
         m.envMapIntensity = 0.9
         m.needsUpdate = true
       }
-      if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null)
+      if (m.isMeshStandardMaterial) light ? dim(m, light) : undim(m)
+      if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null, light)
     }
   })
+}
+/** A pilot whose model never came (model.js attachModel): blocks, of three's own material, so all of it is dimmed as a gun is. */
+function dimBlocks(p) {
+  p.light = new BodyLight()
+  p.mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.isMeshStandardMaterial) dim(m, p.light) })
 }
 const allBodies = () => [player, ...(match ? [...match.avatars.values(), ...match.bots.values()].map(o => o.player) : [])]
 bodyReady.add(p => { dressBodyEnv(p); warmUp(p) })
@@ -663,12 +686,12 @@ const aheadKit = {
   renderer, stage: stage.scene, fx, free: disposeArena,
   *sky(w) {
     const outside = w.sky?.nebula ?? w.backdrop
-    if (outside) yield* nebulaPieces(renderer, outside, nebulaSize)
+    if (outside && !(w.station && 'heaven' in w.station)) yield* nebulaPieces(renderer, outside, nebulaSize)
     applySky(w, stage)
   },
   target: () => composer?.readBuffer ?? null,
   bodies: () => allBodies().filter(p => p.gunsDone && !p.disposed),
-  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station),
+  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station, w.shade ? new BodyLight() : null),
 }
 function dropAhead() {
   ahead?.dispose()
@@ -860,7 +883,7 @@ async function switchRoom(code) {
  * one is ever added.
  */
 function setArena(map, seed, mode, respawn = true) {
-  const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
+  const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station, oldShade = world.shade
   const retiring = env => env === oldEnv || oldStation?.envs.has(env)
   prepare({ map, seed })
   const next = ahead
@@ -874,14 +897,21 @@ function setArena(map, seed, mode, respawn = true) {
   applySky(world)
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
   for (const p of allBodies()) p.mesh.traverse(o => {
-    for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
+    for (const m of [o.material ?? []].flat()) {
+      if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
+      undim(m)
+    }
   })
   fx.swapEnv(retiring, world.envMap)
   disposeArena(old)
   oldStation?.dispose()
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
-  if (world.station || oldStation) for (const p of allBodies()) if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+  if (world.station || oldStation || world.shade || oldShade) for (const p of allBodies()) {
+    if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+    else if (p.light && p.model) dressBodyEnv(p)
+    else p.light = null // the blocks (dimBlocks), or not up yet
+  }
   applyRatio()
   BR.modeKey = modeKey
   match?.setWorld(world, respawn) // none mid-switchRoom: the next room's Match is built after
@@ -1004,7 +1034,14 @@ renderer.setAnimationLoop(now => {
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
   // Dressed maps: each body wears the reflection of the stretch it is in.
-  if (world.station) for (const p of allBodies()) if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+  const { shade } = world
+  if (world.station || shade) for (const p of allBodies()) {
+    if (world.station && p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+    if (shade && !p.light) { if (p.model) dressBodyEnv(p); else if (p.mesh.userData.pose?.visible) dimBlocks(p) } // its guns may be a while: bodyReady does it again
+    if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
+  }
+  // And on DEEP, the sun that gets to it, on the dead as on the living.
+  if (shade) for (const c of fx.corpses) if (c.light) shade.fall(c.light, c.mesh.position, c.mesh.quaternion, true, dt)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)
   hideUnseenTags()

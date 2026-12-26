@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// Who is in the sun on DEEP (src/shade.js), no browser:
+//
+//   node tools/shade-check.mjs
+//
+//   lit      a body with nothing toward the sun has all of it, whatever is behind it
+//   dark     one behind a block has none, and one stood on the block's dark side
+//   edge     a hand's width either side of a shadow's edge, for a block lying at an angle too
+//   crossing a body across the edge has a part of it, less the further in it is
+//   random   the ray test agrees with walking along the ray, 4,000 blocks and bodies
+//   easing   a shadow is entered in 0.15 to 0.25 s, never brightening; a spawn, a jump
+//            or a body that was hidden takes it at once
+//   neon     a tube lights who stands before it, not who is round the back or behind a block
+//   guns     a gun goes dark with its holder, and comes back exactly as it was
+//
+// Exits 1 on any FAIL. Runs in CI.
+import { Shade, BodyLight, dim, undim } from '../src/shade.js'
+import { mulberry32 } from '../src/rng.js'
+
+let failed = 0
+const say = (ok, what, info) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  [${JSON.stringify(info)}]`); if (!ok) failed++ }
+const v = (x, y, z) => ({ x, y, z }), level = { x: 0, y: 0, z: 0, w: 1 }
+const turned = (x, y, z, a) => { const l = Math.hypot(x, y, z), s = Math.sin(a / 2) / l; return { x: x * s, y: y * s, z: z * s, w: Math.cos(a / 2) } }
+
+// The sun along +x, a block 5 m to a half side at the origin: its shadow is |y|, |z| < 5 on the -x side.
+const one = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: 5, q: level }] })
+const at = (s, x, y, z) => s.reach(v(x, y, z), 0, 1, 0)
+
+let g = [at(one, 20, 0, 0), at(one, 5.9, 0, 0), at(one, -20, 12, 0)]
+say(g.every(x => x === 1), 'lit: before the block, on its lit face, and beside its shadow', g)
+g = [at(one, -20, 0, 0), at(one, -5.9, 0, 0), at(one, -300, 0, 0)]
+say(g.every(x => x === 0), 'dark: behind the block, on its dark face, and 300 m down its shadow', g)
+
+const ray = (s, x, y, z) => s.clear(x, y, z, 500, 0, 0)
+g = [ray(one, -20, 4.9, 0), ray(one, -20, 5.1, 0), ray(one, -20, 0, -4.9), ray(one, -20, 0, -5.1)]
+say(g.join() === 'false,true,false,true', 'edge: 10 cm inside and out, on two sides', g)
+// Turned an eighth about x, its shadow is a diamond, 5 * sqrt(2) to its corner.
+const tilt = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: 5, q: turned(1, 0, 0, Math.PI / 4) }] })
+g = [ray(tilt, -20, 6.97, 0), ray(tilt, -20, 7.17, 0), ray(tilt, -20, 4.9, 4.9)]
+say(g.join() === 'false,true,true', 'edge: the corner of one lying at an angle', g)
+
+g = [6, 5.5, 5.2, 4.8, 4.5, 4].map(y => at(one, -20, y, 0))
+say(g[0] === 1 && g.at(-1) === 0 && g.every((x, i) => !i || x <= g[i - 1]) && new Set(g).size >= 5, 'crossing: less and less of it', g)
+
+{
+  const r = mulberry32(5), n = () => r() * 2 - 1
+  let wrong = 0, blocked = 0, close = 0
+  for (let i = 0; i < 4000; i++) {
+    const h = 1 + 5 * r(), q = turned(n(), n(), n(), r() * 6), c = v(n() * 5, n() * 5, n() * 5), p = v(n() * 12, n() * 12, n() * 12), d = v(n() * 30, n() * 30, n() * 30)
+    // How far in: from the middle, in the block's frame, the furthest of the three.
+    const depth = t => {
+      const x = p.x + d.x * t - c.x, y = p.y + d.y * t - c.y, z = p.z + d.z * t - c.z
+      const a = -q.x, b = -q.y, e = -q.z, tx = 2 * (b * z - e * y), ty = 2 * (e * x - a * z), tz = 2 * (a * y - b * x)
+      return h - Math.max(Math.abs(x + q.w * tx + b * tz - e * ty), Math.abs(y + q.w * ty + e * tx - a * tz), Math.abs(z + q.w * tz + a * ty - b * tx))
+    }
+    let best = -Infinity
+    for (let k = 0; k <= 2000; k++) best = Math.max(best, depth(k / 2000))
+    if (Math.abs(best) < 0.05) { close++; continue } // a graze: the walk's steps are 3 cm
+    const got = !new Shade({ sun: d, blocks: [{ c, h, q }] }).clear(p.x, p.y, p.z, d.x, d.y, d.z)
+    if (best > 0) blocked++
+    if (got !== best > 0) wrong++
+  }
+  say(!wrong && blocked > 200, 'random: the same answer as walking the ray', { wrong, blocked, grazes: close })
+}
+
+{
+  const l = new BodyLight(), dark = v(-20, 0, 0), sun = v(-20, 6.5, 0), to = (p, dt = 1 / 60, seen = true) => { one.fall(l, p, level, seen, dt); return l.uniforms.uReach.value }
+  const first = to(sun)
+  let t = 0, was = first, rose = false
+  // Two metres and a half at once: under what counts as being put there.
+  const near = v(-20, 4.1, 0)
+  while (l.uniforms.uReach.value > 0.05 && t < 2) { const x = to(near); if (x > was) rose = true; was = x; t += 1 / 60 }
+  say(first === 1 && !rose && t >= 0.15 && t <= 0.26, 'easing: into a shadow', { first, s: +t.toFixed(2) })
+  to(sun); to(v(-20, 30, 0))
+  g = [to(dark), (to(v(-20, 30, 0)), to(v(-20, 30, 0), 1 / 60, false), l.fresh), to(dark)]
+  say(g[0] === 0 && g[1] && g[2] === 0, 'easing: none for a jump, or for one that was hidden', g)
+}
+
+{
+  const tube = { a: v(-2, 5.3, 0), b: v(2, 5.3, 0), n: v(0, 1, 0), color: { r: 0, g: 1, b: 1 } }
+  const s = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: 5, q: level }, { c: v(0, 12, 0), h: 1, q: level }], tubes: [tube] })
+  const lum = (x, y, z) => { s.near(v(x, y, z)); return +s.e[1].toFixed(3) }
+  g = [lum(0, 6, 1), lum(0, 6, 4), lum(0, -6, 0), lum(0, 13.5, 0), lum(0, 6, 12)]
+  say(g[0] > 0.5 && g[1] > 0 && g[1] < g[0] / 4 && !g[2] && !g[3] && !g[4], 'neon: near, less near, round the back, behind a block, far', g)
+  s.near(v(0, 6, 4))
+  say(s.e[5] < -0.9 && s.e[3] === 0, 'neon: from the side it is on', [...s.e.slice(3)].map(x => +x.toFixed(2)))
+}
+
+{
+  const color = { r: 1, g: 0.5, b: 0.25, setRGB(r, g, b) { this.r = r; this.g = g; this.b = b }, clone() { return { r: this.r, g: this.g, b: this.b } }, copy(o) { this.setRGB(o.r, o.g, o.b) } }
+  const m = { color, envMapIntensity: 0.9, emissiveIntensity: 3.2, userData: {} }, l = new BodyLight(), out = () => [m.color.r, m.color.g, m.color.b, m.envMapIntensity, m.emissiveIntensity].map(x => +x.toFixed(4))
+  dim(m, l)
+  one.fall(l, v(20, 0, 0), level, true, 1 / 60); const day = out()
+  one.fall(l, v(-20, 0, 0), level, true, 1 / 60); const night = out()
+  dim(m, l); undim(m); const back = out()
+  say(day.join() === '1,0.5,0.25,0.9,3.2' && back.join() === day.join() && night.every((x, i) => x < day[i] / 2), 'guns: dark with their holder, and back', { day, night })
+}
+
+console.log(failed ? `${failed} failed` : 'all passed')
+process.exit(failed ? 1 : 0)

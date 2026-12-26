@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { armTint, armShine } from './model.js'
+import { BodyLight, dim, undim } from './shade.js'
 import { CFG } from './config.js'
 import { flex, yawOf, rotIn, TUCK_FWD, TUCK_UP } from './pose.js'
 
@@ -387,11 +388,11 @@ export class Fx {
   corpse(player, dir, { headless = false } = {}) {
     const made = this._clone(player)
     if (!made) return
-    const { m, mats } = made
+    const { m } = made
     m.position.copy(player.mesh.position)
     m.quaternion.copy(player.mesh.quaternion)
     this.scene.add(m)
-    this._throw(player, m, mats, dir, headless)
+    this._throw(player, made, dir, headless)
   }
 
   /**
@@ -463,8 +464,10 @@ export class Fx {
     for (const c of this.corpses) {
       for (const mt of c.mats) {
         if (mt.envMap && retiring(mt.envMap)) mt.envMap = newEnv
-        if (mt.shine && retiring(mt.shine.value)) armShine(mt, null)
+        if (mt.sunlit || (mt.shine && retiring(mt.shine.value))) armShine(mt, null)
+        undim(mt)
       }
+      c.light = null
     }
   }
 
@@ -482,7 +485,7 @@ export class Fx {
     let m
     try { m = cloneSkinned(src) } finally { src.userData = ud }
     m.visible = true
-    const mats = []
+    const mats = [], light = own && player.light ? new BodyLight().copy(player.light) : null // on DEEP: falling on it alone from here on
     // The guns' materials, which the kill flash leaves alone (update): the
     // clone still holds the live body's own until they are copied below.
     const gunMats = new Set(), gun = new Set()
@@ -503,7 +506,8 @@ export class Fx {
           // clone() drops onBeforeCompile: give the corpse its own uniform copy
           // so a team swap on the live player never recolours a flying corpse.
           if (mt.userData.tint) armTint(c, { value: mt.userData.tint.value.clone() })
-          if (mt.shine) armShine(c, mt.shine.value)
+          if (mt.shine || mt.sunlit) armShine(c, mt.shine?.value ?? null, mt.sunlit ? light : null)
+          if (mt.day) { c.day = mt.day; dim(c, light) }
           mats.push(c)
           if (gunMats.has(mt)) gun.add(c)
           return c
@@ -517,10 +521,10 @@ export class Fx {
       if (c.emissive && !gun.has(c)) { c.userData.em = c.emissive.clone(); c.userData.ei = c.emissiveIntensity ?? 1 }
       if (clear) c.transparent = true
     }
-    return { m, mats }
+    return { m, mats, light }
   }
 
-  _throw(player, m, mats, dir, headless) {
+  _throw(player, { m, mats, light }, dir, headless) {
     let neck = null
     if (headless) {
       m.updateMatrixWorld(true)
@@ -538,7 +542,7 @@ export class Fx {
     const axis = new THREE.Vector3().crossVectors(dir, _a.randomDirection()).normalize()
     const spin = 6 + Math.random() * 4
     this.corpses.push({
-      mesh: m, mats,
+      mesh: m, mats, light,
       vel: dir.clone().multiplyScalar(7),
       axis, spin, life: 2.4, max: 2.4, neck, leak: 0,
       limp: this._limp(player, m, dir, axis, spin),

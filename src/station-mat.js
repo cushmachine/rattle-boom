@@ -33,6 +33,8 @@ export const shared = {
   uAmber: { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) }, // which way amber's gate is
   uTime: { value: 0 },
   uMark: { value: 0 },                    // how far a pilot stands out of the haze (model.js)
+  uPlanetAt: { value: new THREE.Vector3() }, // DEEP's: which way its planet and its nebula are, for the suits (model.js)
+  uNebulaAt: { value: new THREE.Vector3() },
 }
 
 const ROOM = /* glsl */ `
