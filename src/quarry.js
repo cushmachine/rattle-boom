@@ -21,7 +21,7 @@ import { compileEach, fence, reflector, takeUp } from './slices.js'
 // nebula's violet, the planet's blue, and the neon a third of the blocks carry.
 
 const PX = 96                       // of the light map, to a face
-const COLS = 4, ROWS = 10           // blocks across it, six faces each, and down. The last is no block: the gates' light
+const COLS = 4                      // blocks across it, six faces each. The last of the last row is no block: the gates' light
 const LAMP = 0xd4e6ff
 const SUN_AT = [1.0, 0.0047]        // how strong, and how wide (its sine): the shadows' soft edge
 
@@ -38,7 +38,7 @@ const STONE = {
 const DEAL = ['slate', 'indigo', 'ash', 'iced', 'basalt', 'graphite', 'slate', 'ore', 'ash', 'indigo', 'basalt', 'slate', 'iced', 'graphite', 'ash', 'ore', 'indigo', 'slate', 'basalt']
 for (const k in STONE) STONE[k] = STONE[k].map(c => typeof c === 'number' ? new THREE.Color(c) : c)
 
-const axisOf = i => V(0, 0, 0).setComponent(i, 1)
+export const axisOf = i => V(0, 0, 0).setComponent(i, 1)
 const across = axis => [axis === 0 ? V(0, 0, 1) : V(1, 0, 0), axis === 1 ? V(0, 0, 1) : V(0, 1, 0)] // a face's two sides, as the shader has them
 
 /** Triangles, each with what quarry-mat.js reads at a corner. */
@@ -84,19 +84,21 @@ class Cut {
 }
 
 export class Quarry extends Station {
-  constructor(world, sky) {
+  /** `rows`: of the light map, two or more, and even. */
+  constructor(world, sky, rows = 10) {
     super(world, null, { haze: [[0.011, 0.015, 0.024], [0.011, 0.015, 0.024]] })
     this.sky = layout(sky.planet, sky.sun)
     this.nebula = sky.nebula
     this.heaven = null    // the sky, once it is painted: the scene's background (main.js applySky)
-    this.shapes = new Map() // half side -> the pair's block
+    this.shapes = []      // the pairs' blocks
     this.blocks = world.blocks // { c, h, q }, which World adds to
+    this.rows = rows
     this.wiring = mulberry32(0xd33b) // the neon's own stream, so that it moves nothing else
     this.numbers = { pos: [], nrm: [], uv: [], lit: [] }
     const v = value => ({ value }), white = new THREE.Color(LAMP).lerp(new THREE.Color(0xffffff), 0.3)
     this.light = {
       uLit: v(null), uA: v(null), uB: v(null), uGrain: v(null), uMarks: v(null), uCarry: v(new THREE.Vector4()), uLamp: v(white), uFade: v(new THREE.Vector2(140, 700)),
-      uMap: v(new THREE.Vector4(1 / (COLS * 6), 1 / ROWS, (PX - 1) / PX, 0)),
+      uMap: v(new THREE.Vector4(1 / (COLS * 6), 1 / rows, (PX - 1) / PX, 0)),
       uSun: v(this.sky.sun), uSunColor: v(new THREE.Color(0.74, 0.88, 1.08).multiplyScalar(1.9)),
       uPlanetDir: v(this.sky.planet), uPlanetColor: v(new THREE.Color(0.16, 0.36, 0.95).multiplyScalar(0.55)),
       uNebulaDir: v(sky.nebula), uNebulaColor: v(new THREE.Color(0.52, 0.22, 0.95).multiplyScalar(0.55)),
@@ -124,9 +126,9 @@ export class Quarry extends Station {
 
   /** `mesh` is the cube the game collides with, `h` its half side, `turn` how it lies. A twin is the same block. */
   stone(mesh, h, turn) {
+    turn ??= new THREE.Quaternion()
     const no = this.blocks.length
-    if (!this.shapes.has(h)) this.shapes.set(h, this._cut(h, this.shapes.size))
-    const { geo, set, marks, tubes } = this.shapes.get(h), chart = new THREE.Vector2(no % COLS * 6, no / COLS | 0)
+    const { geo, set, marks, tubes } = this.shapes[no >> 1] ??= this._cut(h, no >> 1), chart = new THREE.Vector2(no % COLS * 6, no / COLS | 0)
     // Its neon is the colour of the gate on its half of the field, so a twin's is the other's.
     const neon = new THREE.Color(mesh.position.z < 0 ? CYAN : AMBER), end = e => Array.from({ length: TUBES }, (_, i) => tubes[i] ? tubes[i][e].clone().applyQuaternion(turn).add(mesh.position) : _tubes[i])
     const look = this._mesh(geo, { ...set, uChart: chart, uNeon: neon, uTubes: tubes.length, uTubeA: end(0), uTubeB: end(1) })
@@ -292,7 +294,7 @@ export class Quarry extends Station {
     for (const i of [0, 1, 2, 0, 2, 3]) {
       const [p, uv] = pts[i], q = p.clone().applyQuaternion(turn).add(at), f_ = t => (THREE.MathUtils.clamp(t / h, -1, 1) * 0.5 * (PX - 1) / PX + 0.5)
       o.pos.push(q.x, q.y, q.z); o.nrm.push(wn.x, wn.y, wn.z); o.uv.push(...uv)
-      o.lit.push((chart.x + f + f_(p.dot(U))) / (COLS * 6), (chart.y + f_(p.dot(B))) / ROWS)
+      o.lit.push((chart.x + f + f_(p.dot(U))) / (COLS * 6), (chart.y + f_(p.dot(B))) / this.rows)
     }
   }
 
@@ -348,7 +350,7 @@ export class Quarry extends Station {
       const lamp = new THREE.PointLight(color, 1400, 300, 2) // for what is not the quarry's: guns
       lamp.position.z = 30
       g.add(this._mesh(geo, {
-        uHalf: 1e4, uSeed: 0, uChart: new THREE.Vector2((COLS * ROWS - 1) % COLS * 6, ROWS - 1), uMix: V(0, 0, 0), uVein: new THREE.Vector4(), uGlow: new THREE.Color(color).multiplyScalar(3.0), uNeon: new THREE.Color(color), uTubes: 0,
+        uHalf: 1e4, uSeed: 0, uChart: new THREE.Vector2((COLS - 1) * 6, this.rows - 1), uMix: V(0, 0, 0), uVein: new THREE.Vector4(), uGlow: new THREE.Color(color).multiplyScalar(3.0), uNeon: new THREE.Color(color), uTubes: 0,
         uDark: _none, uPale: _none, uStain: _none, uVeinColor: _none,
       }), new THREE.Mesh(border, neonMaterial(color)), field, lamp)
       this.scene.add(g)
@@ -367,7 +369,7 @@ export class Quarry extends Station {
    * piece. The gates are square-rooted: eight bits then go where they are faint.
    */
   *_lightMap(renderer) {
-    const { w: W, h: H } = this.gate
+    const { w: W, h: H } = this.gate, ROWS = this.rows, beams = this.world.beams
     const n = this.blocks.length, pos = [], at = [], nrm = [], who = []
     for (let i = 0; i < COLS * ROWS; i++) for (let f = 0; f < 6; f++) {
       const b = this.blocks[i], [U, W_] = across(f >> 1), N = axisOf(f >> 1).multiplyScalar(f & 1 ? 1 : -1), out = PX / (PX - 1)
@@ -385,11 +387,13 @@ export class Quarry extends Station {
       uniforms: {
         uBox: { value: this.blocks.map(b => new THREE.Vector4(b.c.x, b.c.y, b.c.z, b.h)) }, uTurn: { value: this.blocks.map(b => new THREE.Vector4(-b.q.x, -b.q.y, -b.q.z, b.q.w)) },
         uSun: { value: sun }, uT1: { value: t1 }, uT2: { value: t2 }, uGateAt: { value: this.light.uGateAt.value - 1.5 },
+        ...beams.length && { uBeam: { value: beams.map(b => b.c) }, uBeamH: { value: beams.map(b => b.h) } },
       },
       vertexShader: 'in vec3 at; in float who; out vec3 vP; flat out vec3 vN; flat out float vI; void main() { vP = at; vN = normal; vI = who; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: /* glsl */ `
         in vec3 vP; flat in vec3 vN; flat in float vI; out vec4 o;
         uniform vec4 uBox[${n}], uTurn[${n}]; uniform vec3 uSun, uT1, uT2; uniform float uGateAt;
+        ${beams.length ? `uniform vec3 uBeam[${beams.length}], uBeamH[${beams.length}];` : ''}
         vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
         // Does anything but the block it is on stand between here and there?
         float clear(vec3 to) {
@@ -402,7 +406,13 @@ export class Quarry extends Station {
             vec3 a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
             float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
             if (f > max(n, 0.0) && n < 1.0) return 0.0;
-          }
+          }${beams.length ? `
+          vec3 inv = 1.0 / (to + vec3(1e-6));
+          for (int i = 0; i < ${beams.length}; i++) {
+            vec3 p = vP - uBeam[i], a = (-uBeamH[i] - p) * inv, b = (uBeamH[i] - p) * inv, lo = min(a, b), hi = max(a, b);
+            float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
+            if (f > max(n, 0.0) && n < 1.0) return 0.0;
+          }` : ''}
           return 1.0;
         }
         float gate(float z) {
@@ -450,28 +460,36 @@ export class Quarry extends Station {
     } finally { geo.dispose(); mat.dispose() }
   }
 
-  /** As Station.bake: programs, then what is painted, then the reflection, which here is the sky alone. */
-  *bake(renderer) {
+  /** Every block is in (World.build): what could not be made before. */
+  *close() {
     const o = this.numbers, marks = new THREE.BufferGeometry()
     for (const [name, a, k] of [['position', o.pos, 3], ['normal', o.nrm, 3], ['uv', o.uv, 2], ['aLit', o.lit, 2]]) marks.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
     this.scene.add(new THREE.Mesh(marks, markMaterial(this.light)))
     this.numbers = this.shapes = null
+  }
+
+  /** What else a map of its own has painted: a generator to a part, that stops first when it has asked for its programs. */
+  _parts() { return [] }
+
+  /** As Station.bake: programs, then what is painted, then the reflection, which here is the sky alone. */
+  *bake(renderer) {
     // As big as the other dressed maps' are: the size is part of every suit's and gun's program.
     const size = PROBE, any = new THREE.WebGLRenderTarget(3 * size, 4 * size, { type: THREE.HalfFloatType, depthBuffer: false })
     const pmrem = reflector(renderer, size, any)
     const cube = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.1, 300, cube), alone = new THREE.Scene(), lights = skyLights(this.sky, this.nebula)
     // Each stops first when it has asked for its programs: so all of them are asked
     // for before any is waited on, and the driver builds them side by side.
-    const parts = [this._lightMap(renderer), quarryArt(renderer, this.targets), skyArt(renderer, this.targets, this.sky, this.nebula)]
+    const parts = [this._lightMap(renderer), quarryArt(renderer, this.targets), skyArt(renderer, this.targets, this.sky, this.nebula), ...this._parts(renderer)]
     try {
       for (const p of parts) { p.next(); yield }
       yield* compileEach(renderer, this.scene, any)
       yield* compileEach(renderer, this.scene, any, lights)
       yield* takeUp(renderer)
-      const [light, rock, sky] = parts
+      const [light, rock, sky, ...more] = parts
       this.light.uLit.value = yield* light
       const art = yield* rock
       for (const [k, t] of [['uA', art.a], ['uB', art.b], ['uGrain', art.grain], ['uMarks', art.marks]]) this.light[k].value = t
+      for (const p of more) yield* p
       const heaven = yield* sky
       this.heaven = this.scene.background = heaven.cube
       this.uPicture.value = heaven.picture

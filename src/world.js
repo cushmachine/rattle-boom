@@ -6,6 +6,7 @@ import { Shade } from './shade.js'
 import { Wheel } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
+import { Yard } from './yard.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -21,6 +22,15 @@ const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
 const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
 // On the high look it is nearer the side the nebula is not on (src/deep-sky.js).
 const DRESSED_PLANET = new THREE.Vector3(-0.62, -0.76, 0.12).normalize()
+// LATTICE's own on the high look. The sun is nearly square to the line between the
+// gates, so neither side looks into it and both see lit faces and dark ones, and
+// off square to every beam, so that each throws its shadow slantwise over others.
+// It is what lights a pilot on the low look too, whose drawn sun is DEEP's old one:
+// who is in the sun has to be the same on both.
+const YARD = {
+  sun: new THREE.Vector3(0.56, 0.80, -0.24).normalize(),
+  planet: new THREE.Vector3(-0.93, -0.34, 0.10).normalize(),
+}
 // Two gates in open space, Z either way.
 const floating = Z => [-1, 1].map(face => ({
   pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
@@ -59,11 +69,14 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
-    this.blocks = []         // DEEP: { c, h, q }, its rocks as boxes: middle, half side, how each lies
-    this.shade = null        // DEEP: what falls on a body there (shade.js), on either look
+    this.blocks = []         // DEEP and LATTICE: { c, h, q }, the rocks as boxes: middle, half side, how each lies
+    this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides
+    this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
+    this.sunAt = null        // LATTICE: where the shade's sun is, if not the sky's
+    this.shade = null        // DEEP and LATTICE: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS, BLOCKS and DEEP on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js)
+    this.station = null      // TORUS, BLOCKS, DEEP and LATTICE on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js)
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -83,6 +96,7 @@ export class World {
     yield
     yield* this._stars()
     yield
+    if (this.station?.close) yield* this.station.close()
     this._stones()
     yield
     // Raycasts read matrixWorld, and three only fills that in when it renders.
@@ -93,7 +107,7 @@ export class World {
     this._indexSurfaces()
     if (this.blocks.length) {
       const [{ w, h }] = this.gates
-      this.shade = new Shade({ sun: this.sky.sun, blocks: this.blocks, tubes: this.station?.tubes, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h })
+      this.shade = new Shade({ sun: this.sunAt ?? this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h })
     }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
@@ -180,7 +194,7 @@ export class World {
   *_room() {
     if (CFG.room === 'deep') return yield* this._space()
     if (CFG.room === 'torus') return yield* this._wheel()
-    if (CFG.room === 'lattice') return this._lattice()
+    if (CFG.room === 'lattice') return yield* this._lattice()
     const st = this.station = CFG.hall && GFX_HIGH ? new Hall(this) : null
     const mat = st ? st.hidden : roomMaterial()
 
@@ -336,8 +350,10 @@ export class World {
    *    the z = 0 equator, amber on the +Z half.
    *  - Center hub landmark at (0,0,0): a glowing octahedral containment cage
    *    clasped to the 6 central girder arms at ±13 m, readable from anywhere.
+   *
+   * On the high look all of it is drawn by src/yard.js.
    */
-  _lattice() {
+  *_lattice() {
     const S = CFG.latStep, B = CFG.latBeam, E = S + B
     const box = (x0, y0, z0, x1, y1, z1) =>
       new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1))
@@ -349,8 +365,11 @@ export class World {
       solids.push(box(a - B, b - B, -E, a + B, b + B, E))
     }
     this.solids = solids
+    this.beams = solids.map(b => ({ c: b.getCenter(new THREE.Vector3()), h: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))
+    this.sunAt = YARD.sun
+    const st = GFX_HIGH ? new Yard(this, { sun: YARD.sun.clone(), planet: YARD.planet.clone(), nebula: NEBULA.clone() }) : null
     // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams.
-    const mat = roomMaterial(0x88b4d4)
+    const mat = st ? st.hidden : roomMaterial(0x88b4d4)
     const { walls } = roomBoundary(solids, true)
     this.roomQuads = []
     for (const piece of walls) {
@@ -375,13 +394,33 @@ export class World {
       put(1, new THREE.Vector3(a, m, b))
       put(2, new THREE.Vector3(a, b, m))
     }
+    this.open = true
+    this._latticeLamps([[zone.cyan, CYAN], [zone.white, 0xe8f6ff], [zone.amber, AMBER]], B)
+    if (st) {
+      this.gates = floating(CFG.latGateZ)
+      this.sky = { sun: st.sky.sun, planet: st.sky.planet, nebula: st.nebula }
+      this.station = st
+      yield* st.gates(this.gates)
+      return
+    }
     this._bands(zone.cyan, B, CYAN)
     this._bands(zone.white, B, 0xe8f6ff, 0.85) // under the bloom threshold, like the rest
     this._bands(zone.amber, B, AMBER)
     this._latticeHub(B)
-
-    this.open = true
     this._spaceSky(CFG.latGateZ)
+  }
+
+  /** What the bands and the hub put on a body near them, on either look: they are in the same places on both. */
+  _latticeLamps(bands, B) {
+    const axis = k => new THREE.Vector3().setComponent(k, 1), up = B + 0.3
+    for (const [spans, hex] of bands) for (const [run, c] of spans) for (const k of [0, 1, 2]) if (k !== run) for (const s of [-1, 1]) {
+      const n = axis(k).multiplyScalar(s), u = axis(3 - run - k), at = c.clone().addScaledVector(n, up)
+      this.lamps.push({ a: at.clone().addScaledVector(u, -2.3), b: at.addScaledVector(u, 2.3), n, color: new THREE.Color(hex) })
+    }
+    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+      const n = new THREE.Vector3(x, y, z).normalize(), a = n.clone().multiplyScalar(5 * Math.sqrt(3))
+      this.lamps.push({ a, b: a.clone().addScaledVector(n, 0.1), n, color: new THREE.Color(0xeef6ff), reach: 24, power: 7 })
+    }
   }
 
   /**
@@ -729,7 +768,7 @@ export class World {
         mesh.add(wire)
       }
 
-      if (CFG.room === 'deep') this.blocks.push({ c: mesh.position, h: r, q: turn.clone() })
+      if (CFG.room === 'deep' || CFG.room === 'lattice') this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

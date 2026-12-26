@@ -133,7 +133,7 @@ export function sheetUv([x, y, w, h], turn, flip, cut = 1) {
 }
 
 /** Fill the wall whose point at (s, t), both 0-1, is S(s, t). */
-function plate(sheet, S, n, nu, nv, rng, at, skip) {
+export function plate(sheet, S, n, nu, nv, rng, at, skip) {
   for (const m of pack(nu, nv, rng, skip)) {
     const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => S((m.i + a * m.w) / nu, (m.j + b * m.h) / nv))
     const uv = sheetUv(MODULES[m.name], (m.w >= m.h ? 0 : 1) + (rng() < 0.5 ? 2 : 0), rng() < 0.5, m.h === 1 ? m.w / 4 : 1)
@@ -143,7 +143,7 @@ function plate(sheet, S, n, nu, nv, rng, at, skip) {
 
 /**
  * What the dressed maps share (TORUS below, BLOCKS in src/hall.js, and some of it
- * DEEP in src/quarry.js, which is lit and painted its own way): the
+ * DEEP in src/quarry.js and LATTICE in src/yard.js, which are lit and painted their own way): the
  * gates, the stencils, the dust, and how it is all painted, lit and freed. This
  * is what main.js talks to. A map of its own says where its walls are, and has
  * envAt(p), the reflection for a body at p.

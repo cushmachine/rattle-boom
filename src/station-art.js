@@ -358,35 +358,62 @@ void main() {
 }`
 
 /**
- * Stencils: 24 panel numbers, six across, then hazard tape and a row of arrows.
+ * Stencils: a name for each panel (TORUS's are 24 numbers), six across, then hazard tape and a row of arrows.
  * Tape is on row `tape`, `long` times as long as it is wide; a number is twice `wide` as wide as it is tall.
  */
 const STENCIL = { cols: 6, rows: 6, tape: 4, long: 12, wide: 1 }
-function drawStencils() {
-  const W = 1536, H = 768
+const drawStencils = (names, { rows, tape }) => () => {
+  const W = 1536, H = 128 * rows
   const c = document.createElement('canvas')
   c.width = W; c.height = H
   const g = c.getContext('2d')
-  const cw = W / 6, ch = H / 6
+  const cw = W / 6, ch = H / rows
   g.fillStyle = '#c3ccd4'; g.textBaseline = 'middle'; g.textAlign = 'center'
   g.font = `700 ${ch * 0.98}px "Arial Narrow", Arial, sans-serif`
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < names.length; i++) {
     const x = (i % 6) * cw, y = ((i / 6) | 0) * ch
-    g.fillText(String(i + 1).padStart(2, '0'), x + cw * 0.42, y + ch * 0.54)
+    g.fillText(names[i], x + cw * 0.42, y + ch * 0.54)
     g.fillRect(x + cw * 0.72, y + ch * 0.14, 8, ch * 0.72)
     for (let k = 0; k < 9; k++) g.fillRect(x + cw * 0.78 + (k % 3) * 14, y + ch * (0.18 + 0.24 * ((k / 3) | 0)), 8, ch * 0.12)
   }
-  g.save(); g.beginPath(); g.rect(0, ch * 4 + 4, W, ch - 8); g.clip()
-  g.fillStyle = '#c08c1e'; g.fillRect(0, ch * 4, W, ch); g.fillStyle = '#14161a'
-  for (let x = -ch; x < W + ch; x += 128) { g.beginPath(); g.moveTo(x, ch * 5); g.lineTo(x + 64, ch * 5); g.lineTo(x + 64 + ch, ch * 4); g.lineTo(x + ch, ch * 4); g.fill() }
+  g.save(); g.beginPath(); g.rect(0, ch * tape + 4, W, ch - 8); g.clip()
+  g.fillStyle = '#c08c1e'; g.fillRect(0, ch * tape, W, ch); g.fillStyle = '#14161a'
+  for (let x = -ch; x < W + ch; x += 128) { g.beginPath(); g.moveTo(x, ch * (tape + 1)); g.lineTo(x + 64, ch * (tape + 1)); g.lineTo(x + 64 + ch, ch * tape); g.lineTo(x + ch, ch * tape); g.fill() }
   g.restore()
   g.fillStyle = '#c3ccd4'
-  for (let i = 0; i < 12; i++) { const x = i * 128 + 20, y = ch * 5 + 14, h = ch - 28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 34, y); g.lineTo(x + 80, y + h / 2); g.lineTo(x + 34, y + h); g.lineTo(x, y + h); g.lineTo(x + 46, y + h / 2); g.fill() }
+  for (let i = 0; i < 12; i++) { const x = i * 128 + 20, y = ch * (tape + 1) + 14, h = ch - 28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 34, y); g.lineTo(x + 80, y + h / 2); g.lineTo(x + 34, y + h); g.lineTo(x, y + h); g.lineTo(x + 46, y + h / 2); g.fill() }
   return c
 }
 
 /** TORUS's art. BLOCKS's is in src/hall-art.js, painted by the same shaders. */
-export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG, stencils: drawStencils, marks: STENCIL }
+export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG, stencils: drawStencils(Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(2, '0')), STENCIL), marks: STENCIL }
+
+// LATTICE's: the same plating and no stone. Its joints are named by layer, A on cyan's side to C on amber's, and 1 to 9 across one.
+const JOINTS = { cols: 6, rows: 7, tape: 5, long: 12, wide: 1 }
+/** TORUS's sheet with two pieces of it drawn again, heavier and plainer: what edges a girder, and what caps a joint. */
+function drawYard(p) {
+  drawKit(p)
+  const { plate, bolt, bolts } = tools(p), at = k => { const [x, y, w, h] = MODULES[k]; return [x * U + 7, y * U + 7, w * U - 14, h * U - 14] }
+  { // a chord: one long angle, a bead down it, and rivets in pairs
+    const [x, y, w, h] = at('trim')
+    p.fill(cutBox(x - 7, y - 7, w + 14, h + 14), GROOVE, { r: 0.72, m: 0.2, c: INK.black })
+    plate(x - 7, y, w + 14, h, { edge: 8, c: INK.dark, r: 0.40, m: 0.7 })
+    plate(x - 7, y + 96, w + 14, 66, { from: PLATE, to: UP + 14, edge: 14, c: INK.base, r: 0.34, m: 0.7 })
+    for (let i = 0; i < 8; i++) for (const s of [0, 34]) for (const yy of [y + 44, y + h - 44]) bolt(x + 50 + i * 128 + s, yy, 7)
+    p.fill(cutBox(x + w / 2 - 5, y, 10, h), GROOVE, { r: 0.7, m: 0.3, c: INK.black })
+  }
+  { // a cap: a slab with a boss in the middle of it and a fist of a bolt in each corner
+    const [x, y, w, h] = at('port')
+    p.fill(cutBox(x - 7, y - 7, w + 14, h + 14), GROOVE, { r: 0.72, m: 0.2, c: INK.black })
+    plate(x, y, w, h, { cut: 26, edge: 8, c: INK.base, r: 0.4 })
+    plate(x + 74, y + 74, w - 148, h - 148, { from: PLATE, to: UP + 10, cut: 70, edge: 14, c: INK.dark, r: 0.36 })
+    plate(x + 170, y + 170, w - 340, h - 340, { from: UP + 10, to: PLATE - 20, cut: 34, edge: 9, c: INK.black, r: 0.55 })
+    for (const a of [44, w - 44]) for (const b of [44, h - 44]) bolt(x + a, y + b, 19)
+    bolts(x + 120, y + 100, w - 240, h - 200, 4, 0, 8, UP + 10)
+  }
+  return p
+}
+export const YARD_ART = { kit: drawYard, stencils: drawStencils([...'ABC'].flatMap(l => Array.from({ length: 9 }, (_, i) => l + (i + 1))), JOINTS), marks: JOINTS }
 
 const canvasTex = (c, srgb = false) => {
   const t = new THREE.CanvasTexture(c)
@@ -399,7 +426,7 @@ const canvasTex = (c, srgb = false) => {
  * Paints it, in pieces (Station.bake): asks the driver for its programs, waits for
  * them and whatever else was asked for before it, and returns the textures, with a
  * dispose() that frees every one. Left half way, it frees them itself. `drawn` is
- * what to paint: WHEEL_ART's shape.
+ * what to paint: WHEEL_ART's shape, with or without a stone.
  */
 export function* stationArt(renderer, drawn) {
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null), cam = new THREE.Camera()
@@ -409,8 +436,8 @@ export function* stationArt(renderer, drawn) {
     fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   })
   const kit = shader(KIT_FRAG, { tShape: { value: null }, tInk: { value: null }, uPass: { value: 0 } })
-  const stone = shader(drawn.stone, { tHeight: { value: null }, uPass: { value: 0 } })
-  const grain = shader(GRAIN_FRAG), height = shader(drawn.height), all = [kit, grain, height, stone]
+  const stone = drawn.stone && shader(drawn.stone, { tHeight: { value: null }, uPass: { value: 0 } })
+  const grain = shader(GRAIN_FRAG), height = stone && shader(drawn.height), all = [kit, grain, height, stone].filter(Boolean)
   for (const m of all) { quad.material = m; renderer.compile(quad, cam) }
 
   const made = [], canvases = []
@@ -439,17 +466,17 @@ export function* stationArt(renderer, drawn) {
     yield fence(renderer)
     kit.uniforms.tInk.value = upload(pen.cc, true)
     yield fence(renderer)
-    stone.uniforms.tHeight.value = draw(height, 1024, { type: THREE.HalfFloatType })
+    if (stone) stone.uniforms.tHeight.value = draw(height, 1024, { type: THREE.HalfFloatType })
     for (const [name, ...how] of [
       ['kitA', kit, N], ['kitB', kit, N, { pass: 1, srgb: true }], ['grain', grain, 512],
-      ['stoneA', stone, 1024], ['stoneB', stone, 1024, { pass: 1, srgb: true }],
+      ...stone ? [['stoneA', stone, 1024], ['stoneB', stone, 1024, { pass: 1, srgb: true }]] : [],
     ]) { yield fence(renderer); got[name] = draw(...how) }
     yield fence(renderer)
     got.stencil = canvasTex(drawn.stencils(), true)
     got.stencil.anisotropy = 8
     made.push(got.stencil)
     renderer.initTexture(got.stencil)
-    made.shift().dispose() // the stone's height
+    if (stone) made.shift().dispose() // the stone's height
     out = got
     out.dispose = free
     return out

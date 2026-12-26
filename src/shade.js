@@ -1,4 +1,4 @@
-// What falls on a body on DEEP (World.shade), on either look, worked out here and
+// What falls on a body on DEEP and LATTICE (World.shade), on either look, worked out here and
 // not on the GPU: how much of the sun gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is
@@ -11,7 +11,8 @@
 const POINTS = [0.72, 0.36, 0, -0.36, -0.72] // up the body from its middle, m: crown to boots
 const EASE = 0.07       // s: a shadow's edge is crossed in about 0.2
 const JUMP = 9          // m² in a frame: placed there, not flown
-const NEAR = 9          // m: how far a neon tube reaches
+const NEAR = 9          // m: how far a neon tube reaches, unless it says
+const SPAN = 11         // numbers kept of a block
 const GUN = 0.13        // what is left of a gun where there is no sun
 const HOT = 0.35        // and of what glows on it
 
@@ -71,15 +72,20 @@ function add(e, k, c, x, y, z) {
 
 export class Shade {
   /**
-   * `sun`: which way it is. `blocks`: [{ c, h, q }], middle, half side, how it lies.
-   * `tubes`: [{ a, b, n, color }], a length of neon and which way its face looks.
+   * `sun`: which way it is. `blocks`: [{ c, h, q }], middle, half side (or three of
+   * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes).
+   * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
+   * face looks; the last two only if it is not like the rest.
    * `gates`: [{ z, color }], w by h round the z axis, looking at the middle.
    */
   constructor({ sun, blocks, tubes = [], gates = [], w = 0, h = 0 }) {
     Object.assign(this, { sun, gates, w, h, n: blocks.length })
-    // Nine numbers a block: its middle, its reach squared for a quick no, its half side, and the turn undone.
-    this.box = new Float64Array(blocks.length * 9)
-    blocks.forEach(({ c, h, q }, i) => this.box.set([c.x, c.y, c.z, 3 * h * h, h, -q.x, -q.y, -q.z, q.w], i * 9))
+    // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
+    this.box = new Float64Array(blocks.length * SPAN)
+    blocks.forEach(({ c, h, q }, i) => {
+      const s = h.x === undefined ? [h, h, h] : [h.x, h.y, h.z], r2 = h.x === undefined ? 3 * h * h : h.x * h.x + h.y * h.y + h.z * h.z
+      this.box.set([c.x, c.y, c.z, r2, ...s, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1])], i * SPAN)
+    })
     this.tubes = tubes
     this.e = new Float64Array(6) // what is near: its light, and the way to it
   }
@@ -87,20 +93,20 @@ export class Shade {
   /** Is there nothing in the way from p to p + d? */
   clear(px, py, pz, dx, dy, dz) {
     const { box, n } = this, l2 = dx * dx + dy * dy + dz * dz
-    for (let i = 0; i < n * 9; i += 9) {
-      const cx = box[i] - px, cy = box[i + 1] - py, cz = box[i + 2] - pz, h = box[i + 4]
+    for (let i = 0; i < n * SPAN; i += SPAN) {
+      const cx = box[i] - px, cy = box[i + 1] - py, cz = box[i + 2] - pz
       const k = Math.max(0, Math.min(1, (cx * dx + cy * dy + cz * dz) / l2))
       const mx = cx - dx * k, my = cy - dy * k, mz = cz - dz * k
       if (mx * mx + my * my + mz * mz > box[i + 3]) continue
       // Into the block's own frame, where it is square to the axes.
-      const x = box[i + 5], y = box[i + 6], z = box[i + 7], w = box[i + 8]
+      const x = box[i + 7], y = box[i + 8], z = box[i + 9], w = box[i + 10]
       let near = 0, far = 1
       for (let a = 0; a < 3 && near <= far; a++) {
         // Row a of the turn, on p from the middle and on d.
         const r0 = a === 0 ? 1 - 2 * (y * y + z * z) : a === 1 ? 2 * (x * y + w * z) : 2 * (x * z - w * y)
         const r1 = a === 0 ? 2 * (x * y - w * z) : a === 1 ? 1 - 2 * (x * x + z * z) : 2 * (y * z + w * x)
         const r2 = a === 0 ? 2 * (x * z + w * y) : a === 1 ? 2 * (y * z - w * x) : 1 - 2 * (x * x + y * y)
-        const p = -(r0 * cx + r1 * cy + r2 * cz), inv = 1 / (r0 * dx + r1 * dy + r2 * dz || 1e-12)
+        const h = box[i + 4 + a], p = -(r0 * cx + r1 * cy + r2 * cz), inv = 1 / (r0 * dx + r1 * dy + r2 * dz || 1e-12)
         const s = (-h - p) * inv, t = (h - p) * inv
         near = Math.max(near, Math.min(s, t)); far = Math.min(far, Math.max(s, t))
       }
@@ -125,14 +131,14 @@ export class Shade {
     const e = this.e.fill(0)
     let sum = 0
     for (let i = 0; i < this.tubes.length; i++) {
-      const { a, b, n, color } = this.tubes[i], x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
+      const { a, b, n, color, reach = NEAR, power = 1.5 } = this.tubes[i], x = b.x - a.x, y = b.y - a.y, z = b.z - a.z
       const ax = p.x - a.x, ay = p.y - a.y, az = p.z - a.z
       const t = Math.max(0, Math.min(1, (ax * x + ay * y + az * z) / (x * x + y * y + z * z)))
       const tx = x * t - ax, ty = y * t - ay, tz = z * t - az, d2 = tx * tx + ty * ty + tz * tz
-      if (d2 > NEAR * NEAR) continue
+      if (d2 > reach * reach) continue
       if (n.x * tx + n.y * ty + n.z * tz > 0) continue // round the back of the face it is on
-      const l = Math.sqrt(d2) + 1e-6, fade = 1 - d2 / (NEAR * NEAR)
-      if (this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, 1.5 / (d2 + 0.6) * fade * fade, color, tx / l, ty / l, tz / l)
+      const l = Math.sqrt(d2) + 1e-6, fade = 1 - d2 / (reach * reach)
+      if (this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, power / (d2 + 0.6) * fade * fade, color, tx / l, ty / l, tz / l)
     }
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i], tx = Math.max(-this.w / 2, Math.min(this.w / 2, p.x)) - p.x, ty = Math.max(-this.h / 2, Math.min(this.h / 2, p.y)) - p.y, tz = g.z - p.z
