@@ -24,6 +24,7 @@ Read this before giving a map its high look, or changing one that has it. How ea
 - Collision, netcode and seeds do not change. New randomness has a stream of its own, never `world.rng`. Compare the collision fingerprint before and after.
 - The scene's light count is part of every program: work new light out in the shader or a light map drawn once, or on the CPU per body, and add no lamps.
 - Nothing may compile mid-round. A new variant of the suit's or a gun's shader is warmed where the others are, and leaving the map puts back exactly what was there.
+- **Test the second visit, not only the first.** three keeps one set of uniforms a material, the last it built a program with, so a suit came back to DEEP deaf to the shadow after a map that left it bare. `tools/suits-check.mjs` goes DEEP, another map, DEEP; add a new map's suit to it.
 - Build work goes through the slices (`src/ahead.js`) and has to be ready inside the 3.5 s break.
 - The maps you did not touch stay pixel-identical on both levels, pilots included. Shoot them before and after.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
@@ -31,7 +32,7 @@ Read this before giving a map its high look, or changing one that has it. How ea
 ## Not solved
 
 - On DEEP a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
-- `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. Adding them would help every map.
+- `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
 
 ## To carry back
 
