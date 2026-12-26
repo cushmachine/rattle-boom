@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
+import { Shade } from './shade.js'
 import { Wheel } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
@@ -58,6 +59,8 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
+    this.blocks = []         // DEEP: { c, h, q }, its rocks as boxes: middle, half side, how each lies
+    this.shade = null        // DEEP: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
     this.station = null      // TORUS, BLOCKS and DEEP on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js)
@@ -88,6 +91,10 @@ export class World {
     // and you float there until the first crawl step re-seats you.
     this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
+    if (this.blocks.length) {
+      const [{ w, h }] = this.gates
+      this.shade = new Shade({ sun: this.sky.sun, blocks: this.blocks, tubes: this.station?.tubes, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h })
+    }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
     // so let it throw instead of quietly shifting the next arena.
@@ -712,7 +719,7 @@ export class World {
       mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
-      if (this.station) this.station.stone(mesh, r, turn, tint)
+      if (this.station) this.station.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
       else {
         const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
         // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
@@ -721,6 +728,8 @@ export class World {
         wire.scale.setScalar(1.004)
         mesh.add(wire)
       }
+
+      if (CFG.room === 'deep') this.blocks.push({ c: mesh.position, h: r, q: turn.clone() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

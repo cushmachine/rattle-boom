@@ -325,19 +325,19 @@ export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
  * texture with it.
  *
  * `light` (shade.js), on DEEP: a suit there is lit by the sun or it is not, and
- * nothing is done to make it stand out. The material must be this body's own
- * (ownSuit).
+ * nothing is done to make it stand out. On the low look it is that and no
+ * reflection. The material must be this body's own (ownSuit).
  */
 export function armShine(mt, env, light = null) {
-  if (env) {
+  if (env || light) {
     // For good, and in every program this material will have: three keeps the
     // uniforms it was last BUILT with, so one that comes back to a program it has
     // had before goes on with whatever the last new one was given.
-    mt.kit ??= { uShine: { value: null }, uMark: shared.uMark, uSunAt: shared.uSunAt, uPlanetAt: shared.uPlanetAt, uNebulaAt: shared.uNebulaAt }
-    mt.kit.uShine.value = env
+    mt.kit ??= { uShine: { value: null }, uMark: shared.uMark, uPlanetAt: shared.uPlanetAt, uNebulaAt: shared.uNebulaAt }
+    if (env) mt.kit.uShine.value = env
     if (light) Object.assign(mt.kit, light.uniforms)
   }
-  const shine = env ? mt.kit.uShine : null, sunlit = !!env && !!light
+  const shine = env ? mt.kit.uShine : null, sunlit = !!light
   if ((mt.shine ?? null) === shine && !!mt.sunlit === sunlit) return // a uniform: no new program
   mt.shine = shine
   mt.sunlit = sunlit
@@ -407,27 +407,31 @@ const SHINE = FORM + `        vec3 fill = textureCubeUV(uShine, N, 1.0).rgb;
         outgoingLight *= 1.0 + uMark * smoothstep(6.0, 330.0, length(toP));
       }`
 
+// What `paint` is where only `fill` falls on it, on either look.
+const DARK = `        // A side's colour has to come through it: amber under blue light is pink.
+        float top = max(paint.r, max(paint.g, paint.b)), dyed = smoothstep(0.35, 0.8, 1.0 - min(paint.r, min(paint.g, paint.b)) / (top + 0.001));
+        fill = mix(fill, vec3(dot(fill, vec3(0.2126, 0.7152, 0.0722)) * 1.15), 0.8 * dyed);
+        vec3 dark = paint * fill * (1.0 + 0.9 * close);
+`
 
-// DEEP's: the sun, and what is left where it does not reach (uReach, shade.js).
-// Dark there is a deep blue, as the rock's is, and a thin edge of what lights that:
-// enough to find a pilot by if you are looking, and not enough to find one if you
-// are not. The one thing that depends on where you stand is that a pilot right in
-// front of you is never lost.
+// DEEP's: the sun, and what is left where it does not reach (uReach, shade.js): a
+// deep blue, as the rock's is, and over it a faint glow of what lights that. Enough
+// to find a pilot by if you are looking and not if you are not. player.glb has no
+// normals, so a pilot is lit all over as something square to you would be, brighter
+// with the sun behind you, and its form is in the paint. One right in front of you
+// is never lost (close).
 const SUN_PARS = `
       uniform float uReach; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
 `
-const SUN = FORM + `        if (!(dot(N, N) > 0.5)) N = -I; // seen dead edge on it has no slope, and one bad pixel is a black screen through the bloom
+const SUN = FORM + `        // What no normals come to: said here, for one bad pixel is a black screen, through the bloom.
+        if (!(dot(N, N) > 0.5)) { N = -I; nv = 0.0; F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough); }
         vec3 paint = outgoingLight;
         float day = 0.80 + 1.10 * smoothstep(-0.45, 0.9, dot(N, uSunAt));
         vec3 lit = paint * vec3(0.95, 1.0, 1.07) * day;
         float p = 0.5 + 0.5 * dot(N, uPlanetAt), v = 0.5 + 0.5 * dot(N, uNebulaAt);
         float close = 1.0 - smoothstep(5.0, 13.0, length(toP));
         vec3 fill = vec3(0.051, 0.063, 0.100) + vec3(0.010, 0.026, 0.060) * p * p + vec3(0.037, 0.015, 0.064) * v * v;
-        // A side's colour has to come through it: amber under blue light is pink.
-        float top = max(paint.r, max(paint.g, paint.b)), dyed = smoothstep(0.35, 0.8, 1.0 - min(paint.r, min(paint.g, paint.b)) / (top + 0.001));
-        fill = mix(fill, vec3(dot(fill, vec3(0.2126, 0.7152, 0.0722)) * 1.15), 0.8 * dyed);
-        vec3 dark = paint * fill * (1.0 + 0.9 * close);
-        dark += mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), paint / (top + 0.05), 0.5 * dyed) * 0.11 * pow(1.0 - nv, 3.0);
+` + DARK + `        dark += mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), paint / (top + 0.05), 0.5 * dyed) * 0.11 * pow(1.0 - nv, 3.0);
         outgoingLight = mix(dark, lit, uReach);
         outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
         outgoingLight += textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(0.08, 1.2, uReach);
@@ -435,10 +439,25 @@ const SUN = FORM + `        if (!(dot(N, N) > 0.5)) N = -I; // seen dead edge on
         outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
       }`
 
+// The same on the low look, which is what a phone gets: no reflection to read, a
+// colour and a few sums. Its shadow is as dark as the high look's, or turning the
+// graphics down would be a way to see in it.
+const PLAIN_SUN_PARS = `uniform float uReach; uniform vec3 uNear, uNearAt, uSunAt; varying vec3 vShineP;\n`
+const PLAIN_SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
+      {
+        vec3 to = cameraPosition - vShineP, N = normalize(to);
+        float close = 1.0 - smoothstep(5.0, 13.0, length(to));
+        vec3 paint = outgoingLight, fill = vec3(0.077, 0.092, 0.127);
+${DARK}        dark += mix(vec3(0.24, 0.26, 0.55), paint / (top + 0.05), 0.5 * dyed) * 0.11;
+        outgoingLight = mix(dark, paint * (0.90 + 0.50 * smoothstep(-0.45, 0.9, dot(N, uSunAt))), uReach);
+        outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
+        outgoingLight /= 1.0 + max(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)) - 0.55, 0.0) * 1.2;
+      }`
+
 /** The suit's shader, with whatever it has on. */
 function wear(mt) {
   const tint = mt.userData.tint, { shine, sunlit } = mt
-  if (!tint && !shine) { delete mt.onBeforeCompile; delete mt.customProgramCacheKey; return }
+  if (!tint && !shine && !sunlit) { delete mt.onBeforeCompile; delete mt.customProgramCacheKey; return }
   mt.onBeforeCompile = sh => {
     if (tint) {
       sh.uniforms.uTint = tint
@@ -451,9 +470,13 @@ function wear(mt) {
       sh.fragmentShader = `#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ${1 / width}\n#define CUBEUV_TEXEL_HEIGHT ${1 / height}\n#define CUBEUV_MAX_MIP ${mip.toFixed(1)}\n` +
         sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>' + SHINE_PARS + (sunlit ? SUN_PARS : ''))
           .replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', sunlit ? SUN : SHINE)
+    } else if (sunlit) {
+      Object.assign(sh.uniforms, mt.kit)
+      sh.vertexShader = 'varying vec3 vShineP;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvShineP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+      sh.fragmentShader = PLAIN_SUN_PARS + sh.fragmentShader.replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', PLAIN_SUN)
     }
   }
-  mt.customProgramCacheKey = () => (tint ? 'team-tint' : 'suit') + (shine ? sunlit ? '-sun' : '-shine' : '')
+  mt.customProgramCacheKey = () => (tint ? 'team-tint' : 'suit') + (shine ? sunlit ? '-sun' : '-shine' : sunlit ? '-shade' : '')
 }
 
 /** Loose name match: first `names` entry that any clip contains. */

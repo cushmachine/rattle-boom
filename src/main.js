@@ -444,8 +444,8 @@ function dressBodyEnv(p) {
   const st = world.station
   p.envNow = st ? st.envAt(p.pos) : world.envMap
   if (p === player) tagSelf()
-  if (st?.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
-  wearEnv(p.mesh, p.envNow, !!st, st?.shade ? p.light : null)
+  if (world.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
+  wearEnv(p.mesh, p.envNow, !!st, world.shade ? p.light : null)
 }
 /** `light`: DEEP's (shade.js), whose guns these then are. */
 function wearEnv(mesh, env, st, light = null) {
@@ -462,6 +462,11 @@ function wearEnv(mesh, env, st, light = null) {
       if (m.isMeshBasicMaterial && m.map && o.isSkinnedMesh) armShine(m, st ? env : null, light)
     }
   })
+}
+/** A pilot whose model never came (model.js attachModel): blocks, of three's own material, so all of it is dimmed as a gun is. */
+function dimBlocks(p) {
+  p.light = new BodyLight()
+  p.mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.isMeshStandardMaterial) dim(m, p.light) })
 }
 const allBodies = () => [player, ...(match ? [...match.avatars.values(), ...match.bots.values()].map(o => o.player) : [])]
 bodyReady.add(p => { dressBodyEnv(p); warmUp(p) })
@@ -686,7 +691,7 @@ const aheadKit = {
   },
   target: () => composer?.readBuffer ?? null,
   bodies: () => allBodies().filter(p => p.gunsDone && !p.disposed),
-  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station, w.station?.shade ? new BodyLight() : null),
+  dress: (mesh, w) => wearEnv(mesh, w.envMap, !!w.station, w.shade ? new BodyLight() : null),
 }
 function dropAhead() {
   ahead?.dispose()
@@ -878,7 +883,7 @@ async function switchRoom(code) {
  * one is ever added.
  */
 function setArena(map, seed, mode, respawn = true) {
-  const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station
+  const old = arenaObjects, oldEnv = world.envMap, oldStation = world.station, oldShade = world.shade
   const retiring = env => env === oldEnv || oldStation?.envs.has(env)
   prepare({ map, seed })
   const next = ahead
@@ -892,14 +897,20 @@ function setArena(map, seed, mode, respawn = true) {
   applySky(world)
   // Swap retiring arena envMap on any live bodies/corpses before disposing it.
   for (const p of allBodies()) p.mesh.traverse(o => {
-    for (const m of [o.material ?? []].flat()) if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
+    for (const m of [o.material ?? []].flat()) {
+      if (m.envMap && retiring(m.envMap)) m.envMap = world.envMap
+      undim(m)
+    }
   })
   fx.swapEnv(retiring, world.envMap)
   disposeArena(old)
   oldStation?.dispose()
   world.play = mulberry32(randomSeed())
   player.world = combat.world = fx.world = BR.world = world
-  if (world.station || oldStation) for (const p of allBodies()) if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+  if (world.station || oldStation || world.shade || oldShade) for (const p of allBodies()) {
+    if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+    else p.light = null // the blocks (dimBlocks), or not up yet
+  }
   applyRatio()
   BR.modeKey = modeKey
   match?.setWorld(world, respawn) // none mid-switchRoom: the next room's Match is built after
@@ -1022,9 +1033,10 @@ renderer.setAnimationLoop(now => {
   if (world.station && ratioSteps.frame(gap, started && nowIn && !paused)) applyRatio()
   followLamp()
   // Dressed maps: each body wears the reflection of the stretch it is in.
-  const shade = world.station?.shade
-  if (world.station) for (const p of allBodies()) {
-    if (p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+  const { shade } = world
+  if (world.station || shade) for (const p of allBodies()) {
+    if (world.station && p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
+    if (shade && !p.light && p.mesh.userData.pose?.visible) dimBlocks(p)
     if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
   }
   // And on DEEP, the sun that gets to it, on the dead as on the living.

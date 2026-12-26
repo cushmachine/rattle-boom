@@ -464,7 +464,7 @@ export class Fx {
     for (const c of this.corpses) {
       for (const mt of c.mats) {
         if (mt.envMap && retiring(mt.envMap)) mt.envMap = newEnv
-        if (mt.shine && retiring(mt.shine.value)) armShine(mt, null)
+        if (mt.sunlit || (mt.shine && retiring(mt.shine.value))) armShine(mt, null)
         undim(mt)
       }
       c.light = null
@@ -506,7 +506,7 @@ export class Fx {
           // clone() drops onBeforeCompile: give the corpse its own uniform copy
           // so a team swap on the live player never recolours a flying corpse.
           if (mt.userData.tint) armTint(c, { value: mt.userData.tint.value.clone() })
-          if (mt.shine) armShine(c, mt.shine.value, mt.sunlit ? light : null)
+          if (mt.shine || mt.sunlit) armShine(c, mt.shine?.value ?? null, mt.sunlit ? light : null)
           if (mt.day) { c.day = mt.day; dim(c, light) }
           mats.push(c)
           if (gunMats.has(mt)) gun.add(c)

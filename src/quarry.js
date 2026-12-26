@@ -6,7 +6,6 @@ import { shared } from './station-mat.js'
 import { rockMaterial, markMaterial, TUBES } from './quarry-mat.js'
 import { quarryArt, painter, LAYER, MARKS } from './quarry-art.js'
 import { layout, skyArt, skyObjects, skyLights } from './deep-sky.js'
-import { Shade } from './shade.js'
 import { compileEach, fence, reflector, takeUp } from './slices.js'
 
 // DEEP, dressed (the high look, src/gfx.js): a quarry in orbit. The rocks you
@@ -92,7 +91,7 @@ export class Quarry extends Station {
     this.nebula = sky.nebula
     this.heaven = null    // the sky, once it is painted: the scene's background (main.js applySky)
     this.shapes = new Map() // half side -> the pair's block
-    this.blocks = []      // { c, h, q }
+    this.blocks = world.blocks // { c, h, q }, which World adds to
     this.wiring = mulberry32(0xd33b) // the neon's own stream, so that it moves nothing else
     this.numbers = { pos: [], nrm: [], uv: [], lit: [] }
     const v = value => ({ value }), white = new THREE.Color(LAMP).lerp(new THREE.Color(0xffffff), 0.3)
@@ -108,9 +107,8 @@ export class Quarry extends Station {
     const c = () => v(new THREE.Color())
     this.own = { uHalf: v(1), uSeed: v(0), uChart: v(new THREE.Vector2()), uDark: c(), uPale: c(), uStain: c(), uVeinColor: c(), uGlow: c(), uNeon: c(), uTubes: v(0), uTubeA: v(_tubes), uTubeB: v(_tubes), uVein: v(new THREE.Vector4()), uMix: v(new THREE.Vector3()) }
     this.rock = rockMaterial(this.light, this.own)
-    Object.assign(this.wears, { uSunAt: this.sky.sun, uPlanetAt: this.sky.planet, uNebulaAt: sky.nebula })
-    this.shade = null     // what falls on a body, once every block is in (shade.js)
-    this.tubes = []       // the neon, for that
+    Object.assign(this.wears, { uPlanetAt: this.sky.planet, uNebulaAt: sky.nebula })
+    this.tubes = []       // the neon, for what it puts on a body (World.shade)
   }
 
   /** A mesh in the quarry's one material, with a block's numbers put in as it is drawn. */
@@ -135,7 +133,6 @@ export class Quarry extends Station {
     const look = this._mesh(geo, { ...set, uChart: chart, uNeon: neon, uTubes: tubes.length, uTubeA: end(0), uTubeB: end(1) })
     look.quaternion.copy(turn)
     mesh.add(look)
-    this.blocks.push({ c: mesh.position, h, q: turn.clone() })
     for (const [a, b, n] of tubes) this.tubes.push({ a: a.clone().applyQuaternion(turn).add(mesh.position), b: b.clone().applyQuaternion(turn).add(mesh.position), n: n.clone().applyQuaternion(turn), color: neon })
     for (const { f, u, w, s } of marks) this._stencil(no, mesh.position, turn, h, chart, f, u, w, s)
   }
@@ -454,8 +451,6 @@ export class Quarry extends Station {
 
   /** As Station.bake: programs, then what is painted, then the reflection, which here is the sky alone. */
   *bake(renderer) {
-    const at = this.light.uGateAt.value
-    this.shade = new Shade({ sun: this.sky.sun, blocks: this.blocks, tubes: this.tubes, gates: [{ z: -at, color: new THREE.Color(CYAN) }, { z: at, color: new THREE.Color(AMBER) }], w: W, h: H })
     const o = this.numbers, marks = new THREE.BufferGeometry()
     for (const [name, a, k] of [['position', o.pos, 3], ['normal', o.nrm, 3], ['uv', o.uv, 2], ['aLit', o.lit, 2]]) marks.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
     this.scene.add(new THREE.Mesh(marks, markMaterial(this.light)))

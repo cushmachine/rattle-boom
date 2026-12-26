@@ -1,8 +1,8 @@
-// What falls on a body on DEEP's high look (src/quarry.js), worked out here and
+// What falls on a body on DEEP (World.shade), on either look, worked out here and
 // not on the GPU: how much of the sun gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
-// there. It is worked out from where a body is and nothing else, so everybody on
-// the high look sees a pilot as bright as everybody else does.
+// there. It is worked out from where a body is and nothing else, so a pilot is
+// in the sun or out of it on everybody's screen at once.
 //
 // The sun does not move and neither do the blocks, so it is one question asked a
 // few times a body: is there a block between here and there? No three in here:
@@ -18,7 +18,7 @@ const HOT = 0.35        // and of what glows on it
 /** What one body has falling on it, and the materials that cannot ask for it themselves: its guns'. */
 export class BodyLight {
   constructor() {
-    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] } }
+    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] } }
     this.guns = []       // standard materials, each with its `day` (dim)
     this.fresh = true    // the next word is where it is, not where it is going
     this.x = this.y = this.z = 0
@@ -27,7 +27,7 @@ export class BodyLight {
   copy(o) {
     const a = this.uniforms, b = o.uniforms
     a.uReach.value = b.uReach.value
-    for (const k of ['uNear', 'uNearAt']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
+    for (const k of ['uNear', 'uNearAt', 'uSunAt']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
     this.fresh = o.fresh; this.x = o.x; this.y = o.y; this.z = o.z
     return this
   }
@@ -149,7 +149,8 @@ export class Shade {
     const k = light.fresh || dx * dx + dy * dy + dz * dz > JUMP ? 1 : 1 - Math.exp(-dt / EASE)
     light.fresh = false
     light.x = p.x; light.y = p.y; light.z = p.z
-    const { uReach, uNear, uNearAt } = light.uniforms, e = this.e
+    const { uReach, uNear, uNearAt, uSunAt } = light.uniforms, e = this.e
+    uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
     this.near(p)
     uReach.value += (sun - uReach.value) * k
