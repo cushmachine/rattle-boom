@@ -330,9 +330,10 @@ export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
  */
 export function armShine(mt, env, light = null) {
   if (env || light) {
-    // For good, and in every program this material will have: three keeps the
-    // uniforms it was last BUILT with, so one that comes back to a program it has
-    // had before goes on with whatever the last new one was given.
+    // For good, and given to every program built for this material from now on,
+    // the bare one too (wear): three keeps one set of uniforms a material, the
+    // last it BUILT a program with, and one that comes back to a program it has
+    // had before draws with those.
     mt.kit ??= { uShine: { value: null }, uMark: shared.uMark, uPlanetAt: shared.uPlanetAt, uNebulaAt: shared.uNebulaAt }
     if (env) mt.kit.uShine.value = env
     if (light) Object.assign(mt.kit, light.uniforms)
@@ -376,30 +377,32 @@ const SHINE_PARS = `
       float shineL(vec2 uv) { return sqrt(dot(texture2D(map, uv).rgb, vec3(0.3, 0.6, 0.1))); }
       #include <cube_uv_reflection_fragment>
 `
-const FORM = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
+const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
-        vec3 N = normalize(vShineN) * (gl_FrontFacing ? 1.0 : -1.0);
-        N = normalize((vec4(N, 0.0) * viewMatrix).xyz);
+        // player.glb has no normals: vShineN is nothing, and nothing cannot be made one
+        // long. What came of trying, no reflection and all edge, is written out here (bare): one bad
+        // pixel is a black screen, through the bloom.
+        bool bare = !(dot(vShineN, vShineN) > 0.0);
         vec3 toP = vShineP - cameraPosition, I = normalize(toP);
+        vec3 N = bare ? -I : normalize((vec4(normalize(vShineN), 0.0) * viewMatrix).xyz) * (gl_FrontFacing ? 1.0 : -1.0);
         // The paint as relief: its slope across the screen, laid on the surface.
         vec3 px = dFdx(vShineP), py = dFdy(vShineP), r1 = cross(py, N), r2 = cross(N, px);
         float det = dot(px, r1), h = shineL(vMapUv);
         vec2 dh = vec2(shineL(vMapUv + dFdx(vMapUv)), shineL(vMapUv + dFdy(vMapUv))) - h;
         dh = clamp(dh, -0.25, 0.25) * 0.016;
-        N = normalize(abs(det) * N - sign(det) * (dh.x * r1 + dh.y * r2));
-        float nv = clamp(dot(-I, N), 0.0, 1.0);
+        N = bare ? -I : normalize(abs(det) * N - sign(det) * (dh.x * r1 + dh.y * r2));
+        float nv = bare ? 0.0 : clamp(dot(-I, N), 0.0, 1.0);
         float plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
         float F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough) * pow(1.0 - nv, 4.0);
-`
-const SHINE = FORM + `        vec3 fill = textureCubeUV(uShine, N, 1.0).rgb;
-        float form = 0.62 + 0.34 * nv + 0.24 * clamp(dot(N, normalize(vec3(0.3, 0.8, 0.2))), -0.6, 1.0);
+        vec3 fill = bare ? vec3(0.0) : textureCubeUV(uShine, N, 1.0).rgb;
+        float form = 0.62 + 0.34 * nv + 0.24 * (bare ? -0.6 : clamp(dot(N, normalize(vec3(0.3, 0.8, 0.2))), -0.6, 1.0));
         // Up close it is lit like the room. Across the room it is a mark to find,
         // so the shading lets go and the outline comes up in the side's own colour.
         float far = smoothstep(5.0, 22.0, length(toP));
         vec3 own = outgoingLight / (0.25 + max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)));
         vec3 lit = outgoingLight * (mix(form, 1.5, far) + fill);
         lit += own * pow(1.0 - nv, 2.5) * mix(0.10, 0.45, far);
-        outgoingLight = lit + textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(1.8, 0.8, far);
+        outgoingLight = lit + (bare ? vec3(0.0) : textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb) * F * mix(1.8, 0.8, far);
         float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
         outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
         // On BLOCKS's grey (uMark) a far one keeps more of its side's colour, and gets back what the haze takes.
@@ -423,18 +426,20 @@ const DARK = `        // A side's colour has to come through it: amber under blu
 const SUN_PARS = `
       uniform float uReach; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
 `
-const SUN = FORM + `        // What no normals come to: said here, for one bad pixel is a black screen, through the bloom.
-        if (!(dot(N, N) > 0.5)) { N = -I; nv = 0.0; F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough); }
+const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
+      {
+        vec3 toP = vShineP - cameraPosition, N = -normalize(toP);
+        float h = shineL(vMapUv), plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
         vec3 paint = outgoingLight;
         float day = 0.80 + 1.10 * smoothstep(-0.45, 0.9, dot(N, uSunAt));
         vec3 lit = paint * vec3(0.95, 1.0, 1.07) * day;
         float p = 0.5 + 0.5 * dot(N, uPlanetAt), v = 0.5 + 0.5 * dot(N, uNebulaAt);
         float close = 1.0 - smoothstep(5.0, 13.0, length(toP));
         vec3 fill = vec3(0.051, 0.063, 0.100) + vec3(0.010, 0.026, 0.060) * p * p + vec3(0.037, 0.015, 0.064) * v * v;
-` + DARK + `        dark += mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), paint / (top + 0.05), 0.5 * dyed) * 0.11 * pow(1.0 - nv, 3.0);
+` + DARK + `        dark += mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), paint / (top + 0.05), 0.5 * dyed) * 0.11;
         outgoingLight = mix(dark, lit, uReach);
         outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
-        outgoingLight += textureCubeUV(uShine, reflect(I, N), clamp(rough, 0.18, 1.0)).rgb * F * mix(0.08, 1.2, uReach);
+        outgoingLight += textureCubeUV(uShine, N, clamp(rough, 0.18, 1.0)).rgb * (mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough)) * mix(0.08, 1.2, uReach);
         float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
         outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
       }`
@@ -454,29 +459,31 @@ ${DARK}        dark += mix(vec3(0.24, 0.26, 0.55), paint / (top + 0.05), 0.5 * d
         outgoingLight /= 1.0 + max(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)) - 0.55, 0.0) * 1.2;
       }`
 
+const UNTOUCHED = THREE.Material.prototype.onBeforeCompile.toString()
+
 /** The suit's shader, with whatever it has on. */
 function wear(mt) {
   const tint = mt.userData.tint, { shine, sunlit } = mt
-  if (!tint && !shine && !sunlit) { delete mt.onBeforeCompile; delete mt.customProgramCacheKey; return }
+  if (!tint && !shine && !sunlit && !mt.kit) { delete mt.onBeforeCompile; delete mt.customProgramCacheKey; return }
   mt.onBeforeCompile = sh => {
+    if (mt.kit) Object.assign(sh.uniforms, mt.kit)
     if (tint) {
       sh.uniforms.uTint = tint
       sh.fragmentShader = 'uniform vec3 uTint;\n' + sh.fragmentShader.replace('#include <map_fragment>', TINTED)
     }
     if (shine) {
-      Object.assign(sh.uniforms, mt.kit)
       const { width, height } = shine.value.image, mip = Math.log2(height) - 2
       sh.vertexShader = 'varying vec3 vShineP, vShineN;\n' + sh.vertexShader.replace('#include <fog_vertex>', SHINE_VERT)
       sh.fragmentShader = `#define ENVMAP_TYPE_CUBE_UV\n#define CUBEUV_TEXEL_WIDTH ${1 / width}\n#define CUBEUV_TEXEL_HEIGHT ${1 / height}\n#define CUBEUV_MAX_MIP ${mip.toFixed(1)}\n` +
         sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>' + SHINE_PARS + (sunlit ? SUN_PARS : ''))
           .replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', sunlit ? SUN : SHINE)
     } else if (sunlit) {
-      Object.assign(sh.uniforms, mt.kit)
       sh.vertexShader = 'varying vec3 vShineP;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvShineP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       sh.fragmentShader = PLAIN_SUN_PARS + sh.fragmentShader.replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', PLAIN_SUN)
     }
   }
-  mt.customProgramCacheKey = () => (tint ? 'team-tint' : 'suit') + (shine ? sunlit ? '-sun' : '-shine' : sunlit ? '-shade' : '')
+  // With nothing on, the name three gives a material nobody has touched: it is the same program.
+  mt.customProgramCacheKey = () => !tint && !shine && !sunlit ? UNTOUCHED : (tint ? 'team-tint' : 'suit') + (shine ? sunlit ? '-sun' : '-shine' : sunlit ? '-shade' : '')
 }
 
 /** Loose name match: first `names` entry that any clip contains. */

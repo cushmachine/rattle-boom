@@ -4,7 +4,7 @@ import { mulberry32 } from './rng.js'
 import { Station, Flat, V, PROBE, fieldMaterial } from './station.js'
 import { shared } from './station-mat.js'
 import { rockMaterial, markMaterial, TUBES } from './quarry-mat.js'
-import { quarryArt, painter, LAYER, MARKS } from './quarry-art.js'
+import { quarryArt, LAYER, MARKS } from './quarry-art.js'
 import { layout, skyArt, skyObjects, skyLights } from './deep-sky.js'
 import { compileEach, fence, reflector, takeUp } from './slices.js'
 
@@ -23,7 +23,6 @@ import { compileEach, fence, reflector, takeUp } from './slices.js'
 const PX = 96                       // of the light map, to a face
 const COLS = 4, ROWS = 10           // blocks across it, six faces each, and down. The last is no block: the gates' light
 const LAMP = 0xd4e6ff
-const W = 26, H = 17                // a gate, as World._spaceSky has it
 const SUN_AT = [1.0, 0.0047]        // how strong, and how wide (its sine): the shadows' soft edge
 
 // What the blocks are cut from: dark and pale of it, its stain, [stain, grains, half a vein's width in m], the vein.
@@ -301,6 +300,7 @@ export class Quarry extends Station {
 
   /** World._gates' two, where they were and as big, but built: a frame you could dock with, a lit border let into it, a sheet of light. */
   *gates(gates) {
+    const { w: W, h: H } = this.gate = gates[0] // both are one size
     this.light.uGateAt.value = Math.abs(gates[0].pos.z)
     const cut = new Cut(), z = V(0, 0, 1), lit = new Flat(), rng = this.rng
     const box = (cx, cy, cz, a, b, c, w = 0, kind = LAYER.steel, cut_ = 0.08) => cut.bevelled(V(cx, cy, cz), [a, b, c], Array.isArray(cut_) ? cut_ : [cut_, cut_, cut_], [5, kind, rng() * 4 << 1, w])
@@ -367,6 +367,7 @@ export class Quarry extends Station {
    * piece. The gates are square-rooted: eight bits then go where they are faint.
    */
   *_lightMap(renderer) {
+    const { w: W, h: H } = this.gate
     const n = this.blocks.length, pos = [], at = [], nrm = [], who = []
     for (let i = 0; i < COLS * ROWS; i++) for (let f = 0; f < 6; f++) {
       const b = this.blocks[i], [U, W_] = across(f >> 1), N = axisOf(f >> 1).multiplyScalar(f & 1 ? 1 : -1), out = PX / (PX - 1)

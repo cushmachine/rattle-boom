@@ -909,6 +909,7 @@ function setArena(map, seed, mode, respawn = true) {
   player.world = combat.world = fx.world = BR.world = world
   if (world.station || oldStation || world.shade || oldShade) for (const p of allBodies()) {
     if (p.gunsDone) { dressBodyEnv(p); warmUp(p) }
+    else if (p.light && p.model) dressBodyEnv(p)
     else p.light = null // the blocks (dimBlocks), or not up yet
   }
   applyRatio()
@@ -1036,7 +1037,7 @@ renderer.setAnimationLoop(now => {
   const { shade } = world
   if (world.station || shade) for (const p of allBodies()) {
     if (world.station && p.envNow && p.envNow !== world.station.envAt(p.pos)) dressBodyEnv(p)
-    if (shade && !p.light && p.mesh.userData.pose?.visible) dimBlocks(p)
+    if (shade && !p.light) { if (p.model) dressBodyEnv(p); else if (p.mesh.userData.pose?.visible) dimBlocks(p) } // its guns may be a while: bodyReady does it again
     if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
   }
   // And on DEEP, the sun that gets to it, on the dead as on the living.

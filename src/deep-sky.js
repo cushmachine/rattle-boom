@@ -352,7 +352,7 @@ export function skyObjects(at, { uPicture, uSize }) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(q.flatMap(d => d.toArray()), 3))
   g.setAttribute('uv', new THREE.Float32BufferAttribute(c.flat(), 2))
   g.setIndex([0, 1, 2, 0, 2, 3])
-  out.sun = add(THREE.Mesh, g, -8, {
+  add(THREE.Mesh, g, -8, {
     side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: FAR + 'varying vec2 vP; void main() { vP = uv; gl_Position = far(position); }',
     fragmentShader: `varying vec2 vP;
