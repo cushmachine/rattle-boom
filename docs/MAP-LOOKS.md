@@ -1,0 +1,39 @@
+# Dressing a map: what we have learned
+
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS and DEEP are done.
+
+## The look
+
+- **Cyberpunk anime, not realism.** TORUS is the yardstick: put a sheet of the new map beside one of TORUS and ask if they are the same game. DEEP's first pass was a faithful Jupiter, tan rock and a warm sun, and was sent back as "sepia realism". BLOCKS is the exception: a white industrial hall, chosen as a change from neon.
+- **Dark and cold, and colour comes from lights.** Stone and metal are slate, graphite, blue-black. Colour is neon, gates, nebula, and what they throw on what is near. No warm fill anywhere: amber spread thin over blue rock is brown.
+- **Fill light is what makes a picture look flat and too bright.** DEEP's shadows were grey because the planet and the ambient lit every face from behind the sun. Start with none, then add it back.
+- **But not to black.** All-black shadow looked superb in a still and was "a wee bit too dark" to play: a jump target has to have a shape. DEEP landed on deep blue. The tone curve crushes the bottom end, so it took eight times the ambient to make a small change: judge it from a render, not from the number.
+- **Check the view each team attacks into.** With one sun, one side looks at lit faces and the other at dark ones.
+- **Neon is crisp, unbloomed and sparse:** a few strips let into things, never outlines. Only tracers, lasers and the sun pass the bloom threshold. Cyan and amber mean a gate or a side; `#ff3d6e` means a hit.
+
+## Pilots
+
+- **Light the pilot by the place they are in.** The suit's model is unlit, so left alone it glows, and on a dark map everybody is a lamp. On DEEP a pilot in the sun is bright and one in shadow is not (`src/shade.js`), and hiding became part of the game. Your own suit goes dark too, which tells you that you are hidden without a word of UI.
+- **Aim for contrast, and measure it.** Luminance against what is behind, at 20 and 40 m: 3 or more in the light, 1.4 to 2 in shadow. Always clear under 8 m.
+- **Both graphics levels must hide a pilot alike.** Otherwise `?gfx=low` is a cheat. Whatever changes how visible a player is ships on low and high together.
+- **Dim everything they carry.** A suit in shadow with a shining gun is not hidden.
+- **Pale backdrops lose pilots.** The hardest spots were sunlit rock and bright bands of planet, so keep big surfaces well under a suit's white.
+
+## Building it
+
+- Collision, netcode and seeds do not change. New randomness has a stream of its own, never `world.rng`. Compare the collision fingerprint before and after.
+- The scene's light count is part of every program: work new light out in the shader or a light map drawn once, or on the CPU per body, and add no lamps.
+- Nothing may compile mid-round. A new variant of the suit's or a gun's shader is warmed where the others are, and leaving the map puts back exactly what was there.
+- Build work goes through the slices (`src/ahead.js`) and has to be ready inside the 3.5 s break.
+- The maps you did not touch stay pixel-identical on both levels, pilots included. Shoot them before and after.
+- Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
+
+## Not solved
+
+- On DEEP a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
+- `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. Adding them would help every map.
+
+## To carry back
+
+- **TORUS and BLOCKS still treat a suit as a mark to find:** `SHINE` in `src/model.js` brightens it by up to half beyond 20 m. TORUS has dark stretches between its bars and windows, and is where lighting the pilot by the room would add most. BLOCKS is white and evenly lit, so there is little to hide in; there it would be the shadow side of the cubes only.
+- **LATTICE** still uses DEEP's old sky: tan planet, warm sun, warm bounce. Its look should start from `src/deep-sky.js` and `src/shade.js`.
