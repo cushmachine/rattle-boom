@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS and DEEP are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP and LATTICE are done.
 
 ## The look
 
@@ -11,6 +11,10 @@ Read this before giving a map its high look, or changing one that has it. How ea
 - **Check the view each team attacks into.** With one sun, one side looks at lit faces and the other at dark ones.
 - **Neon is crisp, unbloomed and sparse:** a few strips let into things, never outlines. Only tracers, lasers and the sun pass the bloom threshold. Cyan and amber mean a gate or a side; `#ff3d6e` means a hit.
 
+- **Amber is a side, even as paint.** TORUS's plating has ochre pipes and yellow tape in it. On LATTICE, where cyan and amber tell you which end you are at, they read as neon, so its shader takes them to bare metal.
+- **Big is made by what is small.** LATTICE's girders felt like seven metres once a face had a hierarchy: joints, ribs, bays, then hatches a pilot's size. The same modules edge to edge read as wallpaper, and one striking module at every joint (a wheel) was the first thing you saw. Edge pieces have to be the plainest on the sheet.
+- **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
+
 ## Pilots
 
 - **Light the pilot by the place they are in.** The suit's model is unlit, so left alone it glows, and on a dark map everybody is a lamp. On DEEP a pilot in the sun is bright and one in shadow is not (`src/shade.js`), and hiding became part of the game. Your own suit goes dark too, which tells you that you are hidden without a word of UI.
@@ -18,6 +22,9 @@ Read this before giving a map its high look, or changing one that has it. How ea
 - **Both graphics levels must hide a pilot alike.** Otherwise `?gfx=low` is a cheat. Whatever changes how visible a player is ships on low and high together.
 - **Dim everything they carry.** A suit in shadow with a shining gun is not hidden.
 - **Pale backdrops lose pilots.** The hardest spots were sunlit rock and bright bands of planet, so keep big surfaces well under a suit's white.
+
+- **A lit pilot is easy, a dark one on a sunlit surface is not.** Their brightness is the same by design, so past 20 m that one stays near 1.3 on LATTICE. Up close it must not: `lift` in `src/shade.js` is there for a map with paler surfaces.
+- **The sun that lights pilots is one sun, on both looks**, even where low draws another.
 
 ## Building it
 
@@ -27,14 +34,17 @@ Read this before giving a map its high look, or changing one that has it. How ea
 - **Test the second visit, not only the first.** three keeps one set of uniforms a material, the last it built a program with, so a suit came back to DEEP deaf to the shadow after a map that left it bare. `tools/suits-check.mjs` goes DEEP, another map, DEEP; add a new map's suit to it.
 - Build work goes through the slices (`src/ahead.js`) and has to be ready inside the 3.5 s break.
 - The maps you did not touch stay pixel-identical on both levels, pilots included. Shoot them before and after.
+- When everything that casts is a box and the sun stands still, work the shadow out in the shader and spend nothing on a map of it: `past()` in `src/yard-mat.js`.
+- Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
+- An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
 
 ## Not solved
 
-- On DEEP a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
+- On DEEP and LATTICE a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
 - `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
 
 ## To carry back
 
 - **TORUS and BLOCKS still treat a suit as a mark to find:** `SHINE` in `src/model.js` brightens it by up to half beyond 20 m. TORUS has dark stretches between its bars and windows, and is where lighting the pilot by the room would add most. BLOCKS is white and evenly lit, so there is little to hide in; there it would be the shadow side of the cubes only.
-- **LATTICE** still uses DEEP's old sky: tan planet, warm sun, warm bounce. Its look should start from `src/deep-sky.js` and `src/shade.js`.
+- **LATTICE on low** still has DEEP's old sky: a tan planet bright enough to lose a sunlit pilot against, and a sun drawn where the pilots' light does not come from.

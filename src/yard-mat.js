@@ -70,7 +70,7 @@ void main() {
   ${NORMAL}
   vec3 n = normal, c = diffuseColor.rgb * uSteel; float metal = metalnessFactor, rough = roughnessFactor;
   // Amber is a side out here, so TORUS's ochre pipes and yellow tape go to bare metal.
-  c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.12), smoothstep(0.004, 0.035, c.r - c.b) * 0.88);
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.12), smoothstep(0.004, 0.035, c.r - c.b));
   // Under one hard light it is dirty metal and old paint: a third of what a clean one would lose to its polish.
   vec3 body = c * (1.0 - 0.35 * metal) * 1.25;
   float ao = stAo * vLoc.w, open = 1.0 - 0.62 * exp(-vLoc.z * 0.55);
@@ -84,6 +84,7 @@ void main() {
   float sun;
   vec3 e = fall(n, g, ao, 1.0, vec4(s, gate, open), sun);
   e += uSunColor * max(-dot(n, uSun), 0.0) * 0.035 * open * ao;      // off the lit faces across the bay
+  e += uAmbient * vec3(0.8, 0.95, 1.0) * max(n.z, 0.0) * 0.75 * open * ao;                  // and a little on what amber attacks into, which has no sun
   e = mix(e, e * vec3(0.92, 0.97, 1.08), 1.0 - s);
   vec3 r = reflect(-eye, n);
   float tight = mix(26.0, 5.0, rough), nv = max(dot(n, eye), 0.0);

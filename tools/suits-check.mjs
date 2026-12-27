@@ -10,7 +10,8 @@
 // whether it was in the sun (2026-12-26). On both looks, plain and CYAN:
 //
 //   sun      DEEP, bigstar, DEEP, lattice, DEEP: your own body, drawn in the sun and
-//            out of it, is as bright each time as it was the first
+//            out of it, is as bright each time as it was the first; and LATTICE, bigstar,
+//            LATTICE, torus, LATTICE, DEEP, LATTICE
 //   corpse   and one thrown on the last visit goes by its own light, not yours
 //   bare     on bigstar a plain suit is on the program three gives an untouched one
 //   shine    TORUS, bigstar, TORUS (high): as bright as at first, with the reflection
@@ -66,22 +67,22 @@ const go = async (page, map) => { await page.evaluate(m => __set(m, 7, BR.modeKe
 const near = (a, b) => Math.abs(a - b) <= 0.02 * Math.max(a, b) + 1
 
 for (const gfx of ['high', 'low']) {
-  for (const team of [null, 'CYAN']) {
-    const who = `${gfx}, ${team ?? 'plain'}`
-    const page = await open('deep', gfx)
+  for (const [home, away] of [['deep', ['bigstar', 'lattice']], ['lattice', ['bigstar', 'torus', 'deep']]]) for (const team of [null, 'CYAN']) {
+    const HOME = home.toUpperCase(), who = `${HOME}, ${gfx}, ${team ?? 'plain'}`
+    const page = await open(home, gfx)
     await dye(page, team)
     await page.waitForTimeout(700)
     const look = () => page.evaluate(() => [1, 0].map(s => __bright(BR.player.mesh, BR.player.light, s)))
     const seen = [await look()]
     let bare = null
-    for (const m of ['bigstar', 'lattice']) {
+    for (const m of away) {
       await go(page, m)
       bare ??= await page.evaluate(async () => { const { MeshBasicMaterial } = await import('three'); return __suit(BR.player.mesh).customProgramCacheKey() === new MeshBasicMaterial().customProgramCacheKey() })
-      await go(page, 'deep')
+      await go(page, home)
       seen.push(await look())
     }
     const [[sun, dark]] = seen
-    say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun) && near(d, dark)), `sun (${who}): in it and out of it, each time DEEP is up`, seen)
+    say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun) && near(d, dark)), `sun (${who}): in it and out of it, each time ${HOME} is up`, seen)
     if (!team) say(bare, `bare (${who}): a suit with nothing on is on three's own program`, bare)
     const corpse = await page.evaluate(() => {
       BR.fx.corpse(BR.player, BR.player.pos.clone().set(0, 1, 0))

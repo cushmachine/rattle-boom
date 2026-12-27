@@ -19,7 +19,7 @@ const HOT = 0.35        // and of what glows on it
 /** What one body has falling on it, and the materials that cannot ask for it themselves: its guns'. */
 export class BodyLight {
   constructor() {
-    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] } }
+    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] }, uLift: { value: 0 } }
     this.guns = []       // standard materials, each with its `day` (dim)
     this.fresh = true    // the next word is where it is, not where it is going
     this.x = this.y = this.z = 0
@@ -28,6 +28,7 @@ export class BodyLight {
   copy(o) {
     const a = this.uniforms, b = o.uniforms
     a.uReach.value = b.uReach.value
+    a.uLift.value = b.uLift.value
     for (const k of ['uNear', 'uNearAt', 'uSunAt']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
     this.fresh = o.fresh; this.x = o.x; this.y = o.y; this.z = o.z
     return this
@@ -77,9 +78,10 @@ export class Shade {
    * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
    * face looks; the last two only if it is not like the rest.
    * `gates`: [{ z, color }], w by h round the z axis, looking at the middle.
+   * `lift`: how much more than on DEEP one in the dark, right in front of you, is lit.
    */
-  constructor({ sun, blocks, tubes = [], gates = [], w = 0, h = 0 }) {
-    Object.assign(this, { sun, gates, w, h, n: blocks.length })
+  constructor({ sun, blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0 }) {
+    Object.assign(this, { sun, gates, w, h, lift, n: blocks.length })
     // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
     this.box = new Float64Array(blocks.length * SPAN)
     blocks.forEach(({ c, h, q }, i) => {
@@ -155,7 +157,8 @@ export class Shade {
     const k = light.fresh || dx * dx + dy * dy + dz * dz > JUMP ? 1 : 1 - Math.exp(-dt / EASE)
     light.fresh = false
     light.x = p.x; light.y = p.y; light.z = p.z
-    const { uReach, uNear, uNearAt, uSunAt } = light.uniforms, e = this.e
+    const { uReach, uNear, uNearAt, uSunAt, uLift } = light.uniforms, e = this.e
+    uLift.value = this.lift
     uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
     this.near(p)

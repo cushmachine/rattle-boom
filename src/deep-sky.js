@@ -4,7 +4,7 @@ import { vertexShader, NOISE3, GAS } from './nebula.js'
 import { painter } from './quarry-art.js'
 import { fence, takeUp } from './slices.js'
 
-// DEEP's sky on the high look (src/quarry.js). All of it is infinitely far off,
+// DEEP's sky on the high look (src/quarry.js), and LATTICE's, with its planet and its sun elsewhere (src/yard.js). All of it is infinitely far off,
 // so none of it can be mistaken for something to land on, and all of it is
 // painted once: a cube map for what is soft (the nebula, the galaxy, the dust in
 // the rings' plane), one picture of the planet and its rings, as sharp as a 2x

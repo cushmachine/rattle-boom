@@ -117,7 +117,7 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
-  // Dressed, DEEP has a sky of its own, painted when the rest of it is (src/quarry.js).
+  // Dressed, DEEP and LATTICE have a sky of their own, painted when the rest of each is (src/quarry.js).
   const own = station && 'heaven' in station
   scene.background = own ? station.heaven ?? roomBackground : outside ? nebula(renderer, outside, nebulaSize) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
@@ -137,7 +137,7 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
 }
-// Dressed, DEEP is colder and far darker, and a body in it is lit by the same
+// Dressed, DEEP and LATTICE are colder and far darker, and a body in them is lit by the same
 // three things as its rock (src/quarry.js), only not left as black as rock is:
 // a hard white sun, the nebula's violet for a rim, the planet's blue from below.
 function lightOwn(s, { hemi, key, rim }) {
@@ -447,7 +447,7 @@ function dressBodyEnv(p) {
   if (world.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
   wearEnv(p.mesh, p.envNow, !!st, world.shade ? p.light : null)
 }
-/** `light`: DEEP's (shade.js), whose guns these then are. */
+/** `light`: DEEP's or LATTICE's (shade.js), whose guns these then are. */
 function wearEnv(mesh, env, st, light = null) {
   if (light) light.guns.length = 0
   mesh.traverse(o => {
@@ -1040,7 +1040,7 @@ renderer.setAnimationLoop(now => {
     if (shade && !p.light) { if (p.model) dressBodyEnv(p); else if (p.mesh.userData.pose?.visible) dimBlocks(p) } // its guns may be a while: bodyReady does it again
     if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
   }
-  // And on DEEP, the sun that gets to it, on the dead as on the living.
+  // And on DEEP and LATTICE, the sun that gets to it, on the dead as on the living.
   if (shade) for (const c of fx.corpses) if (c.light) shade.fall(c.light, c.mesh.position, c.mesh.quaternion, true, dt)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)

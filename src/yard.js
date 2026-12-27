@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { CFG } from './config.js'
 import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
-import { Sheet, Flat, V, plate, sheetUv } from './station.js'
+import { Sheet, Flat, V, sheetUv } from './station.js'
 import { MODULES, YARD_ART, stationArt } from './station-art.js'
 import { Quarry, axisOf } from './quarry.js'
 import { frameMaterial } from './yard-mat.js'
@@ -223,7 +223,7 @@ export class Yard extends Quarry {
    * is cut in two along the edge of that shadow.
    */
   _channel(o, a0, a1, w, deep, tell, floor, glow = 0) {
-    const { sheet, P, n, u } = o, { sun } = this.sky, up = n.dot(sun), over = up > 0 ? deep * u.dot(sun) / up : 0
+    const { sheet, P, n, u, along } = o, { sun } = this.sky, up = n.dot(sun), over = up > 0 ? deep * u.dot(sun) / up : 0
     const lo = Math.min(w, Math.max(-w, -w - over)), hi = Math.max(-w, Math.min(w, w - over)), v = b => (b + w) / (2 * w) // lit from lo to hi
     for (const [b0, b1, lit] of [[-w, lo, 0], [lo, hi, 1], [hi, w, 0]]) {
       if (b1 - b0 < 0.01) continue
@@ -236,6 +236,7 @@ export class Yard extends Quarry {
       const wall = [P(a0, s * w), P(a1, s * w), P(a1, s * w, -deep), P(a0, s * w, -deep)], f = u.clone().multiplyScalar(-s)
       sheet.plain(wall, f, tell(1, 0.7), glow)
     }
+    for (const [a, s] of [[a0, 1], [a1, -1]]) sheet.plain([P(a, -w), P(a, w), P(a, w, -deep), P(a, -w, -deep)], along.clone().multiplyScalar(s), tell(1, 0.7), glow)
   }
 
   /** A band across the face from a0 to a1, PROUD, its top out of `n` pieces of trim, and its sides closed. */
@@ -262,7 +263,7 @@ export class Yard extends Quarry {
     for (let i = 0; i < 2; i++) {
       const [b0, b1] = [(i - 1) * E, i * E], q = [P(e * (L - w), b0, PROUD), P(e * (L - w), b1, PROUD), P(e * L, b1, w), P(e * L, b0, w)]
       const t = this._told(q, f, {})(1, 0.62)
-      sheet.quad(q, f, sheetUv(MODULES.trim, 1, false, 1), t, [0.9, 0, 0, deal()])
+      sheet.quad(q, f, sheetUv(MODULES.trim, 0, false), t, [0.9, 0, 0, deal()])
     }
   }
 
@@ -276,7 +277,7 @@ export class Yard extends Quarry {
       const dark = tell(0, 0.8)
       sheet.plain([P(s * slot, -reach, PROUD), P(s * slot, reach, PROUD), P(s * slot, reach, -down), P(s * slot, -reach, -down)], along.clone().multiplyScalar(-s), dark, 0.55)
       sheet.plain([P(-slot, s * reach, PROUD), P(slot, s * reach, PROUD), P(slot, s * reach, -down), P(-slot, s * reach, -down)], u.clone().multiplyScalar(-s), dark, 0.3)
-      sheet.plain([P(s * 0.11, -reach, -down), P(s * 0.11, reach, -down), P(s * slot, reach, -down), P(s * slot, -reach, -down)], n, dark, 0.5)
+      sheet.plain([P(0, -reach, -down), P(0, reach, -down), P(s * slot, reach, -down), P(s * slot, -reach, -down)], n, dark, 0.5)
     }
     const held = [-reach, -0.78, 0.78, reach]
     for (let i = 0; i < 3; i++) {

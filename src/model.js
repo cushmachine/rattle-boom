@@ -324,7 +324,7 @@ export function armTint(mt, uniform = { value: new THREE.Color(1, 1, 1) }) {
  * Kept off userData, which three copies through JSON and would serialise the
  * texture with it.
  *
- * `light` (shade.js), on DEEP: a suit there is lit by the sun or it is not, and
+ * `light` (shade.js), on DEEP and LATTICE: a suit there is lit by the sun or it is not, and
  * nothing is done to make it stand out. On the low look it is that and no
  * reflection. The material must be this body's own (ownSuit).
  */
@@ -414,7 +414,7 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
 const DARK = `        // A side's colour has to come through it: amber under blue light is pink.
         float top = max(paint.r, max(paint.g, paint.b)), dyed = smoothstep(0.35, 0.8, 1.0 - min(paint.r, min(paint.g, paint.b)) / (top + 0.001));
         fill = mix(fill, vec3(dot(fill, vec3(0.2126, 0.7152, 0.0722)) * 1.15), 0.8 * dyed);
-        vec3 dark = paint * fill * (1.0 + 0.9 * close);
+        vec3 dark = paint * fill * (1.0 + (0.9 + uLift) * close);
 `
 
 // DEEP's: the sun, and what is left where it does not reach (uReach, shade.js): a
@@ -424,7 +424,7 @@ const DARK = `        // A side's colour has to come through it: amber under blu
 // with the sun behind you, and its form is in the paint. One right in front of you
 // is never lost (close).
 const SUN_PARS = `
-      uniform float uReach; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
+      uniform float uReach, uLift; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
 `
 const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
@@ -447,7 +447,7 @@ const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
 // The same on the low look, which is what a phone gets: no reflection to read, a
 // colour and a few sums. Its shadow is as dark as the high look's, or turning the
 // graphics down would be a way to see in it.
-const PLAIN_SUN_PARS = `uniform float uReach; uniform vec3 uNear, uNearAt, uSunAt; varying vec3 vShineP;\n`
+const PLAIN_SUN_PARS = `uniform float uReach, uLift; uniform vec3 uNear, uNearAt, uSunAt; varying vec3 vShineP;\n`
 const PLAIN_SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
         vec3 to = cameraPosition - vShineP, N = normalize(to);

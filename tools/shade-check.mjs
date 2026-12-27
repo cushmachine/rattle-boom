@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -7,10 +7,11 @@
 //   dark     one behind a block has none, and one stood on the block's dark side
 //   edge     a hand's width either side of a shadow's edge, for a block lying at an angle too
 //   crossing a body across the edge has a part of it, less the further in it is
-//   random   the ray test agrees with walking along the ray, 4,000 blocks and bodies
+//   beam     a girder, longer than it is thick and square to the axes, throws a shadow its own shape
+//   random   the ray test agrees with walking along the ray, 4,000 blocks (half of them beams) and bodies
 //   easing   a shadow is entered in 0.15 to 0.25 s, never brightening; a spawn, a jump
 //            or a body that was hidden takes it at once
-//   neon     a tube lights who stands before it, not who is round the back or behind a block
+//   neon     a tube lights who stands before it, not who is round the back or behind a block, as far as it is said to
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
 // Exits 1 on any FAIL. Runs in CI.
@@ -42,21 +43,26 @@ say(g.join() === 'false,true,true', 'edge: the corner of one lying at an angle',
 g = [6, 5.5, 5.2, 4.8, 4.5, 4].map(y => at(one, -20, y, 0))
 say(g[0] === 1 && g.at(-1) === 0 && g.every((x, i) => !i || x <= g[i - 1]) && new Set(g).size >= 5, 'crossing: less and less of it', g)
 
+// 40 m of girder along y, 3.5 to a half side across.
+const girder = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: v(3.5, 20, 3.5) }] })
+g = [ray(girder, -50, 19.9, 3.4), ray(girder, -50, 20.1, 0), ray(girder, -50, 0, 3.6), at(girder, -4.4, 0, 0), at(girder, 4.4, 0, 0)]
+say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and across', g)
+
 {
   const r = mulberry32(5), n = () => r() * 2 - 1
   let wrong = 0, blocked = 0, close = 0
   for (let i = 0; i < 4000; i++) {
-    const h = 1 + 5 * r(), q = turned(n(), n(), n(), r() * 6), c = v(n() * 5, n() * 5, n() * 5), p = v(n() * 12, n() * 12, n() * 12), d = v(n() * 30, n() * 30, n() * 30)
+    const s = 1 + 5 * r(), h = i % 2 ? v(s, s, s) : v(s, 1 + 5 * r(), 1 + 5 * r()), q = turned(n(), n(), n(), r() * 6), c = v(n() * 5, n() * 5, n() * 5), p = v(n() * 12, n() * 12, n() * 12), d = v(n() * 30, n() * 30, n() * 30)
     // How far in: from the middle, in the block's frame, the furthest of the three.
     const depth = t => {
       const x = p.x + d.x * t - c.x, y = p.y + d.y * t - c.y, z = p.z + d.z * t - c.z
       const a = -q.x, b = -q.y, e = -q.z, tx = 2 * (b * z - e * y), ty = 2 * (e * x - a * z), tz = 2 * (a * y - b * x)
-      return h - Math.max(Math.abs(x + q.w * tx + b * tz - e * ty), Math.abs(y + q.w * ty + e * tx - a * tz), Math.abs(z + q.w * tz + a * ty - b * tx))
+      return Math.min(h.x - Math.abs(x + q.w * tx + b * tz - e * ty), h.y - Math.abs(y + q.w * ty + e * tx - a * tz), h.z - Math.abs(z + q.w * tz + a * ty - b * tx))
     }
     let best = -Infinity
     for (let k = 0; k <= 2000; k++) best = Math.max(best, depth(k / 2000))
     if (Math.abs(best) < 0.05) { close++; continue } // a graze: the walk's steps are 3 cm
-    const got = !new Shade({ sun: d, blocks: [{ c, h, q }] }).clear(p.x, p.y, p.z, d.x, d.y, d.z)
+    const got = !new Shade({ sun: d, blocks: [{ c, h: i % 2 ? s : h, q }] }).clear(p.x, p.y, p.z, d.x, d.y, d.z)
     if (best > 0) blocked++
     if (got !== best > 0) wrong++
   }
@@ -82,6 +88,9 @@ say(g[0] === 1 && g.at(-1) === 0 && g.every((x, i) => !i || x <= g[i - 1]) && ne
   const lum = (x, y, z) => { s.near(v(x, y, z)); return +s.e[1].toFixed(3) }
   g = [lum(0, 6, 1), lum(0, 6, 4), lum(0, -6, 0), lum(0, 13.5, 0), lum(0, 6, 12)]
   say(g[0] > 0.5 && g[1] > 0 && g[1] < g[0] / 4 && !g[2] && !g[3] && !g[4], 'neon: near, less near, round the back, behind a block, far', g)
+  const far = new Shade({ sun: v(1, 0, 0), blocks: [], tubes: [{ ...tube, reach: 24, power: 7 }] })
+  far.near(v(0, 6, 12)); const a = far.e[1]; far.near(v(0, 6, 25)); const b = far.e[1]
+  say(a > 0.01 && !b, 'neon: a bigger lamp reaches further, and stops', [a, b].map(x => +x.toFixed(3)))
   s.near(v(0, 6, 4))
   say(s.e[5] < -0.9 && s.e[3] === 0, 'neon: from the side it is on', [...s.e.slice(3)].map(x => +x.toFixed(2)))
 }

@@ -133,7 +133,7 @@ export function sheetUv([x, y, w, h], turn, flip, cut = 1) {
 }
 
 /** Fill the wall whose point at (s, t), both 0-1, is S(s, t). */
-export function plate(sheet, S, n, nu, nv, rng, at, skip) {
+function plate(sheet, S, n, nu, nv, rng, at, skip) {
   for (const m of pack(nu, nv, rng, skip)) {
     const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => S((m.i + a * m.w) / nu, (m.j + b * m.h) / nv))
     const uv = sheetUv(MODULES[m.name], (m.w >= m.h ? 0 : 1) + (rng() < 0.5 ? 2 : 0), rng() < 0.5, m.h === 1 ? m.w / 4 : 1)
