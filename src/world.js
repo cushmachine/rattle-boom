@@ -107,7 +107,7 @@ export class World {
     this._indexSurfaces()
     if (this.blocks.length) {
       const [{ w, h }] = this.gates
-      this.shade = new Shade({ sun: this.sunAt ?? this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 1.6 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
+      this.shade = new Shade({ sun: this.sunAt ?? this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.9 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
     }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —

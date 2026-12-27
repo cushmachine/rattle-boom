@@ -23,7 +23,7 @@ Read this before giving a map its high look, or changing one that has it. How ea
 - **Dim everything they carry.** A suit in shadow with a shining gun is not hidden.
 - **Pale backdrops lose pilots.** The hardest spots were sunlit rock and bright bands of planet, so keep big surfaces well under a suit's white.
 
-- **A lit pilot is easy, a dark one on a sunlit surface is not.** Their brightness is the same by design, so past 20 m that one stays near 1.3 on LATTICE. Up close it must not: `lift` in `src/shade.js` is there for a map with paler surfaces.
+- **A lit pilot is easy, a dark one on a sunlit surface is not.** Their brightness is the same by design, so past 20 m that one stays near 1.3 on LATTICE. Up close it must not: `lift` in `src/shade.js` is there for a map with paler surfaces. Not too much of it, or your own suit no longer goes dark enough to tell you that you are hidden: `tools/suits-check.mjs` has the limit.
 - **The sun that lights pilots is one sun, on both looks**, even where low draws another.
 
 ## Building it
