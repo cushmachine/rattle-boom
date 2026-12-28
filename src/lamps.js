@@ -56,9 +56,9 @@ export const soft = h => 0.10 + 0.022 * h
 
 /**
  * What a lamp has for a point: `s`, how much of it shows past its cheeks, 0 to 1; `gain`, its strength there; and
- * `to`, the way to the nearest of it. No cubes in the way yet.
+ * `to`, the way to the nearest of it. No cubes in the way yet. `blur`: m its edge is softer than it is, for a coarse chart.
  */
-export function gives(l, x, y, z) {
+export function gives(l, x, y, z, blur = 0) {
   if (l.line < 3 && lineAt(x, y, z) !== l.line) return null // round the lip of its tunnel
   const { c, n, t } = l, r = [x - c[0], y - c[1], z - c[2]], h = r[0] * n[0] + r[1] * n[1] + r[2] * n[2]
   if (h <= 0.02) return null
@@ -71,7 +71,7 @@ export function gives(l, x, y, z) {
     const d = Math.max(-l.long, Math.min(l.long, r[0] * u[0] + r[1] * u[1] + r[2] * u[2]))
     q = c.map((k, i) => k + u[i] * d); off = Math.abs(r[0] * t[0] + r[1] * t[1] + r[2] * t[2])
   }
-  const s = 1 - ease(-soft(h), soft(h), off - l.open - l.lean * h)
+  const w = soft(h) + blur, s = 1 - ease(-w, w, off - l.open - l.lean * h)
   if (s <= 0) return null
   const to = [q[0] - x, q[1] - y, q[2] - z], d2 = to[0] ** 2 + to[1] ** 2 + to[2] ** 2, d = Math.sqrt(d2)
   return { s, gain: l.power / (1 + d2 / (l.reach * l.reach)) * (l.long < 0 ? 1 - ease(...GONE, h) : 1), to: to.map(k => k / d) }

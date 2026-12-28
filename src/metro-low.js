@@ -10,7 +10,7 @@ import { A, DARK, E, FAN, J, LAMP, LAMPS, LIT, ON, STEP, gives, glow, lineAt, wo
 // nothing. All of it is painted once: a chart of the 21 walls and the freight's faces,
 // their shapes and signs and what light falls on them (src/lamps.js). It is drawn unlit.
 
-const PX = 4, HALF_PX = 2                            // to a metre of wall, on the chart, and of its light before it is laid on that
+const PX = 4, LIT_PX = 3                             // to a metre of wall, on the chart, and of its light before it is laid on that
 const SIZE = 1024, BOX = 32                          // the chart, and a side of a box on it
 const PLATE = [0.165, 0.168, 0.165]                  // what the high look's lining comes to, a stride off
 const WASH = [0.9, 0.62, 1]                          // of what is at the end of each tunnel: amber thin over grey is brown
@@ -22,7 +22,7 @@ const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.072
 function lit({ shade, gates: [{ w, h }] }, near, ends, p, n) {
   const e = DARK.map(x => x * 0.56 * (0.85 + 0.2 * n.y * n.y))
   for (const l of near) {
-    const g = gives(l, p.x, p.y, p.z)
+    const g = gives(l, p.x, p.y, p.z, 0.35)
     if (!g) continue
     const cos = g.to[0] * n.x + g.to[1] * n.y + g.to[2] * n.z
     if (cos <= 0) continue
@@ -170,7 +170,7 @@ function shapes(g, { kind, line, hu, hv, n, v }, rng, marks) {
 
 /** Paint the room World has built, and what is in it. */
 export function* dressLow(world_) {
-  const [chart, g] = canvas2d(SIZE), [lc, lg] = canvas2d(2 * (E - J) * HALF_PX), marks = METRO_ART.stencils(), rng = mulberry32(0x70c05), p = new THREE.Vector3(), q = new THREE.Vector3(), n = new THREE.Vector3()
+  const [chart, g] = canvas2d(SIZE), [lc, lg] = canvas2d(2 * (E - J) * LIT_PX), marks = METRO_ART.stencils(), rng = mulberry32(0x70c05), p = new THREE.Vector3(), q = new THREE.Vector3(), n = new THREE.Vector3()
   const ends = [...world_.gates.map(d => new THREE.Color(d.color).toArray()), FAN.color], list = charts()
   yield
   /** Light over what is on the chart at x, y: w by h px of it, from px by py of its own. */
@@ -197,7 +197,7 @@ export function* dressLow(world_) {
     let lights
     metres(() => { lights = shapes(g, c, rng, marks) })
     const near = ON.filter(l => l.line === (c.kind === 'mouth' || c.kind === 'hall' || c.kind === 'ways' ? 3 : c.line) || (l.line === 3 && c.line === 2))
-    yield* light(c.x, c.y, c.w, c.h, c.w / PX * HALF_PX, c.h / PX * HALF_PX, (a, b) => p.copy(c.o).addScaledVector(c.u, a * c.hu).addScaledVector(c.v, b * c.hv), c.n, near)
+    yield* light(c.x, c.y, c.w, c.h, c.w / PX * LIT_PX, c.h / PX * LIT_PX, (a, b) => p.copy(c.o).addScaledVector(c.u, a * c.hu).addScaledVector(c.v, b * c.hv), c.n, near)
     metres(() => lights.forEach(f => f()))
     g.restore()
     yield
