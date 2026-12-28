@@ -87,13 +87,14 @@ export function fins([u0, v0, u1, v1, w0]) {
  */
 export const BETWEEN = 0.07
 export const BLUR = 0.24        // half as wide as the edge of what it throws, m on its own face
+const BANDS = CRACKS.map(l => l.map(([u0, v0, u1, v1, w0, w1]) => { const L = Math.hypot(u1 - u0, v1 - v0); return { u0, v0, x: (u1 - u0) / L, y: (v1 - v0) / L, L, w0, more: (w1 - w0) / L } }))
 export function lantern(x, y, z) {
-  const p = [x, y, z], a = p.map(Math.abs), i = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2
-  const u = (i === 0 ? z : x) / a[i] * HALF, v = (i === 1 ? z : y) / a[i] * HALF
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z), i = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2, far = i === 0 ? ax : i === 1 ? ay : az
+  const u = (i === 0 ? z : x) / far * HALF, v = (i === 1 ? z : y) / far * HALF
   let out = 9
-  for (const [u0, v0, u1, v1, w0, w1] of CRACKS[2 * i + (p[i] > 0 ? 1 : 0)]) {
-    const X = u1 - u0, Y = v1 - v0, L = Math.hypot(X, Y), t = ((u - u0) * X + (v - v0) * Y) / L, s = Math.abs((v - v0) * X - (u - u0) * Y) / L
-    out = Math.min(out, Math.max(-t, t - L, s - w0 - (w1 - w0) * Math.max(0, Math.min(1, t / L))))
+  for (const b of BANDS[2 * i + ((i === 0 ? x : i === 1 ? y : z) > 0 ? 1 : 0)]) { // a loop a wall's every texel goes round, on low
+    const t = (u - b.u0) * b.x + (v - b.v0) * b.y, s = Math.abs((v - b.v0) * b.x - (u - b.u0) * b.y)
+    out = Math.min(out, Math.max(-t, t - b.L, s - b.w0 - b.more * Math.max(0, Math.min(b.L, t))))
   }
   return ease(-BLUR, BLUR, -out)
 }

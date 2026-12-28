@@ -25,10 +25,19 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] No face you can land on reads as a hole against the sky. (LATTICE)
 - [ ] Low has the same sky, sun, planet and base colours as high, only cheaper. (LATTICE)
 - [ ] The HUD's faint text can be read over the palest surface. (LATTICE)
+- [ ] The crosshair and the clock can be read over the brightest thing in the room, square on. (BIG STAR)
+- [ ] Every patch of light has a shape that says what threw it. A soft one reads as cloud, a glint as a stain. (BIG STAR)
+- [ ] Lit and unlit plate differ in hue, not only in level, and the metal itself has none. (BIG STAR)
+- [ ] With your back to a wall, the camera's cheek against it, there is something crisp on it. (BIG STAR)
+- [ ] No fitting or number lies across a rib, a vent, a seam's weld or a grating: checked in code, on several seeds. (BIG STAR)
 
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
 - [ ] A dot product that goes into `pow(1.0 - x, n)` is clamped at both ends. (LATTICE)
+- [ ] A shadow worked out in the shader is held against sampled rays over the real triangles, and against itself a hand's width on: no step in it. (BIG STAR)
+- [ ] No two things at one height overlap, and rings side by side have the same number of sides. (BIG STAR)
+- [ ] `normalize` of a sum of two directions has a floor under it. (BIG STAR)
+- [ ] What is see-through and `DoubleSide` has `forceSinglePass`, or three draws it twice and makes its key again every frame. (BIG STAR)
 - [ ] An integer packed into a float is under 2^23 if anything is added to it. (LATTICE)
 
 **How it is tested:** `tools/playtest.mjs` and a tester who has read no code and no docs: a match against bots from each side, a second pilot staged at 10, 20 and 40 m, low as well as high, and a look at a finished map to compare. Open the frames they name before acting on what they say.
@@ -45,7 +54,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **Amber is a side, even as paint.** TORUS's plating has ochre pipes and yellow tape in it. On LATTICE, where cyan and amber tell you which end you are at, they read as neon, so its shader takes them to bare metal.
 - **Big is made by what is small.** LATTICE's girders felt like seven metres once a face had a hierarchy: joints, ribs, bays, then hatches a pilot's size. The same modules edge to edge read as wallpaper, and one striking module at every joint (a wheel) was the first thing you saw. Edge pieces have to be the plainest on the sheet.
 - **One light, with a shape.** BIG STAR lit evenly by its core was one flat purple, however good the walls were. Letting its cracks be cast on the walls, three times their size, made light and dark places out of the same plates, and told you where the core was with your back to it. If a map looks flat, give its light a pattern before giving its walls more detail.
-- **A light's colour is for what is lit.** Violet light looked grey with violet fill under it. Shadow a clear step bluer than the light, and as little haze as you can bear: haze is fill too.
+- **A light's colour is for what is lit.** Violet light looked grey with violet fill under it, and bluer fill was still one purple picture. BIG STAR came alive with grey metal, a steel-teal dark, a nearly white light, and its violet kept for the edge of the light and the source. As little haze as you can bear: haze is fill too. (BIG STAR)
+- **Detail that fades in.** Seams, rivets and fine grain worked out in the shader within 12 m, and nothing past it: a wall that holds up close and is calm behind a pilot. Plates laid at twice their drawn size need the grain in metres, not in the picture's own scale. (BIG STAR)
 - **A wall is known by its one great shape.** A ring, stripes, dots, a cross: told apart from across the room, past a 40 m cube, on a phone. Numbers and hatches do not do that.
 - **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
 
@@ -69,6 +79,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - Build work goes through the slices (`src/ahead.js`) and has to be ready inside the 3.5 s break.
 - The maps you did not touch stay pixel-identical on both levels, pilots included. Shoot them before and after.
 - What is cut into a surface can be one flat quad with the eye's ray followed into it in the shader (BIG STAR's trenches and wells). It can go round a ring or on a slant, needs no hole in the plates, and shades itself exactly. Lay it a few cm up with a polygon offset, and never two at one height where they cross.
+- What throws a pattern from a point is a cube map of its own faces, drawn as polygons on a canvas a few times a hair apart: crisp, and a few ms. (BIG STAR)
 - When both looks and the pilots take their light from one file with no three in it (`src/core.js`), low against high comes out within a fifth without tuning.
 - A map whose meshes stop showing `world.envMap` stops freeing it: `disposeArena` finds textures on materials. Count textures over three visits, on low too.
 - When everything that casts is a box and the sun stands still, work the shadow out in the shader and spend nothing on a map of it: `past()` in `src/yard-mat.js`.
@@ -81,7 +92,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - On DEEP and LATTICE a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
 - `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
 
-- On BIG STAR a pilot in shadow against a wall full in the light is near 1.3 to 1.5, and one half lit against a lit cube about 1.4.
+- On BIG STAR a pilot in shadow against a wall full in the light is 1.7 to 1.9, darker than it (1.3 to 1.4 before its light was made whiter), but a lit one against a lit cube is only 1.7 to 1.9. One in a gap right in front of a lit band is about 1.4 at 10 m.
+- A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
 
 ## To carry back
 

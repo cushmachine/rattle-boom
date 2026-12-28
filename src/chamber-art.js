@@ -13,7 +13,7 @@ export const PARTS = {
   tag: [0, 7, 1, 1], grip: [1, 7, 1, 1], port: [2, 7, 1, 1], grid: [3, 7, 1, 1],
 }
 const DEEP = 22, GROOVE = 78, PLATE = 128, UP = 156, HIGH = 192
-const INK = { base: '#53555a', dark: '#34363a', pale: '#767a80', black: '#161719', steel: '#979ca2', bone: '#b9bab4' }
+const INK = { base: '#53555a', dark: '#34363a', pale: '#767a80', black: '#161719', steel: '#979ca2', bone: '#9b9c97' }
 
 function drawChamber(p) {
   p.fill(cutBox(0, 0, 8 * U, 8 * U), GROOVE, { r: 0.74, m: 0.2, c: INK.black })

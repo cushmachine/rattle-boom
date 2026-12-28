@@ -42,17 +42,15 @@ class Lit extends Frame {
 }
 
 /** Does a box on a face touch what is `full`? { c, r0, r1 }: a ring. { a, b, w }: a stretch, w either side of its line. */
-function touches(x0, y0, x1, y1, o) {
-  if (o.c) {
-    const d = (f) => Math.hypot(f(x0 - o.c[0], o.c[0] - x1), f(y0 - o.c[1], o.c[1] - y1))
-    return d((p, q) => Math.max(p, q, 0)) < o.r1 && d((p, q) => Math.max(-p, -q)) > o.r0
+function touches(x0, y0, x1, y1, { c, r0, r1, a, b, w }) {
+  if (c) {
+    const l = x0 - c[0], r = x1 - c[0], d = y0 - c[1], u = y1 - c[1], x = Math.max(l, -r, 0), y = Math.max(d, -u, 0), X = Math.max(-l, r), Y = Math.max(-d, u)
+    return x * x + y * y < r1 * r1 && (r0 < 0 || X * X + Y * Y > r0 * r0)
   }
-  const L = Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1]), t = [(o.b[0] - o.a[0]) / L, (o.b[1] - o.a[1]) / L]
-  const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], band = [o.a, o.b].flatMap(p => [-o.w, o.w].map(e => [p[0] - t[1] * e, p[1] + t[0] * e]))
-  return [[1, 0], [0, 1], t, [-t[1], t[0]]].every(([x, y]) => {
-    const [p, q] = [box, band].map(l => l.map(c => c[0] * x + c[1] * y))
-    return Math.max(...p) > Math.min(...q) && Math.max(...q) > Math.min(...p)
-  })
+  // Two boxes, one of them turned: apart if they are along any of their four sides.
+  const X = b[0] - a[0], Y = b[1] - a[1], L = Math.sqrt(X * X + Y * Y), tx = X / L, ty = Y / L, ax = Math.abs(tx), ay = Math.abs(ty)
+  const h = (x1 - x0) / 2, v = (y1 - y0) / 2, x = (x0 + x1 - a[0] - b[0]) / 2, y = (y0 + y1 - a[1] - b[1]) / 2
+  return Math.abs(x) < h + L / 2 * ax + w * ay && Math.abs(y) < v + L / 2 * ay + w * ax && Math.abs(x * tx + y * ty) < L / 2 + h * ax + v * ay && Math.abs(x * ty - y * tx) < w + h * ay + v * ax
 }
 
 /** A flat piece of the room, or of a block: where a point on it is, and what is laid there. */
@@ -208,8 +206,7 @@ export class Chamber extends Station {
       yield
     }
     const mid = new Frame(V(0, 0, 0)), top = new Frame(V(0, 0, 0))
-    this._core(mid, top)
-    yield
+    yield* this._core(mid, top)
     let no = 0
     for (const [i, b] of this.casters.entries()) { this._block(mid, top, b, i, no++); yield }
     this._coves(mid)
@@ -233,20 +230,21 @@ export class Chamber extends Station {
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
       const a = -H + i * step, b = -H + j * step, x = rng(), tone = 0.80 + 0.36 * rng(), o = () => ({ tone: tone * (0.94 + 0.12 * rng()), rough: (rng() - 0.5) * 0.14, turn: rng() * 4 | 0, flip: rng() < 0.5, near: 1 })
       if (open(a, b, step)) continue
-      const slab = (...box) => f.rect(rng() < 0.7 ? 'slab' : 'lap', ...box, o())
-      if (x < 0.42) slab(a, b, a + step, b + step)
+      // A weld runs all over a lapped one, so nothing goes on it: `free` says which quarters may have something.
+      const free = [0, 0, 0, 0], slab = (ks, only, ...box) => { const plain = rng() < 0.7 || only; f.rect(plain ? 'slab' : 'lap', ...box, o()); for (const k of ks) free[k] = plain }
+      if (x < 0.42) slab([0, 1, 2, 3], false, a, b, a + step, b + step)
       else {
         const odd = x > 0.72 ? rng() * 4 | 0 : -1
         for (let k = 0; k < 4; k++) {
           const c = a + (k & 1) * r, d = b + (k >> 1) * r, y = rng(), flush = k === odd && y < 0.65 && f.clear(c, d, c + r, d + r)
-          if (!flush) { slab(c, d, c + r, d + r); if (k === odd) f.fit('hatch', c + r * 0.72, d + r * 0.30, r * 0.4, r * 0.4, { tone }); continue }
+          if (!flush) { slab([k], k === odd, c, d, c + r, d + r); if (k === odd) f.fit('hatch', c + r * 0.72, d + r * 0.30, r * 0.4, r * 0.4, { tone }); continue }
           f.fill(c, d, c + r, d + r)
           if (y < 0.45) for (const z of [0, 1]) f.rect('louvre', c, d + z * r / 2, c + r, d + (z + 1) * r / 2, { ...o(), near: 0, turn: 0 })
           else f.rect('boss', c, d, c + r, d + r, { ...o(), near: 0 })
         }
       }
       // By a seam here and there, something for a hand.
-      for (let k = 0; k < 4; k++) if (rng() < 0.5) f.fit(FITTINGS[rng() * 4 | 0], a + (k & 1) * r + 1.05, b + (k >> 1) * r + (rng() < 0.5 ? 1.05 : r - 1.05), 0.82, 0.82, { tone: tone * 1.1 })
+      for (let k = 0; k < 4; k++) if (rng() < 0.4 && free[k]) f.fit(FITTINGS[rng() * 4 | 0], a + (k & 1) * r + 1.05, b + (k >> 1) * r + (rng() < 0.5 ? 1.05 : r - 1.05), 0.82, 0.82, { tone: tone * 1.1 })
     }
   }
 
@@ -335,18 +333,20 @@ export class Chamber extends Station {
   }
 
   /** Armour, in slabs, and what it is cracked open along. */
-  _core(sheet, over) {
+  *_core(sheet, over) {
     const { rng } = this, b = this.blocks.find(x => x.core), rim = 1.25, cut = 0.3, F = HALF - rim, N = 5, step = 2 * F / N
-    this._faces(sheet, over, b, -1, true).forEach((f, k) => {
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) f.rect(rng() < 0.6 ? 'slab' : 'lap', -F + i * step, -F + j * step, -F + (i + 1) * step, -F + (j + 1) * step, { tone: 0.72 + 0.3 * rng(), turn: rng() * 4 | 0, flip: rng() < 0.5 })
+    for (const [k, f] of this._faces(sheet, over, b, -1, true).entries()) {
+      const bare = []
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) f.rect(rng() < 0.6 ? (bare.push([i, j]), 'slab') : 'lap', -F + i * step, -F + j * step, -F + (i + 1) * step, -F + (j + 1) * step, { tone: 0.72 + 0.3 * rng(), turn: rng() * 4 | 0, flip: rng() < 0.5 })
       this._edges(f, HALF, rim, cut, 0.9)
       for (const [i, c] of CRACKS[k].entries()) { // a hair apart in height: they taper, so where one takes up another they lap by a sliver
         const [u0, v0, u1, v1, w0, w1] = c, { each, fin } = fins(c), vent = w0 < 0.35
         f.trench([u0, v0], [u1, v1], w0, w1, { deep: vent ? 0.6 : 1.3, pitch: each, fin, glow: vent ? 0.7 : 1, lamp: 2, h: UP + 0.02 + i % 3 * 0.004 })
       }
       this._lips(f, CRACKS[k])
-      for (let i = 0; i < 26; i++) f.fit(FITTINGS[rng() * 4 | 0], (rng() - 0.5) * 35, (rng() - 0.5) * 35, 0.82, 0.82, { tone: 0.95 })
-    })
+      for (const [i, j] of bare) for (const e of [1.1, step - 1.1]) if (rng() < 0.6) f.fit(FITTINGS[rng() * 4 | 0], -F + i * step + e, -F + j * step + (rng() < 0.5 ? 1.1 : step - 1.1), 0.82, 0.82, { tone: 0.95 })
+      yield
+    }
   }
 
   /** The lips of the cracks, thick and worn. Where two would lie over each other, or one over a crack, it is cut short: they are all at one height. */
@@ -357,12 +357,13 @@ export class Chamber extends Station {
       // As [along, across] from, and to: the two sides, and an eye's ends too.
       const strips = [-1, 1].map(e => d => [[u0 + t[0] * d + e * s[0] * (w0 + (w1 - w0) * d / L), v0 + t[1] * d + e * s[1] * (w0 + (w1 - w0) * d / L)], [e * s[0] * l, e * s[1] * l], L])
       if (w0 > 2) for (const e of [-1, 1]) strips.push(d => [[(u0 + u1) / 2 + t[0] * e * L / 2 + s[0] * (d - w0 - l), (v0 + v1) / 2 + t[1] * e * L / 2 + s[1] * (d - w0 - l)], [t[0] * e * l, t[1] * e * l], 2 * (w0 + l)])
+      // Only those near it are asked about.
+      const near = cracks.map((o, j) => [o, j < i ? lip(o) : 0, j]).filter(([o, , j]) => j !== i && Math.max(Math.min(o[0], o[2]) - Math.max(u0, u1), Math.min(u0, u1) - Math.max(o[0], o[2]), Math.min(o[1], o[3]) - Math.max(v0, v1), Math.min(v0, v1) - Math.max(o[1], o[3])) < 6)
       for (const at of strips) {
-        const long = at(0)[2], N = Math.ceil(long / 0.02), bare = d => {
+        const long = at(0)[2], N = Math.ceil(long / 0.03), bare = d => {
           const [p, w] = at(d)
-          return cracks.every((o, j) => {
-            if (j === i) return true
-            const X = o[2] - o[0], Y = o[3] - o[1], M = Math.hypot(X, Y), g = j < i ? lip(o) : 0
+          return near.every(([o, g]) => {
+            const X = o[2] - o[0], Y = o[3] - o[1], M = Math.hypot(X, Y)
             return ![0.05, 0.5, 0.95].some(k => {
               const x = p[0] + w[0] * k - o[0], y = p[1] + w[1] * k - o[1], a = (x * X + y * Y) / M, b = Math.abs(y * X - x * Y) / M, end = o[4] > 2 ? g : 0
               return a > -end && a < M + end && b < o[4] + (o[5] - o[4]) * Math.max(0, Math.min(1, a / M)) + g

@@ -36,7 +36,7 @@ function lit(world, back, p, n, v, s) {
   if (s) { v.copy(p).applyQuaternion(back); s *= BETWEEN + (1 - BETWEEN) * lantern(v.x, v.y, v.z); k = -s * p.dot(n) / d / (1 + d * d / (AWAY * AWAY)) }
   const end = p.z < 0 ? 0 : 1, H = world.gates[1].pos.z + 0.8, z = (end ? H + 1.5 : -H - 1.5) - p.z
   const x = Math.max(-24, Math.min(24, p.x)) - p.x, y = Math.max(-13, Math.min(13, p.y)) - p.y, d2 = x * x + y * y + z * z
-  const gate = Math.max(x * n.x + y * n.y + z * n.z, 0) * Math.abs(z) / d2 * 190 / (d2 + 260), c = glow(s), near = (NEON ??= neon())[end]
+  const gate = Math.max(x * n.x + y * n.y + z * n.z, 0) * Math.abs(z) / d2 * (end ? 114 : 190) / (d2 + 260), c = glow(s), near = (NEON ??= neon())[end]
   return METAL.map((m, i) => m * (c[i] * k + DARK[i] * 1.1 + near[i] * gate))
 }
 
@@ -69,10 +69,10 @@ function shapes(g, k, H) {
 
 /**
  * The light standing in the air over each crack: a sheet of it, spreading as it goes
- * out from the middle and gone ten metres off. On both looks. It hides nobody: it is added to what is behind it.
+ * out from the middle and gone five metres off. On both looks. It hides nobody: it is added to what is behind it.
  */
 export function shafts(core) {
-  const pos = [], col = [], rows = [[1, 0.075], [1.04, 0.042], [1.13, 0.014], [1.5, 0]], ends = [[0, 0], [0.12, 1], [0.88, 1], [1, 0]]
+  const pos = [], col = [], rows = [[1, 0.070], [1.03, 0.034], [1.09, 0.008], [1.25, 0]], ends = [[0, 0], [0.12, 1], [0.88, 1], [1, 0]]
   CRACKS.forEach((list, f) => {
     const axis = f >> 1, [a, b] = across(axis), at = new THREE.Vector3()
     for (const [u0, v0, u1, v1, w0, w1] of list) for (const side of w0 > 0.35 ? [-0.8, 0.8] : [0]) { // from near each lip, so it has a thickness

@@ -44,13 +44,14 @@ float past(vec3 p, vec3 d, float h) {
 ${BARS}
 vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
 float corelight(vec3 p) {
+  if (dot(p, normalize(vN)) >= 0.0) return 0.0;
   far_ = length(p); vec3 d = -p / far_;
   float s = mix(${BETWEEN.toFixed(2)}, 1.0, textureCube(uLantern, turn(uCoreTurn, -d)).r);
   for (int k = 0; k < 2; k++) {
     uint who = uint(k == 0 ? vSec.x : vSec.y);
     for (int j = 0; j < 4; j++) {
       int i = int(who & 63u) - 1; who >>= 6u;
-      if (i < 0) return s;
+      if (i < 0 || s < 0.004) return s;
       s *= past(turn(uTurn[i], p - uCube[i].xyz), turn(uTurn[i], d), uCube[i].w);
     }
   }
@@ -71,9 +72,9 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   e += uAmbient * ao * (0.70 + 0.30 * n.y * n.y + 0.25 * nv);
   spec += uAmbient * F * (0.30 + 0.75 * pow(1.0 - nv, 3.0)) * (1.0 - 0.5 * rough); // and off bare metal, more the flatter you look along it
   // The gates and the tubes round their walls: each lights its own end of the room and no more.
-  float end = p.z < 0.0 ? -1.0 : 1.0; vec3 neon = uNeon[p.z < 0.0 ? 0 : 1];
+  float end = p.z < 0.0 ? -1.0 : 1.0; vec3 neon = uNeon[p.z < 0.0 ? 0 : 1], wash = neon * (p.z < 0.0 ? 1.0 : 0.6); // amber thin over grey is brown
   vec3 at = vec3(clamp(p.x, -24.0, 24.0), clamp(p.y, -13.0, 13.0), end * (uH + 1.5)) - p; float d2 = dot(at, at), l = sqrt(d2);
-  e += neon * max(dot(n, at) / l, 0.0) * step(0.0, dot(g, at)) * abs(at.z) / l * 190.0 / (d2 + 260.0) * ao;
+  e += wash * max(dot(n, at) / l, 0.0) * step(0.0, dot(g, at)) * abs(at.z) / l * 190.0 / (d2 + 260.0) * ao;
   spec += neon * F * pow(max(dot(r, at) / l, 0.0), tight) * 60.0 / (d2 + 200.0) * ao;
   for (int i = 0; i < 2; i++) {
     vec2 q = i == 0 ? p.yz : p.xz, m = i == 0 ? n.yz : n.xz;
@@ -81,7 +82,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     e += neon * max(dot(m, b), 0.0) / ((b2 + 0.1) * (1.0 + b2 * 0.02)) * 1.1 * ao;
   }
   vec3 mine = uCarry.xyz - p; float m2 = dot(mine, mine);
-  e += vec3(0.62, 0.68, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
+  e += vec3(0.72, 0.84, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
   return c * (1.0 - 0.35 * bare) * (e + more) + spec * ao;
 }
 
@@ -122,7 +123,7 @@ void main() {
   eye = cameraPosition - vW; float dist = length(eye); eye /= dist;
   vec2 wx = dFdx(vLoc.xy), wy = dFdy(vLoc.xy), fine = abs(wx) + abs(wy); vec3 px_ = dFdx(vW), py_ = dFdy(vW); px = 0.012 + 0.6 * length(fwidth(vW));
   vec4 diffuseColor = vec4(1.0); float metalnessFactor = 0.0, roughnessFactor = 0.7;
-  float s = vSec.w < -0.5 ? corelight(vW + g * 0.01) : 0.0;
+  float s = vSec.w < -0.5 ? corelight(vW + g * 0.01) : 0.0, open_ = s;
   vec3 neon = vVar.w > 1.5 ? uHeart : uNeon[vVar.w > 0.5 ? 1 : 0];
 #ifdef ST_WALL
   if (vSec.z > 0.5) {
@@ -171,9 +172,8 @@ void main() {
       cover = 1.0 - (1.0 - stBars(x.x, -0.045, 0.045, f.x)) * (1.0 - stBars(x.y, -0.09, 0.09, f.y));
     }
     if (cover > 0.0) {
-      float top = vSec.w < -0.5 ? corelight(vW + g * 0.01) : 0.0;
       vec3 lit = vSec.w < -0.5 ? vec3(0.0) : uHeart * 0.35;
-      col = mix(col, metal(vW, g, g, vec3(0.054, 0.063, 0.082) * (0.6 + 0.8 * G.a), 0.75, 0.5, 1.0, top, lit), cover);
+      col = mix(col, metal(vW, g, g, vec3(0.054, 0.063, 0.082) * (0.6 + 0.8 * G.a), 0.75, 0.5, 1.0, open_, lit), cover);
     }
   } else
 #endif
@@ -184,12 +184,17 @@ void main() {
 #endif
 #ifdef ST_WALL
     // Within a stone's throw there is more to see on it, and further off it is as calm as ever.
-    float by = smoothstep(15.0, 5.0, dist);
+    float by = smoothstep(12.0, 4.0, dist);
     if (by > 0.0) {
       vec4 gC = textureGrad(uGrain, vLoc.yx * 2.1 + 0.37, wx.yx * 2.1, wy.yx * 2.1);
       diffuseColor.rgb *= 1.0 + (gC.a - 0.5) * 0.55 * by;
       roughnessFactor = clamp(roughnessFactor + (gC.b - 0.5) * 0.3 * by, 0.16, 1.0);
       slope += stSlope(gC.rg) * 0.05 * by;
+      float at = smoothstep(4.5, 1.5, dist); // your camera's cheek against it
+      if (at > 0.0) {
+        vec4 gX = textureGrad(uGrain, vLoc.xy * 7.3 + 0.11, wx * 7.3, wy * 7.3);
+        diffuseColor.rgb *= 1.0 + (gX.a - 0.5) * 0.9 * at; slope += stSlope(gX.rg) * 0.09 * at;
+      }
       if (vLoc.z > 0.5) {
         vec4 m = seams(vLoc.xy, 0.7 * max(fine.x, fine.y)) * by;
         diffuseColor.rgb *= 1.0 - min(m.x, 0.85);

@@ -20,7 +20,7 @@
 // Exits 1 on any FAIL. Runs in CI.
 import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
-import { CRACKS, HALF, coreLight, crackLight, lantern } from '../src/core.js'
+import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
 const say = (ok, what, info) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  [${JSON.stringify(info)}]`); if (!ok) failed++ }
@@ -114,6 +114,8 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   say(g[0] > 0.9 && g[1] < 0.15 && g[2] === 1, 'core: beside a crack, on bare armour, and twelve metres off it', g)
   g = [lantern(HALF, (v0 + v1) / 2, (u0 + u1) / 2), lantern(HALF, bare[1], bare[0])]
   say(g[0] === 1 && g[1] === 0, 'core: it throws its cracks outward', g)
+  g = [gets(3 * HALF, 3 * (v0 + v1) / 2, 3 * (u0 + u1) / 2), gets(3 * HALF, 3 * bare[1], 3 * bare[0])]
+  say(g[0] === 1 && g[1] === BETWEEN, 'core: out in the room a body in what they throw has all of it, and one between as little as the wall there', g)
 }
 
 {
