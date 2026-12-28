@@ -3,7 +3,7 @@ import { CFG } from './config.js'
 import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { Sheet, Flat, V, sheetUv } from './station.js'
-import { MODULES, YARD_ART, stationArt } from './station-art.js'
+import { MODULES, SHEET, YARD_ART, stationArt } from './station-art.js'
 import { Quarry, axisOf } from './quarry.js'
 import { frameMaterial } from './yard-mat.js'
 
@@ -123,6 +123,8 @@ export class Yard extends Quarry {
     const inv = [1 / sun.x, 1 / sun.y, 1 / sun.z], k = [0, 1, 2].find(i => Math.abs(n.getComponent(i)) > 0.99)
     for (let i = 0; i < beams.length; i++) {
       const { c, h } = beams[i]
+      // Nor a cut corner by the girder it is cut off: it lies in that one's box, and nothing of it is there.
+      if (corners.every(p => [0, 1, 2].every(a => Math.abs(p.getComponent(a) - c.getComponent(a)) < h.getComponent(a) + 0.01))) continue
       // Not over it at all: what it is on, and what that runs into.
       if (k !== undefined && n.getComponent(k) * (c.getComponent(k) - corners[0].getComponent(k)) + h.getComponent(k) < 0.2) continue
       let some = 0, all = 0, first = 1e9
@@ -151,10 +153,16 @@ export class Yard extends Quarry {
     return [code(near.slice(0, 4)), code(near.slice(4, WHO))]
   }
 
-  /** What the shader is told on a piece of plate. `run`: the way its girder goes, or -1 where no fitting is near. `seam(p)`: metres to an inside corner. */
+  /**
+   * What the shader is told on a piece of plate, and on what is cut into it or stands
+   * a few cm off it. Where the plate has its back to the sun its own girder is in the
+   * way of all of that, whichever way each bit faces, so none of it is lit. `run`:
+   * the way its girder goes, or -1 where no fitting is near. `seam(p)`: metres to an
+   * inside corner.
+   */
   _told(corners, n, { run = -1, face = 0, zone = 0, seam = () => 99 } = {}) {
-    const who = this._who(corners, n)
-    return (lit = 1, open = 1) => p => ({ sec: [...who, run, face], loc: [lit, zone, seam(p), open] })
+    const who = this._who(corners, n), sunny = n.dot(this.sky.sun) > 0
+    return (lit = 1, open = 1) => p => ({ sec: [...who, run, face], loc: [sunny ? lit : 0, zone, seam(p), open] })
   }
 
   // ---------------------------------------------------------------- the girders
@@ -219,8 +227,8 @@ export class Yard extends Quarry {
 
   /**
    * A channel w either side of the middle and `deep`. Its lips keep the sun off some
-   * of its floor, and as the sun stays where it is, how much is known here: the floor
-   * is cut in two along the edge of that shadow.
+   * of its floor and its walls, and as the sun stays where it is, how much is known
+   * here: each is cut in two along the edge of that shadow.
    */
   _channel(o, a0, a1, w, deep, tell, floor, glow = 0) {
     const { sheet, P, n, u, along } = o, { sun } = this.sky, up = n.dot(sun), over = up > 0 ? deep * u.dot(sun) / up : 0
@@ -233,10 +241,21 @@ export class Yard extends Quarry {
       sheet.quad(pts, n, sheetUv([x, y + tall * (1 - v(b1)), wide, tall * (v(b1) - v(b0))], 0, false), at, [1, 0, glow, 0.5])
     }
     for (const s of [-1, 1]) {
-      const wall = [P(a0, s * w), P(a1, s * w), P(a1, s * w, -deep), P(a0, s * w, -deep)], f = u.clone().multiplyScalar(-s)
-      sheet.plain(wall, f, tell(1, 0.7), glow)
+      const f = u.clone().multiplyScalar(-s), to = f.dot(sun), down = up > 0 && to > 0 ? Math.min(deep, 2 * w * up / to) : deep // lit this far down
+      for (const [h0, h1, lit] of [[0, down, 1], [down, deep, 0]]) if (h1 - h0 > 0.01) sheet.plain([P(a0, s * w, -h0), P(a1, s * w, -h0), P(a1, s * w, -h1), P(a0, s * w, -h1)], f, tell(lit, 0.7), glow)
     }
-    for (const [a, s] of [[a0, 1], [a1, -1]]) sheet.plain([P(a, -w), P(a, w), P(a, w, -deep), P(a, -w, -deep)], along.clone().multiplyScalar(s), tell(1, 0.7), glow)
+    // An end is shaded from the side the sun comes over, deeper the further from it: the edge runs down from that corner.
+    const side = u.dot(sun), slope = up / Math.max(Math.abs(side), 1e-3), far = Math.min(2 * w, deep / slope), low = far * slope
+    for (const [a, s] of [[a0, 1], [a1, -1]]) {
+      const f = along.clone().multiplyScalar(s)
+      const piece = (lit, ...pts) => sheet.quad(pts.map(([x, h]) => P(a, Math.sign(side) * (w - x), -h)), f, pts.map(([x, h]) => [(a + x) / SHEET, h / SHEET]), tell(lit, 0.7), [1, 0, glow, -1])
+      if (up <= 0 || f.dot(sun) <= 0) { piece(0, [0, 0], [2 * w, 0], [2 * w, deep], [0, deep]); continue }
+      const half = [far / 2, low / 2]
+      piece(1, [far, 0], [0, 0], half, [far, low])
+      piece(0, [0, low], [0, 0], half, [far, low])
+      if (2 * w - far > 0.01) piece(1, [far, 0], [2 * w, 0], [2 * w, deep], [far, deep])
+      if (deep - low > 0.01) piece(0, [0, low], [2 * w, low], [2 * w, deep], [0, deep])
+    }
   }
 
   /** A band across the face from a0 to a1, PROUD, its top out of `n` pieces of trim, and its sides closed. */

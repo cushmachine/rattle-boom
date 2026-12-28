@@ -47,7 +47,7 @@ float past(vec3 p, vec3 d, vec3 h, float px) {
 float sunlight(vec3 p) {
   float s = 1.0, px = 0.012 + 0.6 * length(fwidth(p));
   for (int k = 0; k < 2; k++) {
-    uint who = uint((k == 0 ? vSec.x : vSec.y) + 0.5);
+    uint who = uint(k == 0 ? vSec.x : vSec.y); // whole, and up to 2^24: a half added would not fit, and round to another box
     for (int j = 0; j < 4; j++) {
       int i = int(who & 63u) - 1; who >>= 6u;
       if (i < 0) return s;
@@ -87,7 +87,7 @@ void main() {
   e += uAmbient * vec3(0.8, 0.95, 1.0) * max(n.z, 0.0) * 0.75 * open * ao;                  // and a little on what amber attacks into, which has no sun
   e = mix(e, e * vec3(0.92, 0.97, 1.08), 1.0 - s);
   vec3 r = reflect(-eye, n);
-  float tight = mix(26.0, 5.0, rough), nv = max(dot(n, eye), 0.0);
+  float tight = mix(26.0, 5.0, rough), nv = clamp(dot(n, eye), 0.0, 1.0); // a hair over 1, and pow() below has no answer
   vec3 spec = vec3(0.0), F = mix(vec3(0.04), c * 1.6, metal); F += (1.0 - F) * 0.35 * pow(1.0 - nv, 5.0) * (1.0 - rough);
   {
     vec3 h = normalize(eye + uSun); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;

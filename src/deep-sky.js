@@ -181,7 +181,7 @@ vec4 look(vec3 d, float px, vec3 up, vec3 ea, vec3 eb) {
     tP = b - sqrt(q);
     vec3 n = normalize(d * tP - uPlanet);
     vec3 m = vec3(dot(n, ea), dot(n, up), dot(n, eb));
-    float mu = dot(n, -d), s = dot(n, uSun);
+    float mu = clamp(dot(n, -d), 0.0, 1.0), s = dot(n, uSun);
     // A hard line between day and night, and two flat steps of day.
     float sun = smoothstep(0.02, 0.10, s) * (0.42 + 0.33 * smoothstep(0.24, 0.30, s) + 0.25 * smoothstep(0.3, 1.0, s));
     // The rings' shadow on it.

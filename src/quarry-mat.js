@@ -117,7 +117,7 @@ void main() {
   vec3 h = normalize(eye + uSun); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
   vec3 spec = uSunColor * sun * (shine * a2 / (dd * dd) * (steel ? 0.10 : 0.30) + spark * pow(nh, 24.0) * 1.2);
   // The nebula and the planet, caught at the edge of what turns away.
-  float rim = pow(1.0 - max(dot(n, eye), 0.0), 4.0) * ao;
+  float rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0) * ao;
   vec3 r = reflect(-eye, n);
   spec += (uNebulaColor * max(dot(r, uNebulaDir), 0.0) + uPlanetColor * max(dot(r, uPlanetDir), 0.0)) * rim * (0.30 + shine);
   if (steel) e += uGlow * chip * chip;
