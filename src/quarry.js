@@ -348,7 +348,7 @@ export class Quarry extends Station {
       g.position.copy(pos)
       g.quaternion.setFromUnitVectors(z, normal)
       // Seen through, from both sides, as the bare one is: there is playing room behind it.
-      Object.assign(field.material, { side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusConstantAlphaFactor, blendAlpha: 0.35 })
+      Object.assign(field.material, { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusConstantAlphaFactor, blendAlpha: 0.35 })
       field.position.z = D
       const lamp = new THREE.PointLight(color, 1400, 300, 2) // for what is not the quarry's: guns
       lamp.position.z = 30

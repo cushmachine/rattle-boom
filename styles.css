@@ -7,7 +7,7 @@
 :root {
   --ink: #e8eef6;
   --dim: #7e8da0;
-  --halo: 0 0 2px #000, 0 0 4px #000, 0 0 9px rgba(0, 0, 0, .8); /* round the faint HUD text: what is behind it can be white */
+  --halo: 0 0 1px #000, 0 0 2px #000, 0 0 3px #000, 0 0 5px #000, 0 0 9px #000, 0 0 16px rgba(0, 0, 0, .7); /* round the faint HUD text: what is behind it can be white */
   --accent: #ffb347;
   --panel: rgba(10, 16, 26, 0.82);
 }
@@ -21,12 +21,12 @@ canvas { display: block; }
    the screen and always the same size in pixels. The shotgun's is a circle
    the size of its cone, no arms. Shots and jumps both go to
    whatever is under it (resolveAim in main.js), and zoom changes the lens,
-   never the crosshair. A dark outline (drop-shadow, so it follows the arms
-   and not the box) keeps it readable over a lit suit or a bright wall. */
+   never the crosshair. A dark outline a pixel wide (drop-shadows, so it follows the
+   arms and not the box) keeps it readable over a lit suit or a bright wall. */
 #reticle {
   position: fixed; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none;
   --xh: #5dff8f; --len: 7px; --gap: 4px; --w: 2px;
-  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 0 1px rgba(0, 0, 0, .6));
+  filter: drop-shadow(1px 0 0 rgba(0, 0, 0, .75)) drop-shadow(-1px 0 0 rgba(0, 0, 0, .75)) drop-shadow(0 1px 0 rgba(0, 0, 0, .75)) drop-shadow(0 -1px 0 rgba(0, 0, 0, .75)) drop-shadow(0 0 2px rgba(0, 0, 0, .8));
 }
 #reticle .arm { position: absolute; background: var(--xh); }
 #reticle .arm.n, #reticle .arm.s { width: var(--w); height: var(--len); left: calc(var(--w) / -2); }
@@ -526,10 +526,10 @@ body:not(.host) #ingame .hostonly { display: none; }
    grows, goes amber and ticks, so the end of a round is never a surprise. */
 #clock {
   position: fixed; left: 50%; top: 14px; transform: translateX(-50%); pointer-events: none;
-  font-size: 15px; letter-spacing: .18em; color: var(--ink); text-shadow: 0 1px 3px #000; opacity: .8;
+  font-size: 15px; letter-spacing: .18em; color: var(--ink); text-shadow: 0 0 1px #000, var(--halo); opacity: .8;
 }
 #clock:empty, body.menu #clock { display: none; }
-#clock.low { top: 10px; font-size: 26px; color: var(--accent); opacity: 1; text-shadow: 0 0 14px rgba(255, 179, 71, .55), 0 1px 3px #000; }
+#clock.low { top: 10px; font-size: 26px; color: var(--accent); opacity: 1; text-shadow: 0 0 1px #000, 0 0 2px #000, 0 0 4px #000, 0 0 14px rgba(255, 179, 71, .55), 0 1px 3px #000; }
 #banner { text-align: center; }
 #banner.victory, #banner.defeat, #banner.draw { font-size: 30px; letter-spacing: .3em; font-weight: 700; }
 #banner.defeat { color: #ff5478; text-shadow: 0 0 16px rgba(255, 61, 110, .55), 0 1px 3px #000; }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, canvas2d } from './world.js'
 import { mulberry32 } from './rng.js'
-import { AWAY, BETWEEN, CRACKS, DARK, HALF, HEART, LIGHT, R, lantern } from './core.js'
+import { AWAY, BETWEEN, CRACKS, DARK, HALF, HEART, R, fins, glow, lantern } from './core.js'
 
 // BIG STAR on the low look: the same reactor as src/chamber.js, under the same light,
 // for next to nothing. What it is lit by never moves, so all of it is painted once:
@@ -9,8 +9,9 @@ import { AWAY, BETWEEN, CRACKS, DARK, HALF, HEART, LIGHT, R, lantern } from './c
 // each corner. It is drawn unlit, one material and one small tile of plate over it.
 
 const CELL = 256, COLS = 3, ROWS = 4                 // px to a chart; six walls, then the core's six
-const PX = 64                                        // of a wall's light, before it is laid over its picture
-const METAL = [0.074, 0.078, 0.090]                  // what the high look's plate comes to, a stride off
+const PX = 128                                       // of a wall's light, before it is laid over its picture
+const GRID = 48                                      // and how many times across it is asked what stands in the way
+const METAL = [0.080, 0.081, 0.084]                  // what the high look's plate comes to, a stride off
 const neon = () => [CYAN, AMBER].map(c => new THREE.Color(c).toArray()) // world.js is not up yet as this is read
 const SEEN = 2                                       // what a full chart is worth: eight bits go further on something this dark
 
@@ -18,21 +19,25 @@ const srgb = x => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.min(x, 1) ** 
 const across = axis => axis === 0 ? [2, 1] : axis === 1 ? [0, 2] : [0, 1] // a core face's two sides, as core.js has them
 
 let NEON = null
-/** The light on plate at p facing n, by the same sums as the shader's (chamber-mat.js). */
-function lit(world, back, p, n, v) {
-  const { shade } = world, d = p.length(), face = -p.dot(n) / d
+/** How much of the core shows from p, past the blocks: 0 to 1. Its light is as big as its shadows' edges are soft. */
+function shows({ shade }, p, n) {
   let s = 0
-  if (face > 0) {
-    for (let i = 0; i < 4; i++) { // the light is as big as its shadows' edges are soft
-      const x = (i & 1 ? 1 : -1) * R * 0.6, y = (i & 2 ? 1 : -1) * R * 0.6, z = (i === 0 || i === 3 ? 1 : -1) * R * 0.6
-      if (shade.clear(p.x + n.x * 0.02, p.y + n.y * 0.02, p.z + n.z * 0.02, x - p.x, y - p.y, z - p.z, 1)) s += 0.25
-    }
-    if (s) { v.copy(p).applyQuaternion(back); s *= (BETWEEN + (1 - BETWEEN) * lantern(v.x, v.y, v.z)) * face / (1 + d * d / (AWAY * AWAY)) }
+  if (p.dot(n) < 0) for (let i = 0; i < 4; i++) {
+    const x = (i & 1 ? 1 : -1) * R * 0.6, y = (i & 2 ? 1 : -1) * R * 0.6, z = (i === 0 || i === 3 ? 1 : -1) * R * 0.6
+    if (shade.clear(p.x + n.x * 0.02, p.y + n.y * 0.02, p.z + n.z * 0.02, x - p.x, y - p.y, z - p.z, 1)) s += 0.25
   }
+  return s
+}
+
+/** The light on plate at p facing n, where `s` of the core shows, by the same sums as the shader's (chamber-mat.js). */
+function lit(world, back, p, n, v, s) {
+  const d = p.length()
+  let k = 0
+  if (s) { v.copy(p).applyQuaternion(back); s *= BETWEEN + (1 - BETWEEN) * lantern(v.x, v.y, v.z); k = -s * p.dot(n) / d / (1 + d * d / (AWAY * AWAY)) }
   const end = p.z < 0 ? 0 : 1, H = world.gates[1].pos.z + 0.8, z = (end ? H + 1.5 : -H - 1.5) - p.z
   const x = Math.max(-24, Math.min(24, p.x)) - p.x, y = Math.max(-13, Math.min(13, p.y)) - p.y, d2 = x * x + y * y + z * z
-  const gate = Math.max(x * n.x + y * n.y + z * n.z, 0) * Math.abs(z) / d2 * 190 / (d2 + 260)
-  return [0, 1, 2].map(i => { const e = LIGHT[i] * s + DARK[i] * 0.85 + (NEON ??= neon())[end][i] * gate; return METAL[i] * e })
+  const gate = Math.max(x * n.x + y * n.y + z * n.z, 0) * Math.abs(z) / d2 * 190 / (d2 + 260), c = glow(s), near = (NEON ??= neon())[end]
+  return METAL.map((m, i) => m * (c[i] * k + DARK[i] * 1.1 + near[i] * gate))
 }
 
 /** The same shapes as the high look has, in greys: k as in Chamber._wall, u from cyan's end to amber's. */
@@ -81,7 +86,7 @@ export function shafts(core) {
   })
   const g = new THREE.BufferGeometry()
   for (const [name, a] of [['position', pos], ['color', col]]) g.setAttribute(name, new THREE.Float32BufferAttribute(a, 3))
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }))
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false }))
 }
 
 let _tile = null
@@ -134,15 +139,18 @@ export function* dressLow(world) {
     const [ua, va] = axis === 2 ? [0, 1] : [2, axis === 1 ? 0 : 1], [cx, cy] = cell(k)
     g.save(); g.translate(cx * CELL, cy * CELL); g.beginPath(); g.rect(0, 0, CELL, CELL); g.clip()
     shapes(g, k, H)
-    const im = lg.createImageData(PX, PX)
+    const im = lg.createImageData(PX, PX), seen = new Float32Array((GRID + 1) ** 2)
+    const place = (i, j) => p.set(0, 0, 0).setComponent(axis, -q.n.getComponent(axis) * H).setComponent(ua, (i * 2 - 1) * H).setComponent(va, (1 - j * 2) * H)
+    for (let j = 0; j <= GRID; j++) { for (let i = 0; i <= GRID; i++) seen[j * (GRID + 1) + i] = shows(world, place(i / GRID, j / GRID), q.n); if (j % 16 === 15) yield }
     for (let j = 0; j < PX; j++) {
       for (let i = 0; i < PX; i++) {
-        p.set(0, 0, 0).setComponent(axis, -q.n.getComponent(axis) * H).setComponent(ua, ((i + 0.5) / PX * 2 - 1) * H).setComponent(va, (1 - (j + 0.5) / PX * 2) * H)
-        const c = lit(world, back, p, q.n, v), o = (j * PX + i) * 4
+        const x = (i + 0.5) / PX * GRID, y = (j + 0.5) / PX * GRID, a = x | 0, b = (y | 0) * (GRID + 1), k = x - a, m = y - (y | 0)
+        const s = (seen[a + b] * (1 - k) + seen[a + b + 1] * k) * (1 - m) + (seen[a + b + GRID + 1] * (1 - k) + seen[a + b + GRID + 2] * k) * m
+        const c = lit(world, back, place((i + 0.5) / PX, (j + 0.5) / PX), q.n, v, s), o = (j * PX + i) * 4
         for (let m = 0; m < 3; m++) im.data[o + m] = srgb(c[m] * 1.9 / SEEN) // 1.9: the greys it is laid over
         im.data[o + 3] = 255
       }
-      if (j % 16 === 15) yield
+      if (j % 32 === 31) yield
     }
     lg.putImageData(im, 0, 0)
     g.globalCompositeOperation = 'multiply'
@@ -175,9 +183,9 @@ export function* dressLow(world) {
     } }
     for (const [grow, k] of [[4.2, 0.012], [3, 0.020], [2, 0.034], [1.2, 0.06], [0.6, 0.10]]) draw(grow, css(HEART, k))
     g.globalCompositeOperation = 'source-over'
-    draw(0, css(HEART, 0.8)); draw(-0.22, css([0.78, 0.60, 1.0]))
-    g.strokeStyle = css(HEART, 0.10); g.setLineDash([0.22 * S, 1.48 * S]) // the fins across them
-    for (const [u0, v0, u1, v1, w0, w1] of list) if (w1 > 0.35) { g.lineWidth = 2 * Math.max(w0, w1) * S; g.beginPath(); g.moveTo((u0 + HALF) * S, (HALF - v0) * S); g.lineTo((u1 + HALF) * S, (HALF - v1) * S); g.stroke() }
+    draw(0, css(HEART, 0.8)); draw(-0.22, css([0.66, 0.52, 0.86]))
+    g.strokeStyle = css(HEART, 0.10); // the fins across them
+    for (const c of list) { const [u0, v0, u1, v1, w0, w1] = c, { each, fin } = fins(c); if (w1 < 0.35) continue; g.setLineDash([fin * S, (each - fin) * S]); g.lineDashOffset = fin / 2 * S; g.lineWidth = 2 * Math.max(w0, w1) * S; g.beginPath(); g.moveTo((u0 + HALF) * S, (HALF - v0) * S); g.lineTo((u1 + HALF) * S, (HALF - v1) * S); g.stroke() }
     g.restore()
   })
   const mesh = world.stars[0]
@@ -199,7 +207,7 @@ export function* dressLow(world) {
       p.applyQuaternion(undo); side(i, geo).applyQuaternion(undo)
       const axis = Math.abs(n.x) > 0.7 ? 0 : Math.abs(n.y) > 0.7 ? 1 : 2, [a, b] = across(axis)
       return [0, p.getComponent(a) / h, p.getComponent(b) / h]
-    }, h, 2 * h, i => { at.fromBufferAttribute(geo.attributes.position, i).multiplyScalar(0.98).add(c).addScaledVector(side(i, geo), h * 0.02 + 0.05); return lit(world, back, at, n, v).map(x => x * 1.05) })
+    }, h, 2 * h, i => { at.fromBufferAttribute(geo.attributes.position, i).multiplyScalar(0.98).add(c).addScaledVector(side(i, geo), h * 0.02 + 0.05); return lit(world, back, at, n, v, shows(world, at, n)).map(x => x * 1.05) })
     m.material = plain
     yield
   }

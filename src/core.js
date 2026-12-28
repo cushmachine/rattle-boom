@@ -1,6 +1,7 @@
 // The core of BIG STAR: where it is cracked open, and how much of its light gets
 // out to a place. Both looks draw it from here and the pilots are lit from here
-// (src/shade.js), so they cannot disagree. No three in here: it runs in Node.
+// (src/shade.js), by the same number as the wall behind them (gets). No three in
+// here: it runs in Node.
 //
 // It is the 40 m cube in the middle. Each face has an eye, a hatch blown open, and
 // arms that run from it to the edges, where the next face's take them up. The rest is
@@ -8,8 +9,18 @@
 
 export const HALF = 20
 // What it gives, for both looks: its light on what is square to it, how far off that is
-// half, what the dark is, and the cracks themselves. Linear.
-export const LIGHT = [9.9, 6.0, 13.4], AWAY = 46, DARK = [0.105, 0.17, 0.42], HEART = [0.52, 0.24, 1.0]
+// half, what the dark is, and the cracks themselves. Linear. Its light is violet at the
+// edges of what it lights, nearly white in the middle, and where it hardly gets at all as
+// cold as the dark: so lit and unlit differ in more than how bright they are.
+export const FAINT = [4.8, 7.4, 10.8], LIGHT = [9.4, 5.0, 16.0], FULL = [11.7, 10.2, 14.9], AWAY = 46, DARK = [0.105, 0.225, 0.345], HEART = [0.52, 0.24, 1.0]
+/** Where one gives way to the next, in how much of it there is. */
+export const STEPS = [0.08, 0.35, 0.95]
+const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+/** The colour of its light where s of it gets to: what the shader works out too (chamber-mat.js). */
+export function glow(s) {
+  const a = ease(STEPS[0], STEPS[1], s), b = ease(STEPS[1], STEPS[2], s)
+  return FAINT.map((f, i) => { const c = f + (LIGHT[i] - f) * a; return c + (FULL[i] - c) * b })
+}
 export const R = 1.9                      // how big the light is, for the edges of shadows, m
 const EDGE = 18.7                         // where an arm stops, short of the armour on the cube's edge
 export const EYE = 2.3                    // half an eye
@@ -63,20 +74,29 @@ export function coreLight(x, y, z) {
   return Math.min(1, all * all * (3 - 2 * all) + e * 1.1)
 }
 
+/** The fins across a length of crack: one every how many metres, and how thick. */
+export function fins([u0, v0, u1, v1, w0]) {
+  const L = Math.hypot(u1 - u0, v1 - v0), [pitch, fin] = w0 > 2 ? [1.53, 0.26] : w0 < 0.35 ? [7.2, 0.2] : [1.7, 0.2]
+  return { L, each: L / Math.max(1, Math.round(L / pitch)), fin }
+}
+
 /**
  * It is a lantern: what gets out does so by the cracks, and they are thrown on the
- * walls three times their size. How much goes the way of x, y, z in its own frame,
- * 0 to 1; what goes every other way too is BETWEEN.
+ * walls three times their size, square ends and all. How much goes the way of x, y, z
+ * in its own frame, 0 to 1. What goes every other way too is BETWEEN.
  */
-export const BETWEEN = 0.12
+export const BETWEEN = 0.07
+export const BLUR = 0.24        // half as wide as the edge of what it throws, m on its own face
 export function lantern(x, y, z) {
   const p = [x, y, z], a = p.map(Math.abs), i = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2
   const u = (i === 0 ? z : x) / a[i] * HALF, v = (i === 1 ? z : y) / a[i] * HALF
-  let e = 0
+  let out = 9
   for (const [u0, v0, u1, v1, w0, w1] of CRACKS[2 * i + (p[i] > 0 ? 1 : 0)]) {
-    const X = u1 - u0, Y = v1 - v0, t = Math.max(0, Math.min(1, ((u - u0) * X + (v - v0) * Y) / (X * X + Y * Y)))
-    const w = w0 + (w1 - w0) * t, k = Math.max(0, Math.min(1, (1.3 + w - Math.hypot(u0 + X * t - u, v0 + Y * t - v)) / 1.7))
-    e = Math.max(e, k * k * (3 - 2 * k) * Math.min(1, 0.45 + 0.5 * w))
+    const X = u1 - u0, Y = v1 - v0, L = Math.hypot(X, Y), t = ((u - u0) * X + (v - v0) * Y) / L, s = Math.abs((v - v0) * X - (u - u0) * Y) / L
+    out = Math.min(out, Math.max(-t, t - L, s - w0 - (w1 - w0) * Math.max(0, Math.min(1, t / L))))
   }
-  return e
+  return ease(-BLUR, BLUR, -out)
 }
+
+/** What gets to a point of the room, for a pilot there as for the plate: a dark gap is as dark for both. */
+export const gets = (x, y, z) => coreLight(x, y, z) * (BETWEEN + (1 - BETWEEN) * lantern(x, y, z))

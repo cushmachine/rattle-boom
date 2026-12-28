@@ -161,6 +161,10 @@ ${SLOPE}`
 
 // The surface: colour, roughness, bareness, slope. LATTICE's girders wear it too (yard-mat.js).
 export const SURFACE = /* glsl */ `
+// Where on the close-up grain: a map whose plates are not laid to scale has its own (chamber-mat.js).
+#ifndef ST_FINE
+  #define ST_FINE vS * 8.0
+#endif
 #if defined(ST_WALL) && defined(ST_HALL)
   // BLOCKS: aSec is the paint, and how dirty; aVar as below.
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
@@ -178,7 +182,7 @@ export const SURFACE = /* glsl */ `
 #elif defined(ST_WALL)
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
   if (vVar.w < -0.5) { kA = vec4(0.502, 0.502, 0.36, 1.0); kB = vec4(0.052, 0.057, 0.065, 0.75); }  // a rail, a frame: plain metal
-  vec4 gN = texture2D(uGrain, vS * 8.0 + vVar.w);
+  vec4 gN = texture2D(uGrain, ST_FINE + vVar.w);
   // The same grain again, huge and off the world instead of the plate: it runs
   // on over the joints, which is what stops the plates reading as tiles.
   vec4 gF = texture2D(uGrain, vec2(dot(vW, vec3(0.061, 0.043, 0.029)), dot(vW, vec3(-0.023, 0.057, 0.067))));

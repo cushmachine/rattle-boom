@@ -1,13 +1,15 @@
 import * as THREE from 'three'
 import { SLOPE, SURFACE, NORMAL, BARS } from './station-mat.js'
-import { PAST } from './yard-mat.js'
-import { AWAY, BETWEEN, CRACKS, MOST, R, lantern } from './core.js'
+import { VERT } from './yard-mat.js'
+import { AWAY, BETWEEN, BLUR, CRACKS, HALF, MOST, R, STEPS } from './core.js'
 
 // How BIG STAR's reactor is lit (src/chamber.js): by its core, and next to nothing
 // else. The core is a place and not a direction, so shadows run outward from the
 // middle of the room, wider and softer the further they go. All that throws one is
-// a cube, so they are worked out here, as LATTICE's are (yard-mat.js), and each
-// piece is told which few cubes could be in its way.
+// a cube, so they are worked out here, as LATTICE's are, and each piece is told which
+// few cubes could be in its way. LATTICE's past() (yard-mat.js) will not do for them: it
+// measures by the one edge the ray is nearest to going in and out by, which on a girder
+// is the one that matters, and on a turned cube changes in the middle of nothing.
 //
 // Nothing may be cut into the walls, or stand off them, further than a stride: they
 // are crawled over. So what looks cut in is one flat quad, and what is inside it, a
@@ -15,27 +17,30 @@ import { AWAY, BETWEEN, CRACKS, MOST, R, lantern } from './core.js'
 // into it (inside). The cracks of the core are the same trench with a light at the
 // bottom.
 
-const VERT = /* glsl */ `
-attribute vec4 aTan, aSec, aLoc, aVar;
-varying vec3 vW, vN, vT, vB; varying vec2 vS; varying vec4 vLoc, vVar; flat varying vec4 vSec;
-void main() {
-  vW = (modelMatrix * vec4(position, 1.0)).xyz;
-  vN = normal; vT = aTan.xyz; vB = cross(vN, vT) * aTan.w;
-  vS = uv; vSec = aSec; vLoc = aLoc; vVar = aVar;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
-}`
+const SEAM = '1.65'         // a quarter of the least plate on a wall, m
 
-const frag = cubes => SLOPE + /* glsl */ `
+const frag = cubes => '#define ST_FINE vLoc.xy * 0.55\n' + SLOPE + /* glsl */ `
 uniform sampler2D uA, uB, uGrain; uniform highp sampler2D uCracks; uniform samplerCube uLantern; uniform vec4 uCoreTurn;
-uniform vec3 uCore, uHeart, uAmbient, uSteel, uNeon[2], uAir; uniform vec4 uCube[${cubes}], uTurn[${cubes}], uCarry; uniform float uH;
+uniform vec3 uFaint, uCore, uFull, uHeart, uAmbient, uSteel, uNeon[2], uAir; uniform vec4 uCube[${cubes}], uTurn[${cubes}], uCarry; uniform float uH;
 varying vec3 vW, vN, vT, vB; varying vec2 vS;
-varying vec4 vLoc;       // plate: where on the core's face. Trench: metres along it and across, half its width, its depth. Well: x, y, radius, depth
+varying vec4 vLoc;       // plate: where on its face, and is it bare enough to be given seams. Trench: metres along it and across, half its width, its depth. Well: x, y, radius, depth
 varying vec4 vVar;       // plate: as on TORUS, tone, roughness, glow, and which plate (or -1, plain metal). Trench: pitch and thickness of its fins, how bright its lamp, and whose colour (2: the core's)
 flat varying vec4 vSec;  // eight cubes in the way, four to a number; plate 0, trench 1, well 2; which face of the core, or -1
 
 float far_, px;          // m from here to the middle; and to a pixel, a little more
-float soft(float n) { return n * ${R.toFixed(2)} / max(far_ - n, 1.0); }
-${PAST}
+/**
+ * How much of the core's light a cube lets by: 1 all, 0 none. p from its middle, in its own frame, d the way to the core.
+ * Seen along the ray a cube is six-sided: how far inside that is the least of how far inside each edge, and an edge is
+ * where one pair of faces is left just as another is come in by. Outside it goes below nothing without a step.
+ */
+float past(vec3 p, vec3 d, float h) {
+  float n = -dot(p, d);
+  if (n < 0.0) return 1.0;
+  vec3 e = max(abs(d), 1e-4), q = p * mix(vec3(-1.0), vec3(1.0), step(0.0, d)), lo = (-h - q) / e, hi = (h - q) / e;
+  vec3 k = e * e.yzx / sqrt(e * e + e.yzx * e.yzx), a = min(hi - lo.yzx, hi.yzx - lo) * k;
+  float w = n * ${R.toFixed(2)} / far_ + px;
+  return 1.0 - smoothstep(-w, w, min(a.x, min(a.y, a.z)));
+}
 ${BARS}
 vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
 float corelight(vec3 p) {
@@ -46,7 +51,7 @@ float corelight(vec3 p) {
     for (int j = 0; j < 4; j++) {
       int i = int(who & 63u) - 1; who >>= 6u;
       if (i < 0) return s;
-      s *= past(turn(uTurn[i], p - uCube[i].xyz), turn(uTurn[i], d), vec3(uCube[i].w), px);
+      s *= past(turn(uTurn[i], p - uCube[i].xyz), turn(uTurn[i], d), uCube[i].w);
     }
   }
   return s;
@@ -57,13 +62,14 @@ vec3 eye;                // the way to the camera
 vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, float s, vec3 more) {
   float d = length(p); vec3 to = -p / d;
   float face = dot(g, to), sun = max(dot(n, to), 0.0) * smoothstep(0.0, 0.10, face) * s / (1.0 + d * d / ${(AWAY * AWAY).toFixed(1)});
-  vec3 e = uCore * sun, spec = vec3(0.0), r = reflect(-eye, n), F = mix(vec3(0.04), c * 1.6, bare);
+  vec3 core = mix(mix(uFaint, uCore, smoothstep(${STEPS[0]}, ${STEPS[1]}, s)), uFull, smoothstep(${STEPS[1]}, ${STEPS[2]}, s)), e = core * sun, spec = vec3(0.0), r = reflect(-eye, n), F = mix(vec3(0.04), c * 1.6, bare);
   float nv = clamp(dot(n, eye), 0.0, 1.0), tight = mix(26.0, 5.0, rough);
   F += (1.0 - F) * 0.35 * pow(1.0 - nv, 5.0) * (1.0 - rough);
-  vec3 h = normalize(eye + to); float nh = max(dot(n, h), 0.0), k = rough + 0.12, a2 = k * k * k * k, dd = nh * nh * (a2 - 1.0) + 1.0;
-  spec += uCore * sun * F * a2 / (dd * dd) * 0.16;
-  // The dark: a deep blue, a little paler on what faces the way the eye came.
+  vec3 h = eye + to; h /= max(length(h), 1e-4); float nh = max(dot(n, h), 0.0), k = rough + 0.12, a2 = k * k * k * k, dd = nh * nh * (a2 - 1.0) + 1.0;
+  spec += core * sun * smoothstep(0.15, 0.8, s) * F * a2 / (dd * dd) * 0.16; // and no glint of a core that does not show from there: it is a blob of light with nothing to explain it
+  // The dark: a cold steel, a little paler on what faces the way the eye came.
   e += uAmbient * ao * (0.70 + 0.30 * n.y * n.y + 0.25 * nv);
+  spec += uAmbient * F * (0.30 + 0.75 * pow(1.0 - nv, 3.0)) * (1.0 - 0.5 * rough); // and off bare metal, more the flatter you look along it
   // The gates and the tubes round their walls: each lights its own end of the room and no more.
   float end = p.z < 0.0 ? -1.0 : 1.0; vec3 neon = uNeon[p.z < 0.0 ? 0 : 1];
   vec3 at = vec3(clamp(p.x, -24.0, 24.0), clamp(p.y, -13.0, 13.0), end * (uH + 1.5)) - p; float d2 = dot(at, at), l = sqrt(d2);
@@ -92,10 +98,29 @@ vec3 cracks(int f, vec2 q, vec3 n, vec3 g, vec3 T, vec3 B) {
   return uHeart * e;
 }
 
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/**
+ * What a bare plate has on it up close, at q metres over its face: seams, dealt over a grid of ${SEAM} m, with a row of
+ * rivets down one side. x how much to darken, y how pale a rivet, zw which way it leans.
+ */
+vec4 seams(vec2 q, float w) {
+  vec4 o = vec4(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 c = k == 0 ? q : q.yx, g = c / ${SEAM}; float at = floor(g.x + 0.5);
+    if (hash(vec2(at, floor(g.y)) + (k == 0 ? 7.0 : 91.0)) < 0.60) continue;
+    float x = c.x - at * ${SEAM}, l = smoothstep(0.009 + w, 0.009 - w, abs(x));
+    vec2 r = vec2(x - 0.085, (fract(c.y / 0.275) - 0.5) * 0.275); float d = length(r), top = smoothstep(0.019 + w, 0.019 - w, d), rim = smoothstep(0.030 + w, 0.024, d) - top;
+    vec2 lean = vec2(-sign(x) * smoothstep(0.034, 0.012, abs(x)) * 0.35, 0.0) + r / 0.019 * top * 0.55;
+    float lip = smoothstep(0.012, 0.018, -x) * smoothstep(0.034 + w, 0.026, -x);
+    o += vec4(l * 0.85 + max(rim, 0.0) * 0.45, top + lip * 0.35, k == 0 ? lean : lean.yx);
+  }
+  return o;
+}
+
 void main() {
   vec3 g = normalize(vN), T = normalize(vT), B = normalize(vB), normal = g, col;
   eye = cameraPosition - vW; float dist = length(eye); eye /= dist;
-  vec2 fine = fwidth(vLoc.xy); px = 0.012 + 0.6 * length(fwidth(vW));
+  vec2 wx = dFdx(vLoc.xy), wy = dFdy(vLoc.xy), fine = abs(wx) + abs(wy); vec3 px_ = dFdx(vW), py_ = dFdy(vW); px = 0.012 + 0.6 * length(fwidth(vW));
   vec4 diffuseColor = vec4(1.0); float metalnessFactor = 0.0, roughnessFactor = 0.7;
   float s = vSec.w < -0.5 ? corelight(vW + g * 0.01) : 0.0;
   vec3 neon = vVar.w > 1.5 ? uHeart : uNeon[vVar.w > 0.5 ? 1 : 0];
@@ -123,6 +148,7 @@ void main() {
         // The core's: white at the bottom, and up its sides the violet of it, less and less to the lip.
         float hot = t == to.z ? 1.0 - 0.14 * smoothstep(0.2, 1.0, max(abs(q.y) / w, abs(q.x) / half_)) : 0.86 * pow(1.0 - k, 0.9);
         col = mix(uHeart * (0.10 + 1.15 * hot), vec3(0.90, 0.84, 1.0), smoothstep(0.45, 0.95, hot)) * vVar.z * (0.70 + 0.20 * G.a);
+        col *= 1.0 - 0.38 * smoothstep(0.55, 1.0, -d.z); // looked straight down into it is a screenful, with your crosshair on it
       } else {
         // The lamp along its floor, and what that puts on its sides.
         if (t == to.z) lamp = smoothstep(0.15 + f, 0.13 - f, abs(q.y)) * step(abs(q.x), half_ - 0.12) * step(0.01, vVar.z);
@@ -153,6 +179,28 @@ void main() {
 #endif
   {
     ${SURFACE}
+#ifdef ST_STENCIL
+    diffuseColor = vec4(kB.rgb, kB.a * (0.55 + 0.40 * smoothstep(0.30, 0.55, gN.a))); // kept up: a number is no use worn off
+#endif
+#ifdef ST_WALL
+    // Within a stone's throw there is more to see on it, and further off it is as calm as ever.
+    float by = smoothstep(15.0, 5.0, dist);
+    if (by > 0.0) {
+      vec4 gC = textureGrad(uGrain, vLoc.yx * 2.1 + 0.37, wx.yx * 2.1, wy.yx * 2.1);
+      diffuseColor.rgb *= 1.0 + (gC.a - 0.5) * 0.55 * by;
+      roughnessFactor = clamp(roughnessFactor + (gC.b - 0.5) * 0.3 * by, 0.16, 1.0);
+      slope += stSlope(gC.rg) * 0.05 * by;
+      if (vLoc.z > 0.5) {
+        vec4 m = seams(vLoc.xy, 0.7 * max(fine.x, fine.y)) * by;
+        diffuseColor.rgb *= 1.0 - min(m.x, 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16), m.y * 0.55);
+        // Its face's own two ways, out of how the picture runs over it.
+        float det = wx.x * wy.y - wx.y * wy.x; det = abs(det) < 1e-12 ? 1e-12 : det;
+        vec3 U = (px_ * wy.y - py_ * wx.y) / det, V = (py_ * wx.x - px_ * wy.x) / det;
+        slope += vec2(dot(U, T), dot(U, B)) * m.z + vec2(dot(V, T), dot(V, B)) * m.w;
+      }
+    }
+#endif
     ${NORMAL}
     vec3 n = normal, c = diffuseColor.rgb * uSteel; float bare = metalnessFactor, rough = roughnessFactor;
     // No ochre in here either, the tape's or the gates'.
@@ -170,7 +218,7 @@ void main() {
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.6;
   // The air: a little of the core's light in all of it, more the nearer the eye's ray goes by the middle.
   vec3 way = -eye; float b = dot(cameraPosition, way), h = sqrt(max(dot(cameraPosition, cameraPosition) - b * b, 0.0) + 180.0);
-  col = mix(col, uAir, 1.0 - exp(-dist * 0.0022)) + uCore * 0.015 * (atan((dist + b) / h) - atan(b / h)) / h;
+  col = mix(col, uAir, 1.0 - exp(-dist * 0.0022)) + uCore * 0.007 * (atan((dist + b) / h) - atan(b / h)) / h;
   gl_FragColor = vec4(col, diffuseColor.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -195,22 +243,37 @@ export function crackTexture() {
   return t
 }
 
-const PX = 80
-let faces = null
-/** What it throws which way (core.js lantern), painted once and kept: it is the same core every time. */
+// GL's own six faces, and for each which of the core's it is and which way that one's sides run on it.
+const SIDES = [[1, -1, -1], [0, 1, -1], [3, 1, 1], [2, 1, -1], [5, 1, -1], [4, -1, -1]]
+const PX = 512, TIMES = 16
+/**
+ * What it throws which way (core.js lantern): its faces as they are, for that is what a cube map is of, bright where they are
+ * cracked. Drawn over and over, each a little to one side, for a light has a size. That is wider than a
+ * fin, so those do not show.
+ */
 export function* lanternTexture() {
-  if (!faces) {
-    const made = []
-    // GL's own six, and which way each one's rows and columns run.
-    for (const at of [(a, b) => [1, -b, -a], (a, b) => [-1, -b, a], (a, b) => [a, 1, b], (a, b) => [a, -1, -b], (a, b) => [a, -b, 1], (a, b) => [-a, -b, -1]]) {
-      const d = new Uint8Array(PX * PX)
-      for (let j = 0; j < PX; j++) for (let i = 0; i < PX; i++) d[j * PX + i] = 255 * lantern(...at((i + 0.5) / PX * 2 - 1, (j + 0.5) / PX * 2 - 1))
-      made.push(d)
-      yield
+  const faces = [], S = PX / (2 * HALF)
+  for (const [f, su, sv] of SIDES) {
+    const c = document.createElement('canvas'), g = (c.width = c.height = PX, c.getContext('2d'))
+    g.fillStyle = '#000'; g.fillRect(0, 0, PX, PX)
+    const open = new Path2D()
+    for (const [u0, v0, u1, v1, w0, w1] of CRACKS[f]) {
+      const L = Math.hypot(u1 - u0, v1 - v0), t = [(u1 - u0) / L, (v1 - v0) / L]
+      for (const [i, [d, w]] of [[0, -w0], [L, -w1], [L, w1], [0, w0]].entries()) { // all wound one way, or two that lap make a hole
+        open[i ? 'lineTo' : 'moveTo'](PX / 2 + su * S * (u0 + t[0] * d - t[1] * w), PX / 2 + sv * S * (v0 + t[1] * d + t[0] * w))
+      }
+      open.closePath()
     }
-    faces = made
+    g.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < TIMES; i++) {
+      const r = BLUR * 1.15 * Math.sqrt((i + 0.5) / TIMES) * S, a = i * 2.39996
+      g.setTransform(1, 0, 0, 1, Math.cos(a) * r, Math.sin(a) * r)
+      g.fillStyle = `rgba(255,255,255,${1 / TIMES})`; g.fill(open)
+    }
+    faces.push(c)
+    yield
   }
-  const t = new THREE.CubeTexture(faces.map(d => new THREE.DataTexture(d, PX, PX, THREE.RedFormat)))
-  Object.assign(t, { format: THREE.RedFormat, type: THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true })
+  const t = new THREE.CubeTexture(faces)
+  Object.assign(t, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true })
   return t
 }

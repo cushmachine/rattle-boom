@@ -9,7 +9,7 @@ import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
 import { Chamber } from './chamber.js'
 import { dressLow } from './chamber-low.js'
-import { coreLight, lantern } from './core.js'
+import { gets } from './core.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -127,8 +127,8 @@ export class World {
   /** BIG STAR's: the light is the core, the first of the blocks, and it gets out by the cracks (core.js). */
   _reactorShade() {
     const [core, ...blocks] = this.blocks, back = core.q.clone().invert(), v = new THREE.Vector3(), [{ w, h }] = this.gates
-    const out = (x, y, z) => { v.set(x, y, z).applyQuaternion(back); return coreLight(v.x, v.y, v.z) * (0.58 + 0.42 * lantern(v.x, v.y, v.z)) }
-    return new Shade({ core: { ...core, out }, blocks, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.06, 0.96, 1.18] })
+    const out = (x, y, z) => { v.set(x, y, z).applyQuaternion(back); return gets(v.x, v.y, v.z) }
+    return new Shade({ core: { ...core, out }, blocks, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.04, 0.99, 1.12] })
   }
 
   /**
@@ -317,10 +317,11 @@ export class World {
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false })
       ))
 
-      // Four bars, so it reads as a doorway rather than a poster.
+      // Four bars, so it reads as a doorway rather than a poster. The two along it
+      // have the corners, and the others stop at them.
       const bar = neonMaterial(color)
-      for (const [w, h, x, y] of [[W, 2.4, 0, T / 2], [W, 2.4, 0, -T / 2],
-                                  [2.4, T, W / 2, 0], [2.4, T, -W / 2, 0]]) {
+      for (const [w, h, x, y] of [[W + 2.4, 2.4, 0, T / 2], [W + 2.4, 2.4, 0, -T / 2],
+                                  [2.4, T - 2.4, W / 2, 0], [2.4, T - 2.4, -W / 2, 0]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bar)
         m.position.set(x, y, 0.4)
         g.add(m)
@@ -533,7 +534,7 @@ export class World {
     const pale = [0, 0.10, 0.22, 0.16, 0.75, 0.9, 0.7, 0.85, 0.06, 0.5, 0.42, 0] // out from the planet
     for (let i = 0; i < at.count; i++) { c.set(0x343f78).multiplyScalar(pale[Math.round((Math.hypot(at.getX(i), at.getY(i)) / r - 1.26) / 0.66 * 11)]); col.push(c.r, c.g, c.b) }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-    const rings = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
+    const rings = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
     rings.position.copy(planet.position)
     rings.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis)
     this.scene.add(rings)
@@ -760,7 +761,7 @@ export class World {
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
     })
-    if (CFG.chamber) { edgeMat.color.set(0x8f84d8); edgeMat.opacity = 0.14 }
+    if (CFG.chamber) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
     this._rockMat = rockMat // the sniper stones (_stones) are the same stone
     this._edgeMat = edgeMat
 

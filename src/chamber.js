@@ -5,10 +5,10 @@ import { Station, Flat, V, sheetUv } from './station.js'
 import { SHEET } from './station-art.js'
 import { Frame } from './yard.js'
 import { axisOf } from './quarry.js'
-import { CHAMBER_ART, PARTS } from './chamber-art.js'
+import { CHAMBER_ART, FIGURE, FIRST, PARTS } from './chamber-art.js'
 import { chamberMaterial, crackTexture, lanternTexture } from './chamber-mat.js'
 import { shafts } from './chamber-low.js'
-import { CRACKS, DARK, HALF, HEART, LIGHT, R } from './core.js'
+import { CRACKS, DARK, FAINT, FULL, HALF, HEART, LIGHT, R, fins } from './core.js'
 
 // BIG STAR, dressed (the high look, src/gfx.js): a reactor, and you are inside it.
 // The big star is the core, black armour cracked open (src/core.js), and it is what
@@ -27,11 +27,44 @@ const across = axis => [axis === 0 ? V(0, 0, 1) : V(1, 0, 0), axis === 1 ? V(0, 
 // Half a gate across and up, as World._room says, and the size of its fittings: TORUS's are 1.
 const GATE = { w: 29, h: 18, k: 2.2 }
 
+const ROUND = 72                    // sides to a ring, whatever it is made of: two of them side by side must not cross
+const WELL = 40                     // and to a well
+const FITTINGS = ['tag', 'grip', 'port', 'grid']
+
+/** A Frame that finds out for itself what stands in the light of what is put on it. */
+class Lit extends Frame {
+  /** `who(points)`: the cubes. */
+  constructor(middle, who = null) { super(middle); this.who = who }
+  quad(pts, n, uvs, at, vary) {
+    if (!at) { const told = { sec: [...this.who(pts), 0, -1], loc: [0, 0, 0, 0] }; at = () => told }
+    super.quad(pts, n, uvs, at, vary)
+  }
+}
+
+/** Does a box on a face touch what is `full`? { c, r0, r1 }: a ring. { a, b, w }: a stretch, w either side of its line. */
+function touches(x0, y0, x1, y1, o) {
+  if (o.c) {
+    const d = (f) => Math.hypot(f(x0 - o.c[0], o.c[0] - x1), f(y0 - o.c[1], o.c[1] - y1))
+    return d((p, q) => Math.max(p, q, 0)) < o.r1 && d((p, q) => Math.max(-p, -q)) > o.r0
+  }
+  const L = Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1]), t = [(o.b[0] - o.a[0]) / L, (o.b[1] - o.a[1]) / L]
+  const box = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], band = [o.a, o.b].flatMap(p => [-o.w, o.w].map(e => [p[0] - t[1] * e, p[1] + t[0] * e]))
+  return [[1, 0], [0, 1], t, [-t[1], t[0]]].every(([x, y]) => {
+    const [p, q] = [box, band].map(l => l.map(c => c[0] * x + c[1] * y))
+    return Math.max(...p) > Math.min(...q) && Math.max(...q) > Math.min(...p)
+  })
+}
+
 /** A flat piece of the room, or of a block: where a point on it is, and what is laid there. */
 class Face {
   /** `o`: its middle, two sides, which way it looks. `who(points)`: the cubes in its light. `core`: which face of the core it is. */
-  constructor(room, sheet, over, { o, u, v, n, who, core = -1 }) { Object.assign(this, { room, sheet, over, o, u, v, n, who, core }) }
+  constructor(room, sheet, over, { o, u, v, n, who, core = -1 }) { Object.assign(this, { room, sheet, over, o, u, v, n, who, core, full: [] }) }
   at(a, b, h = 0) { return this.o.clone().addScaledVector(this.u, a).addScaledVector(this.v, b).addScaledVector(this.n, h) }
+
+  /** Is there nothing laid from (x0, y0) to (x1, y1), nor within `m` of it? */
+  clear(x0, y0, x1, y1, m = 0.12) { return !this.full.some(o => touches(x0 - m, y0 - m, x1 + m, y1 + m, o)) }
+  /** From now on there is. */
+  fill(x0, y0, x1, y1) { this.full.push({ a: [x0, (y0 + y1) / 2], b: [x1, (y0 + y1) / 2], w: Math.abs(y1 - y0) / 2 }) }
 
   /** What the shader is told of a piece with these corners: `kind`, and a list of what is at each. */
   _put(sheet, pts, uvs, kind, locs, vary) {
@@ -41,9 +74,22 @@ class Face {
     sheet.quad(pts, this.n, uvs, p => ({ sec, loc: locs[i = pts.indexOf(p)] }), vary)
   }
 
-  /** A part of the sheet over four corners, [a, b] each, `h` up. */
-  part(name, c, { turn = 0, flip = false, cut = 1, tone = 1, rough = 0, h = 0, over = h > 0 } = {}) {
-    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), sheetUv(PARTS[name], turn, flip, cut), 0, c.map(([a, b]) => [a, b, 0, 0]), [tone, rough, 0, this.room.rng()])
+  /**
+   * A part of the sheet over four corners, [a, b] each, `h` up. `span`: how much of its length, from and to.
+   * `near`: it is a bare plate, and up close the shader has seams and rivets for it.
+   */
+  part(name, c, { turn = 0, flip = false, cut = 1, tone = 1, rough = 0, h = 0, over = h > 0, span: [s0, s1] = [0, 1], id = this.room.rng(), near = 0 } = {}) {
+    const [A, B, C, D] = sheetUv(PARTS[name], turn, flip, cut), mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+    const uv = [mix(A, B, s0), mix(A, B, s1), mix(D, C, s1), mix(D, C, s0)]
+    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), uv, 0, c.map(([a, b]) => [a, b, near, 0]), [tone, rough, 0, id])
+  }
+  /** One of a fitting's own, `w` by `h` round (x, y), if there is nothing there. */
+  fit(name, x, y, w, h, o) {
+    const box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]
+    if (!this.clear(...box)) return false
+    this.fill(...box)
+    this.rect(name, ...box, { h: UP, ...o })
+    return true
   }
   rect(name, a0, b0, a1, b1, o) { this.part(name, [[a0, b0], [a1, b0], [a1, b1], [a0, b1]], o) }
 
@@ -51,18 +97,21 @@ class Face {
   run(name, [x0, y0], [x1, y1], off, w, o = {}) {
     const L = Math.hypot(x1 - x0, y1 - y0), t = [(x1 - x0) / L, (y1 - y0) / L], s = [-t[1], t[0]], n = Math.max(1, Math.round(L / (4 * w))), cut = Math.min(1, L / n / (4 * w))
     const q = (d, e) => [x0 + t[0] * d + s[0] * e, y0 + t[1] * d + s[1] * e]
+    this.full.push({ a: q(0, off + w / 2), b: q(L, off + w / 2), w: w / 2 })
     for (let i = 0; i < n; i++) { const [a, b] = [L * i / n, L * (i + 1) / n]; this.part(name, [q(a, off), q(b, off), q(b, off + w), q(a, off + w)], { h: UP, ...o, cut }) }
   }
 
-  /** The same round a ring, r to r + w out from the middle c. */
-  hoop(name, [cx, cy], r, w, n, o = {}) {
-    const q = (k, e) => { const a = k / n * 2 * Math.PI; return [cx + Math.cos(a) * e, cy + Math.sin(a) * e] }, cut = Math.min(1, 2 * Math.PI * r / n / (4 * w))
-    for (let i = 0; i < n; i++) this.part(name, [q(i, r), q(i + 1, r), q(i + 1, r + w), q(i, r + w)], { h: UP, ...o, cut })
+  /** The same round a ring, r to r + w out from the middle c, in n pieces of so many `sides` between them. */
+  hoop(name, c, r, w, n, o = {}, sides = ROUND) {
+    const q = (k, e) => { const a = k / sides * 2 * Math.PI; return [c[0] + Math.cos(a) * e, c[1] + Math.sin(a) * e] }, cut = Math.min(1, 2 * Math.PI * r / n / (4 * w)), m = sides / n
+    this.full.push({ c, r0: r * Math.cos(Math.PI / sides), r1: r + w })
+    for (let i = 0; i < n; i++) { const id = this.room.rng(); for (let j = 0; j < m; j++) { const k = i * m + j; this.part(name, [q(k, r), q(k + 1, r), q(k + 1, r + w), q(k, r + w)], { h: UP, ...o, cut, id, span: [j / m, (j + 1) / m] }) } }
   }
 
   /** What is let in along a line: half as wide as w0 at one end and w1 at the other, `deep`, with fins across it every `pitch`. */
   trench([x0, y0], [x1, y1], w0, w1, { deep = 0.8, pitch = 1.65, fin = 0.16, glow = 0, lamp = 0, h = UP } = {}) {
     const L = Math.hypot(x1 - x0, y1 - y0), t = [(x1 - x0) / L, (y1 - y0) / L], s = [-t[1], t[0]], parts = Math.ceil(L / 14), each = L / Math.max(1, Math.round(L / pitch))
+    this.full.push({ a: [x0, y0], b: [x1, y1], w: Math.max(w0, w1) })
     for (let i = 0; i < parts; i++) {
       const [a, b] = [L * i / parts, L * (i + 1) / parts], wide = d => w0 + (w1 - w0) * d / L, c = [[a, -wide(a)], [b, -wide(b)], [b, wide(b)], [a, wide(a)]]
       this._put(this.over, c.map(([d, e]) => this.at(x0 + t[0] * d + s[0] * e, y0 + t[1] * d + s[1] * e, h)), [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => [(i ? b : a) / SHEET, j * 2 * w0 / SHEET]), 1, c.map(([d, e]) => [d, e, wide(d), deep]), [each, fin, glow, lamp])
@@ -71,16 +120,18 @@ class Face {
 
   /** And round a ring, from angle a0 to a1. */
   moat([cx, cy], r, w, a0, a1, { deep = 0.8, pitch = 1.65, fin = 0.16, glow = 0, lamp = 0, h = UP } = {}) {
-    const n = Math.max(4, Math.round((a1 - a0) / (2 * Math.PI) * 72)), L = r * (a1 - a0), each = L / Math.round(L / pitch)
+    const n = Math.max(4, Math.round((a1 - a0) / (2 * Math.PI) * ROUND)), L = r * (a1 - a0), each = L / Math.round(L / pitch)
+    this.full.push({ c: [cx, cy], r0: r - w, r1: r + w })
     for (let i = 0; i < n; i++) {
       const [p, q] = [a0 + (a1 - a0) * i / n, a0 + (a1 - a0) * (i + 1) / n], c = [[p, -w], [q, -w], [q, w], [p, w]]
       this._put(this.over, c.map(([a, e]) => this.at(cx + Math.cos(a) * (r - e), cy + Math.sin(a) * (r - e), h)), c.map(([a, e]) => [a * r / SHEET, e / SHEET]), 1, c.map(([a, e]) => [(a - a0) * r, e, w, deep]), [each, fin, glow, lamp])
     }
   }
 
-  /** A round well under a grating. */
+  /** A round well under a grating. Its rim is a hoop of WELL sides. */
   well([cx, cy], r, deep, { glow = 0, lamp = 0, h = UP } = {}) {
-    const n = 40, q = k => [Math.cos(k / n * 2 * Math.PI) * r, Math.sin(k / n * 2 * Math.PI) * r]
+    this.full.push({ c: [cx, cy], r0: -1, r1: r })
+    const n = WELL, q = k => [Math.cos(k / n * 2 * Math.PI) * r, Math.sin(k / n * 2 * Math.PI) * r]
     for (let i = 0; i < n; i += 2) {
       const c = [[0, 0], q(i), q(i + 1), q(i + 2)]
       this._put(this.over, c.map(([a, b]) => this.at(cx + a, cy + b, h)), c.map(([a, b]) => [a / SHEET, b / SHEET]), 2, c.map(([a, b]) => [a, b, r * Math.cos(Math.PI / n), deep]), [1, 0, glow, lamp])
@@ -92,8 +143,8 @@ export class Chamber extends Station {
   constructor(world) {
     const lamp = new THREE.Color(LAMP), white = new THREE.Color(0xffffff)
     super(world, CHAMBER_ART, {
-      near: 30, far: 420, haze: [[0.010, 0.011, 0.024], [0.010, 0.011, 0.024]],
-      hemi: new THREE.Color(0x4a4a86), key: lamp.clone().lerp(white, 0.55), rim: lamp, rimLight: 0.8,
+      near: 30, far: 420, haze: [[0.008, 0.013, 0.018], [0.008, 0.013, 0.018]],
+      hemi: new THREE.Color(0x3f5a72), key: lamp.clone().lerp(white, 0.55), rim: lamp, rimLight: 0.8,
     })
     const H = this.H = CFG.roomHalf, v = value => ({ value })
     this.wears.uAmber.set(0, 1)
@@ -106,8 +157,8 @@ export class Chamber extends Station {
     this.targets.push(this.cracks)
     this.light = {
       uA: v(null), uB: v(null), uGrain: v(null), uCracks: v(this.cracks), uLantern: v(null), uCoreTurn: v(null), uCube: v(null), uTurn: v(null), uH: v(H), uCarry: v(new THREE.Vector4()),
-      uCore: v(new THREE.Color(...LIGHT)), uHeart: v(new THREE.Color(...HEART)),
-      uAmbient: v(new THREE.Color(...DARK)), uSteel: v(new THREE.Color(0.74, 0.78, 0.86)), uAir: v(new THREE.Color(0.0045, 0.0055, 0.014)),
+      uFaint: v(new THREE.Color(...FAINT)), uCore: v(new THREE.Color(...LIGHT)), uFull: v(new THREE.Color(...FULL)), uHeart: v(new THREE.Color(...HEART)),
+      uAmbient: v(new THREE.Color(...DARK)), uSteel: v(new THREE.Color(0.86, 0.86, 0.86)), uAir: v(new THREE.Color(0.0035, 0.0070, 0.0100)),
       uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))),
     }
   }
@@ -145,12 +196,13 @@ export class Chamber extends Station {
     const mat = make('WALL', false), laid = make('WALL', false) // one program: the second is for what lies over the first
     Object.assign(laid, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     const show = (sheet, m) => { if (!sheet.pos.length) return; const o = new THREE.Mesh(sheet.geometry(), m); o.position.copy(sheet.middle); this.scene.add(o) }
-    this.stencils = new Frame(V(0, 0, 0))
+    this.stencils = new Lit(V(0, 0, 0))
     this.lit = [new Flat(), new Flat()]
     for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) {
-      const n = axisOf(axis).multiplyScalar(-s), o = n.clone().multiplyScalar(-this.H), sheet = new Frame(o), over = new Frame(o)
+      const n = axisOf(axis).multiplyScalar(-s), o = n.clone().multiplyScalar(-this.H), who = p => this._who(p, -1), sheet = new Lit(o, who), over = new Frame(o)
       const u = axis === 2 ? V(1, 0, 0) : V(0, 0, 1), v = axis === 1 ? V(1, 0, 0) : V(0, 1, 0)
-      const f = new Face(this, sheet, over, { o, u, v, n, who: p => this._who(p, -1) })
+      const f = new Face(this, sheet, over, { o, u, v, n, who })
+      this.stencils.who = who
       axis === 2 ? this._gateWall(f, this.doors[s < 0 ? 0 : 1]) : this._wall(f, axis * 2 + (s > 0 ? 1 : 0))
       show(sheet, mat); show(over, laid)
       yield
@@ -172,22 +224,29 @@ export class Chamber extends Station {
 
   // ----------------------------------------------------------------- the walls
 
-  /** Plates over the whole of a wall, bays of two by two: most of them one great slab, or four with nothing on them. */
+  /**
+   * Plates over the whole of a wall, bays of two by two: most of them one great slab, or four with nothing
+   * on them. What is on the rest is put only where nothing else is, so this comes last.
+   */
   _plates(f, open = () => false) {
     const { H, rng } = this, N = 10, step = 2 * H / N, r = step / 2
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const a = -H + i * step, b = -H + j * step, x = rng(), tone = 0.80 + 0.36 * rng(), o = () => ({ tone: tone * (0.94 + 0.12 * rng()), rough: (rng() - 0.5) * 0.14, turn: rng() * 4 | 0, flip: rng() < 0.5 })
+      const a = -H + i * step, b = -H + j * step, x = rng(), tone = 0.80 + 0.36 * rng(), o = () => ({ tone: tone * (0.94 + 0.12 * rng()), rough: (rng() - 0.5) * 0.14, turn: rng() * 4 | 0, flip: rng() < 0.5, near: 1 })
       if (open(a, b, step)) continue
-      if (x < 0.42) { f.rect(rng() < 0.7 ? 'slab' : 'lap', a, b, a + step, b + step, o()); continue }
-      const odd = x > 0.80 ? rng() * 4 | 0 : -1
-      for (let k = 0; k < 4; k++) {
-        const c = a + (k & 1) * r, d = b + (k >> 1) * r
-        if (k !== odd) { f.rect(rng() < 0.7 ? 'slab' : 'lap', c, d, c + r, d + r, o()); continue }
-        const y = rng()
-        if (y < 0.45) for (const z of [0, 1]) f.rect('louvre', c, d + z * r / 2, c + r, d + (z + 1) * r / 2, { ...o(), turn: 0 })
-        else if (y < 0.65) f.rect('boss', c, d, c + r, d + r, o())
-        else { f.rect('slab', c, d, c + r, d + r, o()); f.rect('hatch', c + r * 0.55, d + r * 0.10, c + r * 0.95, d + r * 0.50, { tone, h: UP }) }
+      const slab = (...box) => f.rect(rng() < 0.7 ? 'slab' : 'lap', ...box, o())
+      if (x < 0.42) slab(a, b, a + step, b + step)
+      else {
+        const odd = x > 0.72 ? rng() * 4 | 0 : -1
+        for (let k = 0; k < 4; k++) {
+          const c = a + (k & 1) * r, d = b + (k >> 1) * r, y = rng(), flush = k === odd && y < 0.65 && f.clear(c, d, c + r, d + r)
+          if (!flush) { slab(c, d, c + r, d + r); if (k === odd) f.fit('hatch', c + r * 0.72, d + r * 0.30, r * 0.4, r * 0.4, { tone }); continue }
+          f.fill(c, d, c + r, d + r)
+          if (y < 0.45) for (const z of [0, 1]) f.rect('louvre', c, d + z * r / 2, c + r, d + (z + 1) * r / 2, { ...o(), near: 0, turn: 0 })
+          else f.rect('boss', c, d, c + r, d + r, { ...o(), near: 0 })
+        }
       }
+      // By a seam here and there, something for a hand.
+      for (let k = 0; k < 4; k++) if (rng() < 0.5) f.fit(FITTINGS[rng() * 4 | 0], a + (k & 1) * r + 1.05, b + (k >> 1) * r + (rng() < 0.5 ? 1.05 : r - 1.05), 0.82, 0.82, { tone: tone * 1.1 })
     }
   }
 
@@ -200,7 +259,6 @@ export class Chamber extends Station {
   /** One of the four long walls: u runs from cyan's end to amber's. */
   _wall(f, k) {
     const { H } = this, E = H - 0.6
-    this._plates(f)
     // The room's own ribs, one at each end of it, a hoop round all four walls with that gate's light in the middle of each side.
     for (const [s, lamp] of [[-1, 0], [1, 1]]) {
       const x = s * 48
@@ -209,33 +267,38 @@ export class Chamber extends Station {
     }
     if (k === 0) { // rings
       f.moat([0, 0], 37, 0.95, 0, 2 * Math.PI, { deep: 1.3, pitch: 3.2, fin: 0.3 })
-      for (const [r, w] of [[37.95, 2.2], [33.85, 2.2]]) f.hoop('band', [0, 0], r, w, 48, { tone: 1.3 })
+      for (const [r, w] of [[37.95, 2.2], [33.85, 2.2]]) f.hoop('band', [0, 0], r, w, 36, { tone: 1.3 })
       f.moat([0, 0], 17, 0.7, 0, 2 * Math.PI, { deep: 1.0, pitch: 2.4, fin: 0.2 })
-      f.hoop('chord', [0, 0], 17.7, 1.4, 40, { tone: 1.2 }); f.hoop('chord', [0, 0], 14.9, 1.4, 36, { tone: 1.2 })
+      f.hoop('chord', [0, 0], 17.7, 1.4, 24, { tone: 1.2 }); f.hoop('chord', [0, 0], 14.9, 1.4, 18, { tone: 1.2 })
       for (let i = 0; i < 6; i++) { const a = (i + 0.5) * Math.PI / 3, c = Math.cos(a), d = Math.sin(a); this._rib(f, [c * 19.2, d * 19.2], [c * 33.7, d * 33.7], 0.5, 1.2, { deep: 0.7 }) }
-      f.well([0, 0], 6.5, 5); f.hoop('band', [0, 0], 6.5, 1.8, 24, { tone: 1.2 })
+      f.well([0, 0], 6.5, 5); f.hoop('band', [0, 0], 6.5, 1.8, 8, { tone: 1.2 }, WELL)
     } else if (k === 1) { // ducts
       for (let i = -3; i <= 3; i++) this._rib(f, [i * 11.6, -E], [i * 11.6, E], 1.35, i % 2 ? 0.8 : 1.6, { deep: 1.7, pitch: 6.6, fin: 0.5 }, i % 2 ? 0.8 : 1.25)
     } else if (k === 2) { // wells
       for (const a of [-29, 0, 29]) for (const b of [-36, 0, 36]) {
-        f.well([a, b], 7.2, 7); f.hoop('band', [a, b], 7.2, 2.0, 24, { tone: 1.25 })
+        f.well([a, b], 7.2, 7); f.hoop('band', [a, b], 7.2, 2.0, 8, { tone: 1.25 }, WELL)
       }
     } else { // a cross
       for (const s of [-1, 1]) for (const t of [-1, 1]) this._rib(f, [s * 8, t * 11], [s * 42.2, t * 57.6], 0.95, 2.2, { deep: 1.2, pitch: 3.2, fin: 0.3 }, 1.25)
-      f.hoop('band', [0, 0], 9.5, 3.4, 32, { tone: 1.3 }); f.moat([0, 0], 8.8, 0.7, 0, 2 * Math.PI, { deep: 0.9 })
+      f.hoop('band', [0, 0], 9.5, 3.4, 8, { tone: 1.3 }); f.moat([0, 0], 8.8, 0.7, 0, 2 * Math.PI, { deep: 0.9 })
     }
-    const at = this._at(f)
-    for (const s of [-1, 1]) this._number(k, f.at(s * 57, -s * 52, 0.05), f.v, f.n, 9, at)
+    // Its number, twice, a third of the way in from the ends of it: across the strip outside the ribs.
+    for (const s of [-1, 1]) {
+      const [x, y, w, h] = [s * 57.6, -s * 52, 4.2, 5.6], up = f.v, right = up.clone().cross(f.n), m = f.at(x, y, 0.05)
+      f.fill(x - w - 0.5, y - h - 0.5, x + w + 0.5, y + h + 0.5)
+      this.stencils.quad([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => m.clone().addScaledVector(right, a * w).addScaledVector(up, b * h)), f.n,
+        [[k, 'v0'], [k + 1, 'v0'], [k + 1, 'v1'], [k, 'v1']].map(([i, v]) => [i * FIGURE.w, FIGURE[v]]))
+    }
+    this._plates(f)
   }
-
-  /** What a stencil or a gate's own metal is told: plain, and nothing in its light. */
-  _at(f) { const told = { sec: [0, 0, 0, -1], loc: [0, 0, 0, 0] }; return () => told }
 
   _gateWall(f, { pos, normal, color }) {
     const { H } = this, { w, h, k } = GATE, r = normal.clone().negate(), t = V(1, 0, 0), c = r.clone().multiplyScalar(H), step = 2 * H / 10
     const out = [Math.ceil((w + 0.55 * k) / step) * step, Math.ceil((h + 0.55 * k) / step) * step]
+    // Four braces from its corners to the room's.
+    for (const s of [-1, 1]) for (const q of [-1, 1]) this._rib(f, [s * (out[0] + 1.5), q * (out[1] + 1.5)], [s * 62, q * 62], 0.7, 1.8, { deep: 0.9, pitch: 2.4, fin: 0.22 }, 1.2)
     this._plates(f, (a, b) => a >= -out[0] - 0.1 && a + step <= out[0] + 0.1 && b >= -out[1] - 0.1 && b + step <= out[1] + 0.1)
-    this._gate(f.sheet, this._at(f), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, w / k, h / k, color, k, 0.05)
+    this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, w / k, h / k, color, k, 0.05)
     // Heavy plate from the gate's frame out to the first whole bay.
     const [a, b] = [w + 0.5 * k, h + 0.5 * k]
     for (const s of [-1, 1]) {
@@ -243,8 +306,6 @@ export class Chamber extends Station {
       if (out[1] > b) lay(-out[0], out[0], ...(s < 0 ? [-out[1], -b] : [b, out[1]]), false)
       if (out[0] > a) lay(...(s < 0 ? [-out[0], -a] : [a, out[0]]), -b, b, true)
     }
-    // Four braces from its corners to the room's.
-    for (const s of [-1, 1]) for (const q of [-1, 1]) this._rib(f, [s * (out[0] + 1.5), q * (out[1] + 1.5)], [s * 62, q * 62], 0.7, 1.8, { deep: 0.9, pitch: 2.4, fin: 0.22 }, 1.2)
   }
 
   /** The inside corners of the room, filled as far as a body cannot get. The ones round a gate's wall carry its light. */
@@ -279,12 +340,47 @@ export class Chamber extends Station {
     this._faces(sheet, over, b, -1, true).forEach((f, k) => {
       for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) f.rect(rng() < 0.6 ? 'slab' : 'lap', -F + i * step, -F + j * step, -F + (i + 1) * step, -F + (j + 1) * step, { tone: 0.72 + 0.3 * rng(), turn: rng() * 4 | 0, flip: rng() < 0.5 })
       this._edges(f, HALF, rim, cut, 0.9)
-      for (const [u0, v0, u1, v1, w0, w1] of CRACKS[k]) {
-        const eye = w0 > 2, vent = w0 < 0.35, L = Math.hypot(u1 - u0, v1 - v0), s = [-(v1 - v0) / L, (u1 - u0) / L]
-        f.trench([u0, v0], [u1, v1], w0, w1, { deep: eye ? 1.3 : vent ? 0.6 : 1.3, pitch: eye ? 1.53 : vent ? 7.2 : 1.7, fin: eye ? 0.26 : 0.2, glow: vent ? 0.7 : 1, lamp: 2, h: UP + 0.02 }) // over the lips of the next one, at a corner
-        // Its lips, thick and worn.
-        const lip = vent ? 0.14 : 0.38
-        for (const t of [-1, 1]) f.part('keel', [[u0 + t * s[0] * w0, v0 + t * s[1] * w0], [u1 + t * s[0] * w1, v1 + t * s[1] * w1], [u1 + t * s[0] * (w1 + lip), v1 + t * s[1] * (w1 + lip)], [u0 + t * s[0] * (w0 + lip), v0 + t * s[1] * (w0 + lip)]], { h: UP, tone: 1.3, cut: Math.min(1, L / 8) })
+      for (const [i, c] of CRACKS[k].entries()) { // a hair apart in height: they taper, so where one takes up another they lap by a sliver
+        const [u0, v0, u1, v1, w0, w1] = c, { each, fin } = fins(c), vent = w0 < 0.35
+        f.trench([u0, v0], [u1, v1], w0, w1, { deep: vent ? 0.6 : 1.3, pitch: each, fin, glow: vent ? 0.7 : 1, lamp: 2, h: UP + 0.02 + i % 3 * 0.004 })
+      }
+      this._lips(f, CRACKS[k])
+      for (let i = 0; i < 26; i++) f.fit(FITTINGS[rng() * 4 | 0], (rng() - 0.5) * 35, (rng() - 0.5) * 35, 0.82, 0.82, { tone: 0.95 })
+    })
+  }
+
+  /** The lips of the cracks, thick and worn. Where two would lie over each other, or one over a crack, it is cut short: they are all at one height. */
+  _lips(f, cracks) {
+    const lip = c => c[4] < 0.35 ? 0.14 : 0.38
+    cracks.forEach((c, i) => {
+      const [u0, v0, u1, v1, w0, w1] = c, L = Math.hypot(u1 - u0, v1 - v0), t = [(u1 - u0) / L, (v1 - v0) / L], s = [-t[1], t[0]], l = lip(c)
+      // As [along, across] from, and to: the two sides, and an eye's ends too.
+      const strips = [-1, 1].map(e => d => [[u0 + t[0] * d + e * s[0] * (w0 + (w1 - w0) * d / L), v0 + t[1] * d + e * s[1] * (w0 + (w1 - w0) * d / L)], [e * s[0] * l, e * s[1] * l], L])
+      if (w0 > 2) for (const e of [-1, 1]) strips.push(d => [[(u0 + u1) / 2 + t[0] * e * L / 2 + s[0] * (d - w0 - l), (v0 + v1) / 2 + t[1] * e * L / 2 + s[1] * (d - w0 - l)], [t[0] * e * l, t[1] * e * l], 2 * (w0 + l)])
+      for (const at of strips) {
+        const long = at(0)[2], N = Math.ceil(long / 0.02), bare = d => {
+          const [p, w] = at(d)
+          return cracks.every((o, j) => {
+            if (j === i) return true
+            const X = o[2] - o[0], Y = o[3] - o[1], M = Math.hypot(X, Y), g = j < i ? lip(o) : 0
+            return ![0.05, 0.5, 0.95].some(k => {
+              const x = p[0] + w[0] * k - o[0], y = p[1] + w[1] * k - o[1], a = (x * X + y * Y) / M, b = Math.abs(y * X - x * Y) / M, end = o[4] > 2 ? g : 0
+              return a > -end && a < M + end && b < o[4] + (o[5] - o[4]) * Math.max(0, Math.min(1, a / M)) + g
+            })
+          })
+        }
+        let from = null
+        for (let k = 0; k <= N; k++) {
+          const on = k < N && bare((k + 0.5) * long / N)
+          if (on && from === null) from = k
+          if (on || from === null) continue
+          const [a, b] = [from, k].map(k => k * long / N), [p, w] = at(a), [q, x] = at(b)
+          from = null
+          if (b - a < 0.06) continue
+          f.part('keel', [p, q, [q[0] + x[0], q[1] + x[1]], [p[0] + w[0], p[1] + w[1]]], { h: UP + i % 3 * 0.003, tone: 1.3, cut: Math.min(1, (b - a) / 8) })
+          const m = l / 2, e = w.map(z => z / 2)
+          f.full.push({ a: [p[0] + e[0], p[1] + e[1]], b: [q[0] + e[0], q[1] + e[1]], w: m })
+        }
       }
     })
   }
@@ -308,17 +404,22 @@ export class Chamber extends Station {
 
   // ---------------------------------------------------------------- the blocks
 
-  /** What hangs round it: casks, cased and strapped, each with its number. */
+  /**
+   * What hangs round it: casks, cased and strapped, each with its number. A third of them are cased in
+   * pale ceramic. Of a cask's three pairs of sides one has a lifting eye, one, on the big ones, two
+   * vents, and the last its number, so nothing is over anything.
+   */
   _block(sheet, over, b, i, no) {
-    const { rng } = this, { h } = b, big = h > 4.2, w = big ? 1.1 : 0.8, g = h - w, kind = no % 3
+    const { rng } = this, { h } = b, big = h > 4.2, w = big ? 1.1 : 0.8, g = h - w, kind = no % 3, pale = no % 3 === 1
     this._faces(sheet, over, b, i, false).forEach((f, k) => {
-      this._edges(f, h, w, 0.16, 0.95)
-      const o = { tone: 0.66 + 0.24 * rng(), turn: rng() * 4 | 0 }
-      f.rect('slab', -g, -g, g, g, o)
+      this.stencils.who = f.who
+      this._edges(f, h, w, 0.16, pale ? 1.15 : 0.95)
+      f.rect('slab', -g, -g, g, g, { tone: (pale ? 1.5 : 0.72) + 0.2 * rng(), rough: pale ? 0.12 : 0, turn: rng() * 4 | 0, near: 1 })
       const axis = k >> 1
-      if (kind === axis) { const r = big ? 2.2 : 1.5; f.rect('boss', -r, -r, r, r, { h: UP, tone: 0.95 }) }
-      else if (big && axis === (kind + 1) % 3) for (const s of [-1, 1]) this._rib(f, [s * g * 0.5, -g], [s * g * 0.5, g], 0.4, 0.4, { deep: 0.5, pitch: 1.2 })
-      if (k === (no * 2 + 1) % 6 || k === (no * 2 + 4) % 6) this._number(4 + no % 20, f.at(-g * 0.45, g * 0.5, 0.045), f.v, f.n, h * 0.55, this._at(f))
+      if (kind === axis) { const r = big ? 2.2 : 1.5; f.rect('boss', -r, -r, r, r, { h: UP, tone: 0.95 }); f.fill(-r, -r, r, r) }
+      else if (axis === (kind + 1) % 3) { if (big) for (const s of [-1, 1]) this._rib(f, [s * g * 0.5, -g], [s * g * 0.5, g], 0.4, 0.4, { deep: 0.5, pitch: 1.2 }) }
+      else { this._number(FIRST + no % 18, f.at(0, g * 0.28, 0.045), f.v, f.n, h * 0.62); f.fill(-h * 0.62, g * 0.28 - h * 0.31, h * 0.62, g * 0.28 + h * 0.31) }
+      for (const s of [-1, 1]) if (rng() < 0.7) f.fit(FITTINGS[rng() * 4 | 0], s * (g - 0.75), -g + 0.75, 0.7, 0.7, { tone: pale ? 1.4 : 1 })
     })
   }
 
