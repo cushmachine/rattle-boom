@@ -75,7 +75,7 @@ export class Face {
 
   /** A run of a part along a line `mid` off which it lies `off` to one side and `w` wide, in pieces as long as they are drawn to be. */
   run(name, [x0, y0], [x1, y1], off, w, o = {}) {
-    const L = Math.hypot(x1 - x0, y1 - y0), t = [(x1 - x0) / L, (y1 - y0) / L], s = [-t[1], t[0]], n = Math.max(1, Math.round(L / (4 * w))), cut = Math.min(1, L / n / (4 * w))
+    const L = Math.hypot(x1 - x0, y1 - y0), t = [(x1 - x0) / L, (y1 - y0) / L], s = [-t[1], t[0]], long = this.parts[name][2] / this.parts[name][3] * w, n = Math.max(1, Math.round(L / long)), cut = Math.min(1, L / n / long)
     const q = (d, e) => [x0 + t[0] * d + s[0] * e, y0 + t[1] * d + s[1] * e]
     this.full.push({ a: q(0, off + w / 2), b: q(L, off + w / 2), w: w / 2 })
     for (let i = 0; i < n; i++) { const [a, b] = [L * i / n, L * (i + 1) / n]; this.part(name, [q(a, off), q(b, off), q(b, off + w), q(a, off + w)], { h: UP, ...o, cut }) }
@@ -103,6 +103,11 @@ export class Face {
       const [a, b] = [L * i / parts, L * (i + 1) / parts], wide = d => w0 + (w1 - w0) * d / L, c = [[a, -wide(a)], [b, -wide(b)], [b, wide(b)], [a, wide(a)]]
       this._put(this.over, c.map(([d, e]) => this.at(x0 + t[0] * d + s[0] * e, y0 + t[1] * d + s[1] * e, h)), [[0, 0], [1, 0], [1, 1], [0, 1]].map(([i, j]) => [(i ? b : a) / SHEET, j * 2 * w0 / SHEET]), 1, c.map(([d, e]) => [d, e, wide(d), deep]), [each, fin, glow, lamp])
     }
+  }
+
+  /** The same over four corners of its own, [along, across] each; `at` puts them on the face, w is half its width. */
+  slot(c, at, w, { deep = 0.8, pitch = 1.65, fin = 0.16, glow = 0, lamp = 0, h = UP } = {}) {
+    this._put(this.over, c.map(([d, e]) => this.at(...at(d, e), h)), c.map(([d, e]) => [d / SHEET, e / SHEET]), 1, c.map(([d, e]) => [d, e, w, deep]), [pitch, fin, glow, lamp])
   }
 
   /** And round a ring, from angle a0 to a1. */

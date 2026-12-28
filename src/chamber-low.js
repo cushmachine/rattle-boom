@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, canvas2d } from './world.js'
 import { mulberry32 } from './rng.js'
+import { chartMaterial, lay, srgb, tile } from './chart.js'
 import { AWAY, BETWEEN, CRACKS, DARK, HALF, HEART, R, fins, glow, lantern } from './core.js'
 
 // BIG STAR on the low look: the same reactor as src/chamber.js, under the same light,
@@ -15,7 +16,6 @@ const METAL = [0.080, 0.081, 0.084]                  // what the high look's pla
 const neon = () => [CYAN, AMBER].map(c => new THREE.Color(c).toArray()) // world.js is not up yet as this is read
 const SEEN = 2                                       // what a full chart is worth: eight bits go further on something this dark
 
-const srgb = x => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.min(x, 1) ** (1 / 2.4) - 0.055)
 const across = axis => axis === 0 ? [2, 1] : axis === 1 ? [0, 2] : [0, 1] // a core face's two sides, as core.js has them
 
 let NEON = null
@@ -89,48 +89,19 @@ export function shafts(core) {
   return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false }))
 }
 
-let _tile = null
-/** A plate: its joint, its edge and four bolts. Nearly white, as the chart has the colour. */
-function tile() {
-  if (_tile) return _tile
-  const n = 128, [c, g] = canvas2d(n), rng = mulberry32(9)
-  g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, n, n)
-  for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${rng() < 0.5 ? '0,0,0' : '255,255,255'},.05)`; const x = rng() * n, y = rng() * n, w = 4 + rng() * 26; g.fillRect(x, y, w, 1 + rng() * 3) }
-  g.strokeStyle = '#5a5a5a'; g.lineWidth = 3; g.strokeRect(0, 0, n, n)
-  g.strokeStyle = '#ffffff'; g.lineWidth = 1; g.strokeRect(3.5, 3.5, n - 7, n - 7)
-  g.fillStyle = '#8c8c8c'; for (const x of [9, n - 9]) for (const y of [9, n - 9]) { g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill() }
-  _tile = new THREE.CanvasTexture(c)
-  _tile.wrapS = _tile.wrapT = THREE.RepeatWrapping
-  _tile.colorSpace = THREE.SRGBColorSpace
-  _tile.anisotropy = 4
-  _tile.userData.shared = true
-  return _tile
-}
-
 /** Paint the room World has built, and what is in it. */
 export function* dressLow(world) {
   const chart = document.createElement('canvas'), g = (chart.width = COLS * CELL, chart.height = ROWS * CELL, chart.getContext('2d'))
   const [core, ...blocks] = world.blocks, back = core.q.clone().invert(), p = new THREE.Vector3(), n = new THREE.Vector3(), v = new THREE.Vector3(), H = world.gates[1].pos.z + 0.8
-  const map = new THREE.CanvasTexture(chart), mat = new THREE.MeshBasicMaterial({ map: tile(), lightMap: map, lightMapIntensity: Math.PI * SEEN, vertexColors: true })
-  map.colorSpace = THREE.SRGBColorSpace
+  const mat = chartMaterial(chart, SEEN)
   mat.worn = world.envMap // the bodies' reflection: nothing here shows it, but this is where main.js looks for what to free
-  map.channel = 1
-  map.anisotropy = 4
   const css = (c, k = 1) => `rgb(${c.map(x => srgb(x * k / SEEN) | 0).join()})`
   const cell = i => [i % COLS, i / COLS | 0]
   /** Give a mesh its place on the chart, and its plate: `at(p)` -> [chart, u, v] -1 to 1, `size` m of plate to a tile. */
-  const wear = (mesh, at, half, size, colour) => {
-    const pos = mesh.geometry.attributes.position, uv = [], uv1 = [], col = []
-    for (let i = 0; i < pos.count; i++) {
-      const [c, a, b] = at(i, p.fromBufferAttribute(pos, i)), [x, y] = cell(c), e = 1 - 1.5 / CELL
-      uv.push((a + 1) * half / size, (b + 1) * half / size)
-      uv1.push((x + (a * e + 1) / 2) / COLS, 1 - (y + (1 - b * e) / 2) / ROWS)
-      col.push(...colour ? colour(i) : [1, 1, 1])
-    }
-    for (const [name, a, k] of [['uv', uv, 2], ['uv1', uv1, 2], ['color', col, 3]]) mesh.geometry.setAttribute(name, new THREE.Float32BufferAttribute(a, k))
-    if (mesh.material !== world._rockMat) mesh.material.dispose()
-    mesh.material = mat
-  }
+  const wear = (mesh, at, half, size, colour) => lay(world, mesh, mat, (i, p) => {
+    const [c, a, b] = at(i, p), [x, y] = cell(c), e = 1 - 1.5 / CELL
+    return [(x + (a * e + 1) / 2) / COLS, 1 - (y + (1 - b * e) / 2) / ROWS, (a + 1) * half / size, (b + 1) * half / size]
+  }, colour)
 
   // The walls: their picture, and their light over it.
   const [lc, lg] = canvas2d(PX)

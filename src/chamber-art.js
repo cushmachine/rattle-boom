@@ -15,6 +15,33 @@ export const PARTS = {
 const DEEP = 22, GROOVE = 78, PLATE = 128, UP = 156, HIGH = 192
 const INK = { base: '#53555a', dark: '#34363a', pale: '#767a80', black: '#161719', steel: '#979ca2', bone: '#9b9c97' }
 
+/** The small things, a forearm across: a maker's plate, a grip let in, a socket under its cap, a breather. CORNER's too. */
+export function drawFittings(p, at) {
+  const { plate, bolt, bolts, slats } = tools(p)
+  const small = (k, c = INK.dark) => { const [x, y, w, h] = at(k); plate(x, y, w, h, { cut: 26, edge: 6, r: 0.42, c }); bolts(x + 24, y + 24, w - 48, h - 48, 2, 0, 8); return [x, y, w, h] }
+  {
+    const [x, y, w, h] = small('tag')
+    plate(x + 34, y + 58, w - 68, h - 116, { from: PLATE, to: PLATE + 10, cut: 8, edge: 4, r: 0.5, m: 0.1, c: INK.bone })
+    for (let i = 0; i < 5; i++) p.ink(cutBox(x + 46, y + 72 + i * 20, [78, 60, 84, 46, 70][i], 9), INK.black)
+    for (let i = 0; i < 8; i++) p.ink(cutBox(x + 146 + i * 6, y + 72, 2 + i % 3, 88), INK.black)
+  }
+  {
+    const [x, y, w, h] = small('grip')
+    plate(x + 46, y + 62, w - 92, h - 124, { from: PLATE, to: DEEP, cut: 22, edge: 9, r: 0.7, m: 0.3, c: INK.black })
+    plate(x + 58, y + h / 2 - 15, w - 116, 30, { from: PLATE - 10, to: HIGH, cut: 8, edge: 7, r: 0.28, m: 0.95, c: INK.steel })
+  }
+  {
+    const [x, y, w, h] = small('port'), a = x + w / 2, b = y + h / 2
+    for (let i = 0; i < 9; i++) p.fill(disc(a, b, 78 - i * 1.5), PLATE + i * 6, { r: 0.34, m: 0.8, c: INK.pale })
+    for (let i = 0; i < 8; i++) p.fill(disc(a, b, 52 - i * 1.5), UP - i * 12, { r: 0.6, m: 0.4, c: INK.black })
+    for (let i = 0; i < 6; i++) bolt(a + Math.cos(i * Math.PI / 3) * 66, b + Math.sin(i * Math.PI / 3) * 66, 5, UP + 20)
+  }
+  {
+    const [x, y, w, h] = small('grid')
+    slats(x + 42, y + 48, w - 84, h - 96, 6)
+  }
+}
+
 function drawChamber(p) {
   p.fill(cutBox(0, 0, 8 * U, 8 * U), GROOVE, { r: 0.74, m: 0.2, c: INK.black })
   const { plate, bolt, bolts, slats } = tools(p)
@@ -69,29 +96,7 @@ function drawChamber(p) {
     plate(x - 6, y + 92, w + 12, h - 184, { from: PLATE, to: UP + 12, edge: 16, r: 0.34, m: 0.75, c: INK.base })
     for (let i = 0; i < 6; i++) for (const yy of [y + 42, y + h - 42]) bolt(x + 80 + i * 171, yy, 7)
   }
-  // The small things, a forearm across: a maker's plate, a grip let in, a socket under its cap, a breather.
-  const small = (k, c = INK.dark) => { const [x, y, w, h] = at(k); plate(x, y, w, h, { cut: 26, edge: 6, r: 0.42, c }); bolts(x + 24, y + 24, w - 48, h - 48, 2, 0, 8); return [x, y, w, h] }
-  {
-    const [x, y, w, h] = small('tag')
-    plate(x + 34, y + 58, w - 68, h - 116, { from: PLATE, to: PLATE + 10, cut: 8, edge: 4, r: 0.5, m: 0.1, c: INK.bone })
-    for (let i = 0; i < 5; i++) p.ink(cutBox(x + 46, y + 72 + i * 20, [78, 60, 84, 46, 70][i], 9), INK.black)
-    for (let i = 0; i < 8; i++) p.ink(cutBox(x + 146 + i * 6, y + 72, 2 + i % 3, 88), INK.black)
-  }
-  {
-    const [x, y, w, h] = small('grip')
-    plate(x + 46, y + 62, w - 92, h - 124, { from: PLATE, to: DEEP, cut: 22, edge: 9, r: 0.7, m: 0.3, c: INK.black })
-    plate(x + 58, y + h / 2 - 15, w - 116, 30, { from: PLATE - 10, to: HIGH, cut: 8, edge: 7, r: 0.28, m: 0.95, c: INK.steel })
-  }
-  {
-    const [x, y, w, h] = small('port'), a = x + w / 2, b = y + h / 2
-    for (let i = 0; i < 9; i++) p.fill(disc(a, b, 78 - i * 1.5), PLATE + i * 6, { r: 0.34, m: 0.8, c: INK.pale })
-    for (let i = 0; i < 8; i++) p.fill(disc(a, b, 52 - i * 1.5), UP - i * 12, { r: 0.6, m: 0.4, c: INK.black })
-    for (let i = 0; i < 6; i++) bolt(a + Math.cos(i * Math.PI / 3) * 66, b + Math.sin(i * Math.PI / 3) * 66, 5, UP + 20)
-  }
-  {
-    const [x, y, w, h] = small('grid')
-    slats(x + 42, y + 48, w - 84, h - 96, 6)
-  }
+  drawFittings(p, at)
   { // a plain dark strip
     const [x, y, w, h] = at('keel')
     plate(x - 6, y, w + 12, h, { edge: 8, r: 0.44, m: 0.7, c: INK.dark })
