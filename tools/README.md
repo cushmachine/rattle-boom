@@ -21,7 +21,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 
 ### Graphics Checks (Node 22+, no browser; runs in CI)
 - `gfx-check.mjs` — Verifies when the high look steps its pixel ratio down on a slow machine (`src/gfx.js`): never for a blip or in the menu, back up only to undo a step that did not help, which is then the last.
-- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, on either look (`src/shade.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, and that guns get their own colours back.
+- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, LATTICE and BIG STAR, on either look (`src/shade.js`, `src/core.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, a light that is a place, and that guns get their own colours back.
 
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
 - `avatar-check.mjs` — Verifies how other players' bodies are drawn: hidden and unshootable after 3 s without a snapshot, never drawn between death spot and spawn, and reset at a round start or new arena.
@@ -31,7 +31,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `pose-check.mjs` — Verifies every gun lies on the aim at every pitch, standing and walking, the aim cap, and that the walk keeps striding.
 - `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies, disposal, and no kill flash on the corpse's guns.
 - `shotgun-check.mjs` — Verifies shotgun pellet cone, hit zones, and range falloff, and that hits are drawn on the body with no streak running back past the muzzle. Also the trigger on every gun: a click shorter than a frame fires once, one in the last 0.2 s of a cooldown fires when it ends.
-- `suits-check.mjs` — Verifies that a pilot's suit is still lit right after the maps have changed under it: DEEP, a bare map and DEEP again on both looks, plain and CYAN, the corpse too; TORUS, bare, TORUS; and a body whose guns have not loaded.
+- `suits-check.mjs` — Verifies that a pilot's suit is still lit right after the maps have changed under it: DEEP, a bare map and DEEP again on both looks, LATTICE and BIG STAR the same, plain and CYAN, the corpse too; TORUS, bare, TORUS; and a body whose guns have not loaded.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
 - `step.js` — Shared stepping helpers for headless checks.
 

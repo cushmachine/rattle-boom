@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP and LATTICE (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE, or in the core's light on BIG STAR (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -12,11 +12,15 @@
 //   easing   a shadow is entered in 0.15 to 0.25 s, never brightening; a spawn, a jump
 //            or a body that was hidden takes it at once
 //   neon     a tube lights who stands before it, not who is round the back or behind a block, as far as it is said to
+//   core     a light that is a place: nobody is in its own shadow, a block's runs outward from it, and it
+//            is as strong as what gets out to there; and out of BIG STAR's (src/core.js) that is all of it
+//            a few steps off, next to none on its bare armour, and a good deal beside a crack
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
 // Exits 1 on any FAIL. Runs in CI.
 import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
+import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
 const say = (ok, what, info) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  [${JSON.stringify(info)}]`); if (!ok) failed++ }
@@ -93,6 +97,25 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   say(a > 0.01 && !b, 'neon: a bigger lamp reaches further, and stops', [a, b].map(x => +x.toFixed(3)))
   s.near(v(0, 6, 4))
   say(s.e[5] < -0.9 && s.e[3] === 0, 'neon: from the side it is on', [...s.e.slice(3)].map(x => +x.toFixed(2)))
+}
+
+{
+  const core = { c: v(0, 0, 0), h: 5, q: level, out: () => 0.5 }, s = new Shade({ core, blocks: [{ c: v(0, 20, 0), h: 2, q: level }], gates: [{ z: -30, color: { r: 0, g: 1, b: 1 } }], w: 4, h: 4 })
+  g = [at(s, 20, 0, 0), at(s, 0, 30, 0), at(s, 0, 10, 0), at(s, 3.4, 40, 0), at(s, 9, 40, 0)]
+  say(g.slice(0, 3).join() === '0.5,0,0.5' && g[3] === 0 && g[4] === 0.5, 'core: lit all round, dark behind a block, and its shadow widens', g)
+  const l = new BodyLight()
+  s.fall(l, v(0, 0, 12), level, true, 1 / 60)
+  say(l.uniforms.uSunAt.value.join() === '0,0,-1' && l.uniforms.uReach.value === 0.5 && l.uniforms.uNear.value[1] === 0, 'core: which way it is, and that it stands before a gate', [l.uniforms.uSunAt.value, l.uniforms.uNear.value])
+  const up = 0.95, [u0, v0, u1, v1] = CRACKS[1][0]
+  // The barest spot on that face, a body's middle over it.
+  let bare = [0, 0, 9]
+  for (let a = -18; a <= 18; a++) for (let b = -18; b <= 18; b++) { const e = crackLight(1, a, b, up); if (e < bare[2]) bare = [a, b, e] }
+  g = [coreLight(HALF + up, v0, u0), coreLight(HALF + up, bare[1], bare[0]), coreLight(HALF + 12, bare[1], bare[0])].map(x => +x.toFixed(2))
+  say(g[0] > 0.9 && g[1] < 0.15 && g[2] === 1, 'core: beside a crack, on bare armour, and twelve metres off it', g)
+  g = [lantern(HALF, (v0 + v1) / 2, (u0 + u1) / 2), lantern(HALF, bare[1], bare[0])]
+  say(g[0] === 1 && g[1] === 0, 'core: it throws its cracks outward', g)
+  g = [gets(3 * HALF, 3 * (v0 + v1) / 2, 3 * (u0 + u1) / 2), gets(3 * HALF, 3 * bare[1], 3 * bare[0])]
+  say(g[0] === 1 && g[1] === BETWEEN, 'core: out in the room a body in what they throw has all of it, and one between as little as the wall there', g)
 }
 
 {

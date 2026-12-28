@@ -14,7 +14,8 @@ import { PROBE } from './station.js'
 // far off as the sun is wide. Each piece of plate is told the few boxes that could
 // be in its way (Yard._who), never more than eight.
 
-const VERT = /* glsl */ `
+/** A Sheet's or a Frame's corners as they are, in the world's own axes. BIG STAR's too (chamber-mat.js). */
+export const VERT = /* glsl */ `
 attribute vec4 aTan, aSec, aLoc, aVar;
 varying vec3 vW, vN, vT, vB; varying vec2 vS; varying vec4 vLoc, vVar; flat varying vec4 vSec;
 void main() {
@@ -23,6 +24,20 @@ void main() {
   vS = uv; vSec = aSec; vLoc = aLoc; vVar = aVar;
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`
+
+/** What a box does to light from afar. soft(n): how wide the edge of a shadow is, thrown from n metres off. */
+const PAST = /* glsl */ `
+/** How much of the sun a box lets by: 1 all, 0 none. p from its middle, d the way to the sun, h its half sides. */
+float past(vec3 p, vec3 d, vec3 h, float px) {
+  vec3 inv = 1.0 / d, a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
+  float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
+  if (f < 0.02) return 1.0;
+  vec3 e = abs(d);
+  float dn = n == lo.x ? e.x : n == lo.y ? e.y : e.z, df = f == hi.x ? e.x : f == hi.y ? e.y : e.z;
+  float w = soft(max(n, 0.0)) + px;
+  return smoothstep(w, -w, (f - n) * dn * df / sqrt(dn * dn + df * df));
+}
+`
 
 /** `beams`, `cubes`: how many of each cast. */
 const frag = (beams, cubes) => LIGHT + SLOPE + /* glsl */ `
@@ -34,17 +49,8 @@ varying vec4 vLoc;       // how much of the sun a channel lets in, which neon, m
 varying vec4 vVar;       // as on TORUS: tone, roughness, glow, and which plate (or -1, plain metal)
 flat varying vec4 vSec;  // eight things in the way, four to a number; the way its beam runs, and which way it faces
 
-/** How much of the sun a box lets by: 1 all, 0 none. p from its middle, d the way to the sun, h its half sides. */
-float past(vec3 p, vec3 d, vec3 h, float px) {
-  vec3 inv = 1.0 / d, a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
-  float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
-  if (f < 0.02) return 1.0;
-  vec3 e = abs(d);
-  float dn = n == lo.x ? e.x : n == lo.y ? e.y : e.z, df = f == hi.x ? e.x : f == hi.y ? e.y : e.z;
-  float w = max(n, 0.0) * uFrame.w + px;
-  return smoothstep(w, -w, (f - n) * dn * df / sqrt(dn * dn + df * df));
-}
-float sunlight(vec3 p) {
+float soft(float n) { return n * uFrame.w; }
+${PAST}float sunlight(vec3 p) {
   float s = 1.0, px = 0.012 + 0.6 * length(fwidth(p));
   for (int k = 0; k < 2; k++) {
     uint who = uint(k == 0 ? vSec.x : vSec.y); // whole, and up to 2^24: a half added would not fit, and round to another box
@@ -107,7 +113,7 @@ void main() {
   float tight = mix(26.0, 5.0, rough), nv = clamp(dot(n, eye), 0.0, 1.0); // a hair over 1, and pow() below has no answer
   vec3 spec = vec3(0.0), F = mix(vec3(0.04), c * 1.6, metal); F += (1.0 - F) * 0.35 * pow(1.0 - nv, 5.0) * (1.0 - rough);
   {
-    vec3 h = normalize(eye + uSun); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
+    vec3 h = eye + uSun; h /= max(length(h), 1e-4); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
     spec += uSunColor * sun * F * a2 / (dd * dd) * 0.10;
   }
   #ifndef ST_STENCIL

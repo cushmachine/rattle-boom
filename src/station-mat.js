@@ -121,6 +121,14 @@ float stAo = 1.0;
 // needs them, near flat, and its reflections do not break into terraces.
 vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
 `
+export const BARS = /* glsl */ `  // How much of a stretch f long at x is bar, for bars from a to b in every 1:
+  // worked out, not sampled, so a grating too fine to see is an even grey.
+  float stBars(float x, float a, float b, float f) {
+    float w = min(b - a, 1.0); vec2 e = x - a + vec2(0.5, -0.5) * f;
+    vec2 s = floor(e) * w + min(fract(e), w);
+    return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
+  }
+`
 const FRAG_PARS = /* glsl */ `
 varying vec3 vT, vB; varying vec2 vS;
 uniform sampler2D uA, uB, uGrain;
@@ -148,18 +156,15 @@ uniform sampler2D uA, uB, uGrain;
   }
 #endif
 #ifdef ST_GRATE
-  // How much of a stretch f long at x is bar, for bars from a to b in every 1:
-  // worked out, not sampled, so a grating too fine to see is an even grey.
-  float stBars(float x, float a, float b, float f) {
-    float w = min(b - a, 1.0); vec2 e = x - a + vec2(0.5, -0.5) * f;
-    vec2 s = floor(e) * w + min(fract(e), w);
-    return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
-  }
-#endif
+${BARS}#endif
 ${SLOPE}`
 
 // The surface: colour, roughness, bareness, slope. LATTICE's girders wear it too (yard-mat.js).
 export const SURFACE = /* glsl */ `
+// Where on the close-up grain: a map whose plates are not laid to scale has its own (chamber-mat.js).
+#ifndef ST_FINE
+  #define ST_FINE vS * 8.0
+#endif
 #if defined(ST_WALL) && defined(ST_HALL)
   // BLOCKS: aSec is the paint, and how dirty; aVar as below.
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
@@ -177,7 +182,7 @@ export const SURFACE = /* glsl */ `
 #elif defined(ST_WALL)
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
   if (vVar.w < -0.5) { kA = vec4(0.502, 0.502, 0.36, 1.0); kB = vec4(0.052, 0.057, 0.065, 0.75); }  // a rail, a frame: plain metal
-  vec4 gN = texture2D(uGrain, vS * 8.0 + vVar.w);
+  vec4 gN = texture2D(uGrain, ST_FINE + vVar.w);
   // The same grain again, huge and off the world instead of the plate: it runs
   // on over the joints, which is what stops the plates reading as tiles.
   vec4 gF = texture2D(uGrain, vec2(dot(vW, vec3(0.061, 0.043, 0.029)), dot(vW, vec3(-0.023, 0.057, 0.067))));

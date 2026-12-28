@@ -362,7 +362,7 @@ void main() {
  * Tape is on row `tape`, `long` times as long as it is wide; a number is twice `wide` as wide as it is tall.
  */
 const STENCIL = { cols: 6, rows: 6, tape: 4, long: 12, wide: 1 }
-const drawStencils = (names, { rows, tape }) => () => {
+export const drawStencils = (names, { rows, tape }) => () => {
   const W = 1536, H = 128 * rows
   const c = document.createElement('canvas')
   c.width = W; c.height = H

@@ -5,8 +5,10 @@ import { IS_MOBILE } from './mobile.js'
 //   low    the look the game launched with, and its cost
 //   high   TORUS dressed as a real station (src/station.js), BLOCKS as an
 //          industrial hall (src/hall.js), DEEP as a quarry in orbit
-//          (src/quarry.js) and LATTICE as a shipyard's frame over the same
-//          planet (src/yard.js). The other maps are the same either way.
+//          (src/quarry.js), LATTICE as a shipyard's frame over the same
+//          planet (src/yard.js) and BIG STAR as the inside of a reactor
+//          (src/chamber.js, and on low src/chamber-low.js). The other maps are
+//          the same either way.
 //
 // High on a desktop, low on a phone, and ?gfx=low|high says otherwise.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gfx')
