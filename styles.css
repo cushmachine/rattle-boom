@@ -7,6 +7,7 @@
 :root {
   --ink: #e8eef6;
   --dim: #7e8da0;
+  --halo: 0 0 2px #000, 0 0 4px #000, 0 0 9px rgba(0, 0, 0, .8); /* round the faint HUD text: what is behind it can be white */
   --accent: #ffb347;
   --panel: rgba(10, 16, 26, 0.82);
 }
@@ -110,7 +111,7 @@ canvas { display: block; }
 #keyhint {
   position: fixed; right: 16px; bottom: 16px; pointer-events: none;
   display: flex; align-items: center; gap: 8px; opacity: .75;
-  font-size: 11px; letter-spacing: .14em; color: var(--dim); text-shadow: 0 1px 3px #000;
+  font-size: 11px; letter-spacing: .14em; color: var(--dim); text-shadow: var(--halo);
 }
 body.peek #keyhint { opacity: 0; }
 
@@ -125,7 +126,7 @@ body.peek #keyhint { opacity: 0; }
 #vitals .cap {
   display: flex; justify-content: space-between; font-size: 11px;
   letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
-  margin-bottom: 4px;
+  margin-bottom: 4px; text-shadow: var(--halo);
 }
 #vitals .cap b { color: var(--ink); font-weight: 600; letter-spacing: .06em; }
 /* The glow has to live on the TRACK, not the fill: the track clips its
@@ -590,7 +591,7 @@ body.loadout #front, body:not(.loadout) #loadout { display: none; }
 
 /* --- match --- */
 #feed { position: fixed; right: 16px; top: 16px; pointer-events: none; text-align: right;
-  text-shadow: 0 1px 3px #000; display: grid; gap: 2px; font-size: 12px; }
+  text-shadow: var(--halo); display: grid; gap: 2px; font-size: 12px; }
 #feed div { color: var(--dim); }
 #feed div b { color: var(--ink); font-weight: 600; }
 #feed div span { color: #ff8aa6; }
@@ -659,7 +660,7 @@ body:not(.teamroom) #loside { display: none; }
 @keyframes sideflash { 0%, 70% { opacity: 1 } 100% { opacity: 0 } }
 body.menu #side { display: none; }
 #roomstat { position: fixed; left: 16px; top: 16px; color: var(--dim); letter-spacing: .14em; font-size: 11px;
-  pointer-events: none; text-shadow: 0 1px 3px #000; }
+  pointer-events: none; text-shadow: var(--halo); }
 
 /* --- end-of-round pause & next-map vote ---
    Shown while net.round.over is true and the player has deployed. The pointer

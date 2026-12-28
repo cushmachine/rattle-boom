@@ -7,6 +7,7 @@ import { Wheel } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
+import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
 // between rocks; the variety WITHIN one comes from the vertex colours below.
@@ -20,17 +21,19 @@ export const AMBER = 0xffa42e
 // same sky over every seed, so you learn it.
 const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
 const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
+// What the low look draws them as: the glows of its sun, [size, colour], and the planet's bands and streaks.
+const WARM = { glows: [[1500, 0xffe6c4], [260, 0xffffff]], bands: ['#c9a27a', '#a8774f', '#e0c9a6', '#8c5a3c', '#d6b48c', '#b88a62', '#efdcc0'], streaks: ['255,240,220', '90,50,30'], env: ['#5a2a70', '#9a6e48', '#fff2dc'] }
 // On the high look it is nearer the side the nebula is not on (src/deep-sky.js).
 const DRESSED_PLANET = new THREE.Vector3(-0.62, -0.76, 0.12).normalize()
 // LATTICE's own on the high look. The sun is nearly square to the line between the
 // gates, so neither side looks into it and both see lit faces and dark ones, and
 // off square to every beam, so that each throws its shadow slantwise over others.
-// It is what lights a pilot on the low look too, whose drawn sun is DEEP's old one:
-// who is in the sun has to be the same on both.
+// Both looks have them, in the same places: who is in the sun is the same on both.
 const YARD = {
   sun: new THREE.Vector3(0.58, 0.80, -0.16).normalize(),
   planet: new THREE.Vector3(-0.93, -0.34, 0.10).normalize(),
 }
+const COLD = { glows: [[620, 0x9cc4ff], [230, 0xffffff]], bands: ['#0c1433', '#132a5c', '#241c58', '#143f73', '#154f60', '#3a2f7c', '#5470b4'], streaks: ['150,190,255', '6,8,30'], env: ['#5a2a70', '#24449a', '#e4f1ff'] }
 // Two gates in open space, Z either way.
 const floating = Z => [-1, 1].map(face => ({
   pos: new THREE.Vector3(0, 0, face * Z), normal: new THREE.Vector3(0, 0, -face),
@@ -72,7 +75,6 @@ export class World {
     this.blocks = []         // DEEP and LATTICE: { c, h, q }, the rocks as boxes: middle, half side, how each lies
     this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
-    this.sunAt = null        // LATTICE: where the shade's sun is, if not the sky's
     this.shade = null        // DEEP and LATTICE: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
@@ -107,7 +109,7 @@ export class World {
     this._indexSurfaces()
     if (this.blocks.length) {
       const [{ w, h }] = this.gates
-      this.shade = new Shade({ sun: this.sunAt ?? this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.9 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
+      this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
     }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
@@ -311,8 +313,9 @@ export class World {
 
       // A point light casts no shadow, so the cube's 300 m reach lit Corner's
       // other arms through their walls. There it stops at about an arm.
-      const lamp = new THREE.PointLight(color, 1400, CFG.room === 'corner' ? CFG.armLen : CFG.room === 'torus' ? 90 : CFG.room === 'airlock' ? 160 : 300, 2)
-      lamp.position.set(0, 0, 30)
+      // LATTICE's amber is held down, as it is dressed: spread over blue plate it is brown.
+      const lamp = new THREE.PointLight(color, CFG.room === 'lattice' && color === AMBER ? 400 : 1400, CFG.room === 'corner' ? CFG.armLen : CFG.room === 'torus' ? 90 : CFG.room === 'airlock' ? 160 : 300, 2)
+      lamp.position.set(0, 0, CFG.room === 'lattice' ? 12 : 30) // LATTICE's girders end 30 m out: there it was a second sun on them
       g.add(lamp)
 
       this.scene.add(g)
@@ -366,10 +369,11 @@ export class World {
     }
     this.solids = solids
     this.beams = solids.map(b => ({ c: b.getCenter(new THREE.Vector3()), h: b.getSize(new THREE.Vector3()).multiplyScalar(0.5) }))
-    this.sunAt = YARD.sun
     const st = GFX_HIGH ? new Yard(this, { sun: YARD.sun.clone(), planet: YARD.planet.clone(), nebula: NEBULA.clone() }) : null
-    // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams.
-    const mat = st ? st.hidden : roomMaterial(0x88b4d4)
+    // Neutral slate-blue plating seams so amber-side girders don't fight cyan seams, and faint: the
+    // dressed girders have none. The plate is as pale as theirs is, or a pilot shows better on low.
+    const mat = st ? st.hidden : roomMaterial(0x6f96c4, 0.22)
+    if (!st) mat.color.setRGB(8.2, 7.4, 6.2)
     const { walls } = roomBoundary(solids, true)
     this.roomQuads = []
     for (const piece of walls) {
@@ -407,7 +411,7 @@ export class World {
     this._bands(zone.white, B, 0xe8f6ff, 0.85) // under the bloom threshold, like the rest
     this._bands(zone.amber, B, AMBER)
     this._latticeHub(B)
-    this._spaceSky(CFG.latGateZ)
+    this._spaceSky(CFG.latGateZ, YARD, COLD)
   }
 
   /** What the bands and the hub put on a body near them, on either look: they are in the same places on both. */
@@ -475,33 +479,49 @@ export class World {
       ring((u, v) => V(u, s * R, v))
       ring((u, v) => V(u, v, s * R))
     }
-    this._bars(edges, 0.55, 0xfff3d6, 0.85)
+    this._bars(edges, 0.55, 0xe4f1ff, 0.85)
     this.scene.add(new THREE.PointLight(0xeef6ff, 315, 95, 2))
   }
 
   /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
-  _spaceSky(Z) {
+  _spaceSky(Z, at = { sun: SUN, planet: PLANET.dir }, look = WARM) {
     this.gates = floating(Z)
     this._gates(this.gates)
-    this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
+    this.sky = { sun: at.sun.clone(), planet: at.planet.clone(), nebula: NEBULA.clone(), cold: look === COLD }
     // The sky's own stream, so drawing it never moves a rock.
     const rng = this._starfield()
 
     const glow = glowTexture()
-    for (const [size, color] of [[1500, 0xffe6c4], [260, 0xffffff]]) {
+    for (const [size, color] of look.glows) {
       const sun = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
       }))
-      sun.position.copy(SUN).multiplyScalar(4300)
+      sun.position.copy(at.sun).multiplyScalar(4300)
       sun.scale.setScalar(size)
       this.scene.add(sun)
     }
 
     const planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET.r, 96, 48),
-      new THREE.MeshLambertMaterial({ map: planetTexture(rng), fog: false }))
-    planet.position.copy(PLANET.dir).multiplyScalar(PLANET.dist)
+      new THREE.MeshLambertMaterial({ map: planetTexture(rng, look), fog: false }))
+    planet.position.copy(at.planet).multiplyScalar(PLANET.dist)
     planet.rotation.set(Math.PI / 2 - 0.3, 0, 0.35) // its bands across the view, not a pole at the field
     this.scene.add(planet)
+    if (look === COLD) { planet.material.color.setScalar(0.31); this._rings(planet) }
+  }
+
+  /** The dressed planet's place, size and rings, without its picture: LATTICE's on the low look. */
+  _rings(planet) {
+    const { axis } = layout(this.sky.planet, this.sky.sun), r = PLANET.dist / DIST
+    planet.scale.setScalar(r / PLANET.r)
+    planet.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis)
+    const geo = new THREE.RingGeometry(1.26 * r, 1.92 * r, 96, 11), at = geo.attributes.position, col = [], c = new THREE.Color()
+    const pale = [0, 0.10, 0.22, 0.16, 0.75, 0.9, 0.7, 0.85, 0.06, 0.5, 0.42, 0] // out from the planet
+    for (let i = 0; i < at.count; i++) { c.set(0x343f78).multiplyScalar(pale[Math.round((Math.hypot(at.getX(i), at.getY(i)) / r - 1.26) / 0.66 * 11)]); col.push(c.r, c.g, c.b) }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    const rings = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
+    rings.position.copy(planet.position)
+    rings.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis)
+    this.scene.add(rings)
   }
 
   /**
@@ -716,6 +736,7 @@ export class World {
       envMap: this.envMap,
       envMapIntensity: 0.6,
     })
+    if (this.sky?.cold) { rockMat.color.setRGB(0.32, 0.46, 0.80); rockMat.emissive.set(0x0b1530) } // LATTICE's are as dark and as blue as the dressed ones
 
     // Edge lines matter more than they look — in null-g they are most of how
     // you read a surface's angle before you land on it. Dimmer and colder than
@@ -2143,14 +2164,14 @@ function glowTexture() {
   return (_glowTex = t)
 }
 
-let _planetTex = null
-/** DEEP's planet: bands of tan and rust, streaked so they are not ruled lines. */
-function planetTexture(rng) {
-  if (_planetTex) return _planetTex
+const _planets = new Map()
+/** The planet on the low look: bands (DEEP's tan and rust), streaked so they are not ruled lines. */
+function planetTexture(rng, look) {
+  const { bands, streaks } = look
+  if (_planets.has(look)) return _planets.get(look)
   const c = document.createElement('canvas')
   c.width = 512; c.height = 256
   const g = c.getContext('2d')
-  const bands = ['#c9a27a', '#a8774f', '#e0c9a6', '#8c5a3c', '#d6b48c', '#b88a62', '#efdcc0']
   for (let y = 0; y < 256;) {
     const h = 6 + rng() * 26
     g.fillStyle = bands[(rng() * bands.length) | 0]
@@ -2158,13 +2179,14 @@ function planetTexture(rng) {
     y += h
   }
   for (let i = 0; i < 2400; i++) {
-    g.fillStyle = `rgba(${rng() < 0.5 ? '255,240,220' : '90,50,30'},${0.05 + rng() * 0.08})`
+    g.fillStyle = `rgba(${streaks[rng() < 0.5 ? 0 : 1]},${0.05 + rng() * 0.08})`
     g.fillRect(rng() * 512, rng() * 256, 20 + rng() * 90, 1 + rng() * 2)
   }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.userData.shared = true
-  return (_planetTex = t)
+  _planets.set(look, t)
+  return t
 }
 
 /**
@@ -2172,7 +2194,8 @@ function planetTexture(rng) {
  * the face it lies toward and the sun on its own. Rough, as the room's is:
  * a few metallic glints, not a mirror.
  */
-function spaceEnv(F, { sun, planet, nebula }) {
+function spaceEnv(F, { sun, planet, nebula, cold }) {
+  const [gas, ball, star] = (cold ? COLD : WARM).env
   const faces = Array.from({ length: 6 }, () => {
     const [c, g] = canvas2d(F)
     g.fillStyle = '#020306'
@@ -2201,9 +2224,9 @@ function spaceEnv(F, { sun, planet, nebula }) {
     g.fillStyle = r
     g.fillRect(0, 0, F, F)
   }
-  blob(nebula, '#5a2a70', F * 0.95)
-  blob(planet, '#9a6e48', F * 0.75)
-  blob(sun, '#fff2dc', F * 0.3)
+  blob(nebula, gas, F * 0.95)
+  blob(planet, ball, F * 0.75)
+  blob(sun, star, F * 0.3)
   const env = new THREE.CubeTexture(faces)
   env.colorSpace = THREE.SRGBColorSpace
   env.needsUpdate = true

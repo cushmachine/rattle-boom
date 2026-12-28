@@ -138,9 +138,12 @@ export class Quarry extends Station {
     for (const { f, u, w, s } of marks) this._stencil(no, mesh.position, turn, h, chart, f, u, w, s)
   }
 
+  /** What a stone looks like on this map. */
+  cutFrom(stone) { return stone }
+
   /** One pair's block: its stone, its faces, its broken edges and what is bolted to it. */
   _cut(h, k) {
-    const rng = this.rng, cut = new Cut(), kind = DEAL[k % DEAL.length], [dark, pale, stain, mix, vein] = STONE[kind]
+    const rng = this.rng, cut = new Cut(), kind = DEAL[k % DEAL.length], [dark, pale, stain, mix, vein] = this.cutFrom(STONE[kind])
     // Two or three faces sawn, one or two drilled, the rest split. Opposite faces off one saw.
     const how = [0, 0, 0, 0, 0, 0], saw = rng() * 3 | 0, drill = (saw + 1 + (rng() * 2 | 0)) % 3
     how[saw * 2] = how[saw * 2 + 1] = LAYER.sawn

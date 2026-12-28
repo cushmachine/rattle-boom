@@ -123,6 +123,8 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
+  // LATTICE bare has the dressed one's colours, and its nebula as faint (src/world.js COLD).
+  scene.backgroundIntensity = s?.cold ? 0.42 : 1
   if (own) return lightOwn(s, { hemi, key, rim })
   hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
@@ -136,6 +138,9 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
+  if (!s?.cold) return
+  hemi.color.set(0x33406e); hemi.groundColor.set(0x24449a); hemi.intensity = 0.8
+  key.color.set(0xdcecff); rim.color.set(0x8a4cff)
 }
 // Dressed, DEEP and LATTICE are colder and far darker, and a body in them is lit by the same
 // three things as its rock (src/quarry.js), only not left as black as rock is:
@@ -194,11 +199,12 @@ const _Z = new THREE.Vector3(0, 0, 1)
 function followLamp() {
   const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
-  // On polished plate these two were a pool of blue light round your feet.
-  lamp.intensity = vis ? (world.station ? 2.5 : 12) : 0
+  // On polished plate these two were a pool of blue light round your feet, and on LATTICE's bare plate too.
+  const faint = world.station || world.sky?.cold
+  lamp.intensity = vis ? (faint ? 2.5 : 12) : 0
   _rimBeyond.copy(player.pos).sub(camera.position)
   const hasRim = vis && _rimBeyond.lengthSq() > 1e-6
-  rimLamp.intensity = hasRim ? (world.station ? 0.7 : 32) : 0
+  rimLamp.intensity = hasRim ? (faint ? 0.7 : 32) : 0
   if (hasRim) {
     _rimBeyond.normalize()
     rimLamp.position.copy(player.pos).addScaledVector(_rimBeyond, 2.2).addScaledVector(player.normal, 1.3)

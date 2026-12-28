@@ -28,7 +28,9 @@ const WEB = 2.6                     // half the width between the chords
 const SLEEVE = 2.4, FITTING = 1.1   // how long a joint's sleeve is, and half the fitting
 const WELD = 0.52                   // how far the fillet in an inside corner runs up each side: all a ball of 0.9 m leaves
 const DEEP = 0.42                   // a channel's depth
+const NAME = 2.3                    // how tall a joint's name is on the girders that go into it
 const HUB = 0xe4f1ff
+const FLOOR = [0x131c34, 0x2c3f63].map(c => new THREE.Color(c)) // the darkest a rock is here, its dark and its pale
 const bands = () => [CYAN, 0xe8f6ff, AMBER] // world.js is not up yet as this is read
 const WHO = 8                       // boxes a piece of plate can be told of
 
@@ -105,6 +107,12 @@ export class Yard extends Quarry {
     this.lit = this.stencils = null
   }
 
+  /** Between bright girders the darkest stones read as holes in the sky: none goes under a dark blue. */
+  cutFrom([dark, pale, stain, mix, vein]) {
+    const up = (c, low) => new THREE.Color(Math.max(c.r, low.r), Math.max(c.g, low.g), Math.max(c.b, low.b))
+    return [up(dark, FLOOR[0]), up(pale, FLOOR[1]), up(stain, FLOOR[0]), mix, vein]
+  }
+
   // --------------------------------------------------------------- the shadows
 
   /**
@@ -157,7 +165,7 @@ export class Yard extends Quarry {
    * What the shader is told on a piece of plate, and on what is cut into it or stands
    * a few cm off it. Where the plate has its back to the sun its own girder is in the
    * way of all of that, whichever way each bit faces, so none of it is lit. `run`:
-   * the way its girder goes, or -1 where no fitting is near. `seam(p)`: metres to an
+   * the way its girder goes, or -1 where no fitting is near, or -2 less it on a corner, which only wears the bands. `seam(p)`: metres to an
    * inside corner.
    */
   _told(corners, n, { run = -1, face = 0, zone = 0, seam = () => 99 } = {}) {
@@ -179,15 +187,21 @@ export class Yard extends Quarry {
     const zone = c.z < -B ? 0 : c.z > B ? 2 : 1
     const seam = p => { const a = p.clone().sub(c).dot(along); return Math.min(inside[0] ? L + a : 99, inside[1] ? L - a : 99) }
     const told = (a0, a1, z = zone) => this._told([P(a0, -B), P(a1, -B), P(a1, B), P(a0, B)], n, { run, face: k * 2 + (s > 0 ? 1 : 0), zone: z, seam })
-    const o = { sheet, P, n, u, along, told }
+    const o = { sheet, P, n, u, along, told, run }
 
     // The hub's own: the girders that meet at the middle, and which end of each is there.
     const core = c.lengthSq() < S * S / 4 + 1 ? -Math.sign(c.getComponent(run)) : 0
     const bay = (L - SLEEVE - FITTING) / 3
     for (const e of [-1, 1]) {
-      const cut = deal() < 0.5 // a channel down the middle of this half, or plate right across
-      const x = i => e * (FITTING + i * bay)
-      for (let i = 0; i < 3; i++) this._bay(o, x(i), x(i + 1), cut, core === e && i > 0)
+      const x = i => e * (FITTING + i * bay), plain = deal() < 0.5 ? 0 : 1
+      for (let i = 0; i < 3; i++) {
+        // What a bay is says which way the girder goes and which layer it is in: gate to gate has a channel
+        // down it, an upright has ribs, one across has its layer's own pieces. One bay in two is a bare slab,
+        // and so is the last before each joint, which has the joint's name on it.
+        const own = core === e && i > 0
+        this._bay(o, x(i), x(i + 1), own ? 'core' : i === 2 ? 'slab' : run === 2 ? 'channel' : i === plain ? 'slab' : run === 1 ? 'ribs' : 'layer', zone)
+        if (i === 2 && !own) this._number(this._joinNo(c.clone().addScaledVector(along, e * S / 2)), P((x(2) + x(3)) / 2 + e * 0.1, 0, 0.006), this._up(n, c), n, NAME, told(x(2), x(3))())
+      }
       for (let i = 1; i < 3; i++) this._strap(o, x(i) - 0.25, x(i) + 0.25, 4)
       this._sleeve(o, e, inside[e > 0 ? 1 : 0] && run < k)
     }
@@ -200,28 +214,25 @@ export class Yard extends Quarry {
     sheet.quad([P(a0, b0, h), P(a1, b0, h), P(a1, b1, h), P(a0, b1, h)], n, sheetUv(MODULES[name], (turn ? 1 : 0) + (deal() < 0.5 ? 2 : 0), deal() < 0.5, cut), at, [0.80 + 0.40 * deal(), (deal() - 0.5) * 0.2, 0, deal()])
   }
 
-  /** What is between two ribs: the chords, their cut corner, and plate or a channel. */
-  _bay(o, a0, a1, channel, core) {
+  /** What is between two ribs: the chords, their cut corner, and what `kind` says. */
+  _bay(o, a0, a1, kind, layer) {
     if (a0 > a1) [a0, a1] = [a1, a0]
-    const { sheet, P, n, u, told } = o, { B, deal } = this, tell = told(a0, a1, core ? 1 : undefined), at = tell(), mid = (a0 + a1) / 2
+    const { sheet, P, n, u, told, run } = o, { B, deal } = this, core = kind === 'core', tell = told(a0, a1, core ? 1 : undefined), at = tell(), mid = (a0 + a1) / 2
     const flat = B - EDGE
     for (const s of [-1, 1]) for (const [x, y] of [[a0, mid], [mid, a1]]) this._tile(o, at, 'trim', x, y, s > 0 ? WEB : -flat, s > 0 ? flat : -WEB, 0, false, 0.75)
     const slant = n.clone().add(u).normalize(), edge = [P(a0, flat), P(a1, flat), P(a1, B, -EDGE), P(a0, B, -EDGE)]
-    sheet.plain(edge, slant, this._told(edge, slant)())
+    sheet.plain(edge, slant, this._told(edge, slant, { run: -2 - run })())
     if (core) return this._cell(o, a0, a1, tell)
-    if (!channel) {
-      const r = deal()
-      if (r < 0.40) this._tile(o, at, 'big', a0, a1, -WEB, WEB)
-      else if (r < 0.75) for (const s of [-1, 0]) this._tile(o, at, pick(deal, ['twin', 'hatch', 'vent', 'twin']), a0, a1, s * WEB, (s + 1) * WEB)
-      else {
-        const [p, q] = deal() < 0.5 ? [[a0, mid], [mid, a1]] : [[mid, a1], [a0, mid]]
-        this._tile(o, at, pick(deal, ['twin', 'hatch']), ...p, -WEB, WEB, 0, true)
-        for (const s of [-1, 0]) this._tile(o, at, pick(deal, ['port', 'brace', 'brace']), ...q, s * WEB, (s + 1) * WEB)
-      }
+    const row = list => { for (const s of [-1, 0]) this._tile(o, at, pick(deal, list), a0, a1, s * WEB, (s + 1) * WEB) }
+    if (kind === 'slab') return this._tile(o, at, 'big', a0, a1, -WEB, WEB)
+    if (kind === 'ribs') return row(['ribs'])
+    if (kind === 'layer') {
+      if (layer < 2) return row(layer ? ['twin'] : ['hatch', 'vent'])
+      for (const p of [[a0, mid], [mid, a1]]) for (const s of [-1, 0]) this._tile(o, at, 'brace', ...p, s * WEB, (s + 1) * WEB)
       return
     }
     const w = 0.65
-    for (const s of [-1, 1]) this._tile(o, at, pick(deal, ['twin', 'ribs', 'hatch', 'ribs']), a0, a1, s > 0 ? w : -WEB, s > 0 ? WEB : -w)
+    for (const s of [-1, 1]) this._tile(o, at, 'vent', a0, a1, s > 0 ? w : -WEB, s > 0 ? WEB : -w)
     this._channel(o, a0, a1, w, DEEP, tell, 'pipes')
   }
 
@@ -308,10 +319,14 @@ export class Yard extends Quarry {
 
   // ----------------------------------------------------------------- the joints
 
+  /** Which name a joint has: its layer, then its place across it. */
+  _joinNo(j) { return [j.z, -j.y, j.x].reduce((v, x) => v * 3 + Math.round(x / this.S) + 1, 0) }
+  /** Which way up it is written on a face that looks along n. */
+  _up(n, at) { return Math.abs(n.y) > 0.5 ? V(0, 0, -Math.sign(at.z || 1)) : V(0, 1, 0) }
+
   /** Where girders meet: a cap on each side none comes out of, with the joint's name on it. */
   _joint(sheet, j) {
-    const { S, B, deal } = this, E = B + PROUD, w = E - 0.95
-    const no = [j.z, -j.y, j.x].reduce((v, x) => v * 3 + Math.round(x / S) + 1, 0)
+    const { B } = this, E = B + PROUD, w = E - 0.95
     for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
       if (this._runs(j, k, s)) continue
       const n = axisOf(k).multiplyScalar(s), along = axisOf((k + 1) % 3), u = n.clone().cross(along)
@@ -322,8 +337,7 @@ export class Yard extends Quarry {
         this._tile(o, at, 'trim', i * E, (i + 1) * E, e > 0 ? w : -E, e > 0 ? E : -w, PROUD, false, 0.93)
         this._tile(o, at, 'trim', e > 0 ? w : -E, e > 0 ? E : -w, i * w, (i + 1) * w, PROUD, true, 0.68)
       }
-      const up = Math.abs(n.y) > 0.5 ? V(0, 0, -Math.sign(j.z || 1)) : V(0, 1, 0)
-      this._number(no, P(0, 0, PROUD + 0.006), up, n, 3.4, at)
+      this._number(this._joinNo(j), P(0, 0, PROUD + 0.006), this._up(n, j), n, 3.4, at)
     }
   }
 

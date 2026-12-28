@@ -20,7 +20,7 @@ const FACE = 1024                    // px to a face of the cube
 const WIDE = 3072, HIGH = 1536       // px of the planet's picture
 const TURN = 52 * Math.PI / 180      // and what it takes in: this far either side of the planet
 const LOW = -34 * Math.PI / 180, TOP = 30 * Math.PI / 180 // and this far under and over it
-const DIST = 2.5                     // how far off the planet is, in its own radii
+export const DIST = 2.5                    // how far off the planet is, in its own radii
 const OPEN = 11 * Math.PI / 180      // how far above its rings we are
 
 /** Where everything is. `planet` and `sun`: unit directions. */

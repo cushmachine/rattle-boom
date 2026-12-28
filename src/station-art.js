@@ -390,7 +390,7 @@ export const WHEEL_ART = { kit: drawKit, height: HEIGHT_FRAG, stone: STONE_FRAG,
 
 // LATTICE's: the same plating and no stone. Its joints are named by layer, A on cyan's side to C on amber's, and 1 to 9 across one.
 const JOINTS = { cols: 6, rows: 7, tape: 5, long: 12, wide: 1 }
-/** TORUS's sheet with two pieces of it drawn again, heavier and plainer: what edges a girder, and what caps a joint. */
+/** TORUS's sheet with four pieces of it drawn again, heavier and plainer: what edges a girder, what caps a joint, and two slabs with next to nothing on them ('big' and 'vent'), which is what a pilot is best seen against. */
 function drawYard(p) {
   drawKit(p)
   const { plate, bolt, bolts } = tools(p), at = k => { const [x, y, w, h] = MODULES[k]; return [x * U + 7, y * U + 7, w * U - 14, h * U - 14] }
@@ -410,6 +410,13 @@ function drawYard(p) {
     plate(x + 170, y + 170, w - 340, h - 340, { from: UP + 10, to: PLATE - 20, cut: 34, edge: 9, c: INK.black, r: 0.55 })
     for (const a of [44, w - 44]) for (const b of [44, h - 44]) bolt(x + a, y + b, 19)
     bolts(x + 120, y + 100, w - 240, h - 200, 4, 0, 8, UP + 10)
+  }
+  for (const k of ['big', 'vent']) { // a slab: its edge, one shallow step, a bolt in each corner
+    const [x, y, w, h] = at(k)
+    p.fill(cutBox(x - 7, y - 7, w + 14, h + 14), GROOVE, { r: 0.72, m: 0.2, c: INK.black })
+    plate(x, y, w, h, { cut: 40, edge: 7, c: INK.base, r: 0.44 })
+    plate(x + 58, y + 58, w - 116, h - 116, { from: PLATE, to: PLATE + 12, cut: 56, edge: 8, c: INK.base, r: 0.40 })
+    for (const a of [32, w - 32]) for (const b of [32, h - 32]) bolt(x + a, y + b, 9)
   }
   return p
 }

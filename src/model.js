@@ -410,10 +410,13 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         outgoingLight *= 1.0 + uMark * smoothstep(6.0, 330.0, length(toP));
       }`
 
+// On LATTICE (uPlate) a suit in the dark is a cool grey: as dark as on DEEP, and not the blue of the plate behind it.
+const GREY = 'vec3(0.94, 1.12, 1.52)'
 // What `paint` is where only `fill` falls on it, on either look.
 const DARK = `        // A side's colour has to come through it: amber under blue light is pink.
         float top = max(paint.r, max(paint.g, paint.b)), dyed = smoothstep(0.35, 0.8, 1.0 - min(paint.r, min(paint.g, paint.b)) / (top + 0.001));
         fill = mix(fill, vec3(dot(fill, vec3(0.2126, 0.7152, 0.0722)) * 1.15), 0.8 * dyed);
+        fill = mix(fill, dot(fill, vec3(0.2126, 0.7152, 0.0722)) * ${GREY}, 0.85 * uPlate);
         vec3 dark = paint * fill * (1.0 + (0.9 + uLift) * close);
 `
 
@@ -424,7 +427,7 @@ const DARK = `        // A side's colour has to come through it: amber under blu
 // with the sun behind you, and its form is in the paint. One right in front of you
 // is never lost (close).
 const SUN_PARS = `
-      uniform float uReach, uLift; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
+      uniform float uReach, uLift, uPlate; uniform vec3 uNear, uNearAt, uSunAt, uPlanetAt, uNebulaAt;
 `
 const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
@@ -432,14 +435,14 @@ const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         float h = shineL(vMapUv), plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
         vec3 paint = outgoingLight;
         float day = 0.80 + 1.10 * smoothstep(-0.45, 0.9, dot(N, uSunAt));
-        vec3 lit = paint * vec3(0.95, 1.0, 1.07) * day;
+        vec3 lit = paint * vec3(0.95, 1.0, 1.07) * day * mix(1.0, 0.88, uPlate); // held under where its own markings burn out
         float p = 0.5 + 0.5 * dot(N, uPlanetAt), v = 0.5 + 0.5 * dot(N, uNebulaAt);
         float close = 1.0 - smoothstep(5.0, 13.0, length(toP));
         vec3 fill = vec3(0.051, 0.063, 0.100) + vec3(0.010, 0.026, 0.060) * p * p + vec3(0.037, 0.015, 0.064) * v * v;
-` + DARK + `        dark += mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), paint / (top + 0.05), 0.5 * dyed) * 0.11;
+` + DARK + `        dark += mix(mix(mix(vec3(0.10, 0.22, 0.80), vec3(0.42, 0.18, 0.95), v), vec3(0.25, 0.27, 0.33), 0.85 * uPlate), paint / (top + 0.05), 0.5 * dyed) * 0.11;
         outgoingLight = mix(dark, lit, uReach);
         outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
-        outgoingLight += textureCubeUV(uShine, N, clamp(rough, 0.18, 1.0)).rgb * (mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough)) * mix(0.08, 1.2, uReach);
+        outgoingLight += textureCubeUV(uShine, N, clamp(rough, 0.18, 1.0)).rgb * (mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough)) * mix(0.08, mix(1.2, 0.30, uPlate), uReach);
         float peak = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
         outgoingLight /= 1.0 + max(peak - 0.55, 0.0) * 1.2; // the bloom is for tracers
       }`
@@ -447,14 +450,14 @@ const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
 // The same on the low look, which is what a phone gets: no reflection to read, a
 // colour and a few sums. Its shadow is as dark as the high look's, or turning the
 // graphics down would be a way to see in it.
-const PLAIN_SUN_PARS = `uniform float uReach, uLift; uniform vec3 uNear, uNearAt, uSunAt; varying vec3 vShineP;\n`
+const PLAIN_SUN_PARS = `uniform float uReach, uLift, uPlate; uniform vec3 uNear, uNearAt, uSunAt; varying vec3 vShineP;\n`
 const PLAIN_SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
         vec3 to = cameraPosition - vShineP, N = normalize(to);
         float close = 1.0 - smoothstep(5.0, 13.0, length(to));
         vec3 paint = outgoingLight, fill = vec3(0.077, 0.092, 0.127);
-${DARK}        dark += mix(vec3(0.24, 0.26, 0.55), paint / (top + 0.05), 0.5 * dyed) * 0.11;
-        outgoingLight = mix(dark, paint * (0.90 + 0.50 * smoothstep(-0.45, 0.9, dot(N, uSunAt))), uReach);
+${DARK}        dark += mix(mix(vec3(0.24, 0.26, 0.55), vec3(0.25, 0.27, 0.33), 0.85 * uPlate), paint / (top + 0.05), 0.5 * dyed) * 0.11;
+        outgoingLight = mix(dark, paint * (0.90 + 0.50 * smoothstep(-0.45, 0.9, dot(N, uSunAt))) * mix(1.0, 0.84, uPlate), uReach);
         outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
         outgoingLight /= 1.0 + max(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)) - 0.55, 0.0) * 1.2;
       }`

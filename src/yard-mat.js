@@ -71,10 +71,27 @@ void main() {
   vec3 n = normal, c = diffuseColor.rgb * uSteel; float metal = metalnessFactor, rough = roughnessFactor;
   // Amber is a side out here, so TORUS's ochre pipes and yellow tape go to bare metal.
   c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.12), smoothstep(0.004, 0.035, c.r - c.b));
+  // How deep a girder is, painted on it: dark bands either side of its light, one on the top deck, two on the middle, three on the lowest.
+  float goes = vSec.z > -0.5 ? vSec.z : -2.0 - vSec.z;
+  if (goes > -0.5 && abs(goes - 1.0) > 0.5) {
+    float t = goes < 0.5 ? vW.x : vW.z, a = abs(t - (floor(t / uFrame.x) + 0.5) * uFrame.x) - 1.75, k = clamp(floor(a / 1.15), 0.0, 1.0 - floor(vW.y / uFrame.x + 0.5));
+    float x = abs(a - k * 1.15 - 0.34) - 0.34, w = fwidth(t) * 0.7 + 0.01;
+    #ifdef ST_WALL
+      // Scuffed through to the steel, and with a thin pale line round it: paint, and not somebody's shadow.
+      float on = smoothstep(w, -w, x) * (1.0 - 0.6 * smoothstep(0.88, 1.0, kB.a));
+      c = mix(c, vec3(0.10, 0.12, 0.15), 0.7 * smoothstep(w, -w, abs(x - 0.08) - 0.025));
+      c = mix(c, c * 0.14 + 0.002, on); metal *= 1.0 - on; rough = mix(rough, 0.85, on);
+    #endif
+  }
+  float s = dot(g, uSun) > 0.0 ? sunlight(vW + g * 0.01) * vLoc.x : 0.0;
+  // Out of the sun a pilot is hardly brighter than plate, so there the plate keeps still:
+  // its pale parts come down to the rest of it, its bumps lie flatter, and it has little polish.
+  float calm = 1.0 - s, tone = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c *= mix(1.0, min(tone, 0.034 + 0.32 * tone) / max(tone, 1e-4), calm);
+  n = normalize(mix(n, g, 0.50 * calm));
   // Under one hard light it is dirty metal and old paint: a third of what a clean one would lose to its polish.
   vec3 body = c * (1.0 - 0.35 * metal) * 1.25;
   float ao = stAo * vLoc.w, open = 1.0 - 0.62 * exp(-vLoc.z * 0.55);
-  float s = dot(g, uSun) > 0.0 ? sunlight(vW + g * 0.01) * vLoc.x : 0.0;
   // The gates, from their middles. What stands between is left out: it is little enough.
   vec2 gate = vec2(0.0);
   for (int i = 0; i < 2; i++) {
@@ -94,7 +111,7 @@ void main() {
     spec += uSunColor * sun * F * a2 / (dd * dd) * 0.10;
   }
   #ifndef ST_STENCIL
-    spec += textureCubeUV(uEnv, r, rough).rgb * F * ao * mix(0.30, 1.0, open) * mix(0.32, 1.0, s);
+    spec += textureCubeUV(uEnv, r, rough).rgb * F * ao * mix(0.30, 1.0, open) * mix(0.20, 1.0, s);
   #endif
   // The fitting round the middle of its beam: a tube lying across this face.
   if (vSec.z > -0.5) {
