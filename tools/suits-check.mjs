@@ -69,7 +69,7 @@ async function open(map, gfx, door) {
 }
 const dye = (page, team) => team && page.evaluate(async t => { (await import('/src/avatar.js')).wear(BR.player, { name: t }) }, team)
 const go = async (page, map) => { await page.evaluate(m => __set(m, 7, BR.modeKey), map); await page.waitForTimeout(700) }
-const near = (a, b) => Math.abs(a - b) <= 0.02 * Math.max(a, b) + 1
+const near = (a, b, by = 0.02) => Math.abs(a - b) <= by * Math.max(a, b) + 1
 
 for (const gfx of ['high', 'low']) {
   for (const [home, away] of [['deep', ['corner', 'lattice']], ['lattice', ['corner', 'torus', 'deep']], ['bigstar', ['corner', 'deep', 'torus']]]) for (const team of [null, 'CYAN']) {
@@ -86,8 +86,8 @@ for (const gfx of ['high', 'low']) {
       await go(page, home)
       seen.push(await look())
     }
-    const [[sun, dark]] = seen
-    say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun) && near(d, dark)), `sun (${who}): in it and out of it, each time ${HOME} is up`, seen)
+    const [[sun, dark]] = seen, by = home === 'bigstar' ? 0.05 : 0.02 // its reflection is of a room with moving gates in it, taken anew each time
+    say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun, by) && near(d, dark, by)), `sun (${who}): in it and out of it, each time ${HOME} is up`, seen)
     if (!team) say(bare, `bare (${who}): a suit with nothing on is on three's own program`, bare)
     const corpse = await page.evaluate(() => {
       BR.fx.corpse(BR.player, BR.player.pos.clone().set(0, 1, 0))

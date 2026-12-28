@@ -81,7 +81,7 @@ export class World {
     this.shade = null        // DEEP, LATTICE and BIG STAR: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS, BLOCKS, DEEP and LATTICE on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js)
+    this.station = null      // TORUS, BLOCKS, DEEP, LATTICE and BIG STAR on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js)
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()

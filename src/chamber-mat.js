@@ -27,7 +27,7 @@ void main() {
 
 const frag = cubes => SLOPE + /* glsl */ `
 uniform sampler2D uA, uB, uGrain; uniform highp sampler2D uCracks; uniform samplerCube uLantern; uniform vec4 uCoreTurn;
-uniform vec3 uCore, uHeart, uAmbient, uSteel, uNeon[2], uAir; uniform vec4 uCube[${cubes}], uTurn[${cubes}], uCarry; uniform float uH, uTime;
+uniform vec3 uCore, uHeart, uAmbient, uSteel, uNeon[2], uAir; uniform vec4 uCube[${cubes}], uTurn[${cubes}], uCarry; uniform float uH;
 varying vec3 vW, vN, vT, vB; varying vec2 vS;
 varying vec4 vLoc;       // plate: where on the core's face. Trench: metres along it and across, half its width, its depth. Well: x, y, radius, depth
 varying vec4 vVar;       // plate: as on TORUS, tone, roughness, glow, and which plate (or -1, plain metal). Trench: pitch and thickness of its fins, how bright its lamp, and whose colour (2: the core's)

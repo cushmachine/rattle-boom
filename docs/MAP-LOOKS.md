@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP and LATTICE are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE and BIG STAR are done.
 
 ## Checklist
 
@@ -44,6 +44,9 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 - **Amber is a side, even as paint.** TORUS's plating has ochre pipes and yellow tape in it. On LATTICE, where cyan and amber tell you which end you are at, they read as neon, so its shader takes them to bare metal.
 - **Big is made by what is small.** LATTICE's girders felt like seven metres once a face had a hierarchy: joints, ribs, bays, then hatches a pilot's size. The same modules edge to edge read as wallpaper, and one striking module at every joint (a wheel) was the first thing you saw. Edge pieces have to be the plainest on the sheet.
+- **One light, with a shape.** BIG STAR lit evenly by its core was one flat purple, however good the walls were. Letting its cracks be cast on the walls, three times their size, made light and dark places out of the same plates, and told you where the core was with your back to it. If a map looks flat, give its light a pattern before giving its walls more detail.
+- **A light's colour is for what is lit.** Violet light looked grey with violet fill under it. Shadow a clear step bluer than the light, and as little haze as you can bear: haze is fill too.
+- **A wall is known by its one great shape.** A ring, stripes, dots, a cross: told apart from across the room, past a 40 m cube, on a phone. Numbers and hatches do not do that.
 - **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
 
 ## Pilots
@@ -65,6 +68,9 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **Test the second visit, not only the first.** three keeps one set of uniforms a material, the last it built a program with, so a suit came back to DEEP deaf to the shadow after a map that left it bare. `tools/suits-check.mjs` goes DEEP, another map, DEEP; add a new map's suit to it.
 - Build work goes through the slices (`src/ahead.js`) and has to be ready inside the 3.5 s break.
 - The maps you did not touch stay pixel-identical on both levels, pilots included. Shoot them before and after.
+- What is cut into a surface can be one flat quad with the eye's ray followed into it in the shader (BIG STAR's trenches and wells). It can go round a ring or on a slant, needs no hole in the plates, and shades itself exactly. Lay it a few cm up with a polygon offset, and never two at one height where they cross.
+- When both looks and the pilots take their light from one file with no three in it (`src/core.js`), low against high comes out within a fifth without tuning.
+- A map whose meshes stop showing `world.envMap` stops freeing it: `disposeArena` finds textures on materials. Count textures over three visits, on low too.
 - When everything that casts is a box and the sun stands still, work the shadow out in the shader and spend nothing on a map of it: `past()` in `src/yard-mat.js`.
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
@@ -74,6 +80,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 - On DEEP and LATTICE a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
 - `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
+
+- On BIG STAR a pilot in shadow against a wall full in the light is near 1.3 to 1.5, and one half lit against a lit cube about 1.4.
 
 ## To carry back
 

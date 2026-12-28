@@ -57,7 +57,7 @@ function shapes(g, k, H) {
   } else if (k === 1) for (let i = -3; i <= 3; i++) rib([i * 11.6, -H], [i * 11.6, H], 1.35, i % 2 ? 0.8 : 1.6)
   else if (k === 2) for (const a of [-29, 0, 29]) for (const b of [-36, 0, 36]) { disc(a, b, 9.2, pale); disc(a, b, 7.2, dark) }
   else {
-    for (const s of [-1, 1]) for (const t of [-1, 1]) rib([s * 8, t * 11], [s * 44, t * 60], 0.95, 2.2)
+    for (const s of [-1, 1]) for (const t of [-1, 1]) rib([s * 8, t * 11], [s * 42.2, t * 57.6], 0.95, 2.2)
     disc(0, 0, 12.9, pale); disc(0, 0, 9.5, '#c4c6ce'); ring(0, 0, 8.8, 1.4, dark)
   }
 }

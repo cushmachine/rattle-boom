@@ -105,7 +105,7 @@ export class Chamber extends Station {
     this.cracks = crackTexture()
     this.targets.push(this.cracks)
     this.light = {
-      uA: v(null), uB: v(null), uGrain: v(null), uCracks: v(this.cracks), uLantern: v(null), uCoreTurn: v(null), uCube: v(null), uTurn: v(null), uH: v(H), uTime: v(0), uCarry: v(new THREE.Vector4()),
+      uA: v(null), uB: v(null), uGrain: v(null), uCracks: v(this.cracks), uLantern: v(null), uCoreTurn: v(null), uCube: v(null), uTurn: v(null), uH: v(H), uCarry: v(new THREE.Vector4()),
       uCore: v(new THREE.Color(...LIGHT)), uHeart: v(new THREE.Color(...HEART)),
       uAmbient: v(new THREE.Color(...DARK)), uSteel: v(new THREE.Color(0.74, 0.78, 0.86)), uAir: v(new THREE.Color(0.0045, 0.0055, 0.014)),
       uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))),
@@ -221,7 +221,7 @@ export class Chamber extends Station {
         f.well([a, b], 7.2, 7); f.hoop('band', [a, b], 7.2, 2.0, 24, { tone: 1.25 })
       }
     } else { // a cross
-      for (const s of [-1, 1]) for (const t of [-1, 1]) this._rib(f, [s * 8, t * 11], [s * 44, t * 60], 0.95, 2.2, { deep: 1.2, pitch: 3.2, fin: 0.3 }, 1.25)
+      for (const s of [-1, 1]) for (const t of [-1, 1]) this._rib(f, [s * 8, t * 11], [s * 42.2, t * 57.6], 0.95, 2.2, { deep: 1.2, pitch: 3.2, fin: 0.3 }, 1.25)
       f.hoop('band', [0, 0], 9.5, 3.4, 32, { tone: 1.3 }); f.moat([0, 0], 8.8, 0.7, 0, 2 * Math.PI, { deep: 0.9 })
     }
     const at = this._at(f)
@@ -281,7 +281,7 @@ export class Chamber extends Station {
       this._edges(f, HALF, rim, cut, 0.9)
       for (const [u0, v0, u1, v1, w0, w1] of CRACKS[k]) {
         const eye = w0 > 2, vent = w0 < 0.35, L = Math.hypot(u1 - u0, v1 - v0), s = [-(v1 - v0) / L, (u1 - u0) / L]
-        f.trench([u0, v0], [u1, v1], w0, w1, { deep: eye ? 2.0 : vent ? 0.6 : 1.3, pitch: eye ? 1.53 : vent ? 7.2 : 1.7, fin: eye ? 0.26 : 0.2, glow: vent ? 0.7 : 1, lamp: 2 })
+        f.trench([u0, v0], [u1, v1], w0, w1, { deep: eye ? 1.3 : vent ? 0.6 : 1.3, pitch: eye ? 1.53 : vent ? 7.2 : 1.7, fin: eye ? 0.26 : 0.2, glow: vent ? 0.7 : 1, lamp: 2, h: UP + 0.02 }) // over the lips of the next one, at a corner
         // Its lips, thick and worn.
         const lip = vent ? 0.14 : 0.38
         for (const t of [-1, 1]) f.part('keel', [[u0 + t * s[0] * w0, v0 + t * s[1] * w0], [u1 + t * s[0] * w1, v1 + t * s[1] * w1], [u1 + t * s[0] * (w1 + lip), v1 + t * s[1] * (w1 + lip)], [u0 + t * s[0] * (w0 + lip), v0 + t * s[1] * (w0 + lip)]], { h: UP, tone: 1.3, cut: Math.min(1, L / 8) })
