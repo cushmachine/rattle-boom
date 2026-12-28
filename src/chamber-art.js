@@ -44,11 +44,11 @@ function drawChamber(p) {
   }
   { // a lifting eye: a ring let into a boss
     const [x, y, w, h] = at('boss'), a = x + w / 2, b = y + h / 2
-    plate(x, y, w, h, { cut: 90, edge: 9, r: 0.42, c: INK.base, m: 0.7 })
-    for (let i = 0; i < 12; i++) p.fill(disc(a, b, 170 - i * 1.6), PLATE + i * 3.4, { r: 0.4, m: 0.7, c: INK.dark })
-    for (let i = 0; i < 12; i++) p.fill(disc(a, b, 122 - i * 1.6), UP + 10 - i * 11, { r: 0.6, m: 0.5, c: INK.black })
-    p.fill(cutBox(a - 118, b - 24, 236, 48, 10), HIGH, { r: 0.28, m: 1, c: INK.steel })
-    for (let i = 0; i < 8; i++) bolt(a + Math.cos((i + 0.5) * Math.PI / 4) * 148, b + Math.sin((i + 0.5) * Math.PI / 4) * 148, 10, UP)
+    plate(x, y, w, h, { cut: 30, edge: 9, r: 0.44, c: INK.base })
+    for (let i = 0; i < 12; i++) p.fill(disc(a, b, 178 - i * 1.6), PLATE + i * 3.4, { r: 0.38, m: 0.7, c: INK.pale })
+    for (let i = 0; i < 10; i++) p.fill(disc(a, b, 126 - i * 1.4), UP + 10 - i * 5, { r: 0.5, m: 0.5, c: INK.dark })
+    plate(a - 104, b - 26, 208, 52, { from: PLATE - 4, to: HIGH, cut: 14, edge: 8, r: 0.3, m: 0.9, c: INK.base })
+    for (let i = 0; i < 8; i++) bolt(a + Math.cos((i + 0.5) * Math.PI / 4) * 152, b + Math.sin((i + 0.5) * Math.PI / 4) * 152, 9, UP)
   }
   { // breathing slots
     const [x, y, w, h] = at('louvre')

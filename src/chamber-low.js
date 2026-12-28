@@ -36,7 +36,7 @@ function lit(world, back, p, n, v) {
 }
 
 /** The same shapes as the high look has, in greys: k as in Chamber._wall, u from cyan's end to amber's. */
-function shapes(g, k, at, H) {
+function shapes(g, k, H) {
   const S = CELL / (2 * H), X = u => (u + H) * S, Y = v => (H - v) * S
   const line = (pts, w, c) => { g.strokeStyle = c; g.lineWidth = w * S; g.beginPath(); pts.forEach(([u, v], i) => i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); g.stroke() }
   const ring = (u, v, r, w, c) => { g.strokeStyle = c; g.lineWidth = w * S; g.beginPath(); g.arc(X(u), Y(v), r * S, 0, 7); g.stroke() }
@@ -49,10 +49,7 @@ function shapes(g, k, at, H) {
     g.fillStyle = '#6a6d78'; g.fillRect(X(-39.6), Y(26.4), 79.2 * S, 52.8 * S)
     return
   }
-  for (const s of [-1, 1]) {
-    rib([s * 48, -H], [s * 48, H], 0.55, 1.5)
-    line([[s * 48, -11], [s * 48, 11]], 1.0, s < 0 ? '#2fd8ff' : '#ffa42e')
-  }
+  for (const s of [-1, 1]) rib([s * 48, -H], [s * 48, H], 0.55, 1.5)
   if (k === 0) {
     ring(0, 0, 37, 6.4, pale); ring(0, 0, 37, 1.9, dark); ring(0, 0, 17, 4.2, pale); ring(0, 0, 17, 1.4, dark)
     for (let i = 0; i < 6; i++) { const a = (i + 0.5) * Math.PI / 3, c = Math.cos(a), d = Math.sin(a); rib([c * 19.2, d * 19.2], [c * 33.7, d * 33.7], 0.5, 1.2) }
@@ -63,6 +60,28 @@ function shapes(g, k, at, H) {
     for (const s of [-1, 1]) for (const t of [-1, 1]) rib([s * 8, t * 11], [s * 44, t * 60], 0.95, 2.2)
     disc(0, 0, 12.9, pale); disc(0, 0, 9.5, '#c4c6ce'); ring(0, 0, 8.8, 1.4, dark)
   }
+}
+
+/**
+ * The light standing in the air over each crack: a sheet of it, spreading as it goes
+ * out from the middle and gone ten metres off. On both looks. It hides nobody: it is added to what is behind it.
+ */
+export function shafts(core) {
+  const pos = [], col = [], rows = [[1, 0.075], [1.04, 0.042], [1.13, 0.014], [1.5, 0]], ends = [[0, 0], [0.12, 1], [0.88, 1], [1, 0]]
+  CRACKS.forEach((list, f) => {
+    const axis = f >> 1, [a, b] = across(axis), at = new THREE.Vector3()
+    for (const [u0, v0, u1, v1, w0, w1] of list) for (const side of w0 > 0.35 ? [-0.8, 0.8] : [0]) { // from near each lip, so it has a thickness
+      const L = Math.hypot(u1 - u0, v1 - v0), put = (j, i) => {
+        const [t, e] = ends[j], [k, c] = rows[i], w = side * (w0 + (w1 - w0) * t)
+        at.set(0, 0, 0).setComponent(axis, f & 1 ? HALF : -HALF).setComponent(a, u0 + (u1 - u0) * t - (v1 - v0) / L * w).setComponent(b, v0 + (v1 - v0) * t + (u1 - u0) / L * w).multiplyScalar(k).applyQuaternion(core.q)
+        pos.push(at.x, at.y, at.z); col.push(...HEART.map(x => x * c * e))
+      }
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) put(j + x, i + y)
+    }
+  })
+  const g = new THREE.BufferGeometry()
+  for (const [name, a] of [['position', pos], ['color', col]]) g.setAttribute(name, new THREE.Float32BufferAttribute(a, 3))
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }))
 }
 
 let _tile = null
@@ -89,8 +108,10 @@ export function* dressLow(world) {
   const [core, ...blocks] = world.blocks, back = core.q.clone().invert(), p = new THREE.Vector3(), n = new THREE.Vector3(), v = new THREE.Vector3(), H = world.gates[1].pos.z + 0.8
   const map = new THREE.CanvasTexture(chart), mat = new THREE.MeshBasicMaterial({ map: tile(), lightMap: map, lightMapIntensity: Math.PI * SEEN, vertexColors: true })
   map.colorSpace = THREE.SRGBColorSpace
+  mat.worn = world.envMap // the bodies' reflection: nothing here shows it, but this is where main.js looks for what to free
   map.channel = 1
   map.anisotropy = 4
+  const css = (c, k = 1) => `rgb(${c.map(x => srgb(x * k / SEEN) | 0).join()})`
   const cell = i => [i % COLS, i / COLS | 0]
   /** Give a mesh its place on the chart, and its plate: `at(p)` -> [chart, u, v] -1 to 1, `size` m of plate to a tile. */
   const wear = (mesh, at, half, size, colour) => {
@@ -112,7 +133,7 @@ export function* dressLow(world) {
     const q = world.roomQuads.find(q => q.wall === wall), axis = Math.abs(q.n.x) > 0.5 ? 0 : Math.abs(q.n.y) > 0.5 ? 1 : 2, k = axis * 2 + (q.n.getComponent(axis) < 0 ? 1 : 0)
     const [ua, va] = axis === 2 ? [0, 1] : [2, axis === 1 ? 0 : 1], [cx, cy] = cell(k)
     g.save(); g.translate(cx * CELL, cy * CELL); g.beginPath(); g.rect(0, 0, CELL, CELL); g.clip()
-    shapes(g, k, null, H)
+    shapes(g, k, H)
     const im = lg.createImageData(PX, PX)
     for (let j = 0; j < PX; j++) {
       for (let i = 0; i < PX; i++) {
@@ -127,13 +148,17 @@ export function* dressLow(world) {
     g.globalCompositeOperation = 'multiply'
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
     g.drawImage(lc, 0, 0, CELL, CELL)
+    g.globalCompositeOperation = 'source-over'
+    if (axis < 2) for (const s of [-1, 1]) { // the gates' lights in the ribs
+      g.fillStyle = css((NEON ??= neon())[s < 0 ? 0 : 1], 0.8)
+      g.fillRect((s * 48 / H + 1) * CELL / 2 - 0.6, (1 - 11 / H) * CELL / 2, 1.2, 11 / H * CELL)
+    }
     g.restore()
     wear(wall, (i, p) => [k, p.getComponent(ua) / H, p.getComponent(va) / H], H, 6.6)
   }
   yield
 
   // The core: dark armour, the light off its cracks, and the cracks.
-  const css = (c, k = 1) => `rgb(${c.map(x => srgb(x * k / SEEN) | 0).join()})`
   CRACKS.forEach((list, f) => {
     const [cx, cy] = cell(6 + f), S = CELL / (2 * HALF)
     g.save(); g.translate(cx * CELL, cy * CELL); g.beginPath(); g.rect(0, 0, CELL, CELL); g.clip()
@@ -160,6 +185,8 @@ export function* dressLow(world) {
   }, HALF, 8)
   yield
 
+  world.scene.add(shafts(core))
+
   // The blocks: a colour at each corner, and off the chart.
   const plain = new THREE.MeshBasicMaterial({ map: tile(), vertexColors: true }), at = new THREE.Vector3()
   for (const [no, { c, h, q }] of blocks.entries()) {
@@ -168,7 +195,7 @@ export function* dressLow(world) {
       p.applyQuaternion(undo); side(i, geo).applyQuaternion(undo)
       const axis = Math.abs(n.x) > 0.7 ? 0 : Math.abs(n.y) > 0.7 ? 1 : 2, [a, b] = across(axis)
       return [0, p.getComponent(a) / h, p.getComponent(b) / h]
-    }, h, 2 * h, i => { at.fromBufferAttribute(geo.attributes.position, i).multiplyScalar(0.98).add(c).addScaledVector(side(i, geo), h * 0.02 + 0.05); return lit(world, back, at, n, v).map(x => x * 1.25) })
+    }, h, 2 * h, i => { at.fromBufferAttribute(geo.attributes.position, i).multiplyScalar(0.98).add(c).addScaledVector(side(i, geo), h * 0.02 + 0.05); return lit(world, back, at, n, v).map(x => x * 1.05) })
     m.material = plain
     yield
   }

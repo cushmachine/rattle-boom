@@ -75,7 +75,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     e += neon * max(dot(m, b), 0.0) / ((b2 + 0.1) * (1.0 + b2 * 0.02)) * 1.1 * ao;
   }
   vec3 mine = uCarry.xyz - p; float m2 = dot(mine, mine);
-  e += vec3(0.8, 0.9, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
+  e += vec3(0.62, 0.68, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
   return c * (1.0 - 0.35 * bare) * (e + more) + spec * ao;
 }
 
@@ -87,7 +87,7 @@ vec3 cracks(int f, vec2 q, vec3 n, vec3 g, vec3 T, vec3 B) {
     if (w.x == 0.0) break;
     vec2 ab = s.zw - s.xy; float t = clamp(dot(q - s.xy, ab) / dot(ab, ab), 0.0, 1.0);
     vec2 to = s.xy + ab * t - q; float l = length(to), wide = mix(w.x, w.y, t), d = max(l - wide, 0.0);
-    e += wide * 1.5 / (0.35 + d * d) * max(dot(m, to) / max(l, 0.01) * 1.6 + up * 0.26, 0.0);
+    e += wide * 2.2 / (0.5 + d * d * 0.75) * max(dot(m, to) / max(l, 0.01) * 1.6 + up * 0.26, 0.0);
   }
   return uHeart * e;
 }
@@ -118,10 +118,10 @@ void main() {
       s *= smoothstep(0.05, -0.05, max(out_.x, out_.y));
       float up = q.z + deep, k = clamp(up / deep, 0.0, 1.0);
       ao = mix(0.30, 0.85, k);
-      vec3 c = vec3(0.055, 0.060, 0.070) * (0.5 + G.a), at = normalize(T * m.x + B * m.y + g * m.z);
+      vec3 c = vec3(0.038, 0.047, 0.066) * (0.5 + G.a), at = normalize(T * m.x + B * m.y + g * m.z);
       if (vVar.w > 1.5) {
         // The core's: white at the bottom, and up its sides the violet of it, less and less to the lip.
-        float hot = t == to.z ? 1.0 - 0.5 * smoothstep(0.2, 1.0, max(abs(q.y) / w, abs(q.x) / half_)) : 0.86 * pow(1.0 - k, 0.9);
+        float hot = t == to.z ? 1.0 - 0.14 * smoothstep(0.2, 1.0, max(abs(q.y) / w, abs(q.x) / half_)) : 0.86 * pow(1.0 - k, 0.9);
         col = mix(uHeart * (0.10 + 1.15 * hot), vec3(0.90, 0.84, 1.0), smoothstep(0.45, 0.95, hot)) * vVar.z * (0.82 + 0.36 * G.a);
       } else {
         // The lamp along its floor, and what that puts on its sides.
@@ -135,7 +135,7 @@ void main() {
       m = side < down ? vec3(-q.xy / r, 0.0) : vec3(0.0, 0.0, 1.0);
       s *= smoothstep(0.08, -0.08, length(q.xy - L.xy / max(L.z, 0.05) * q.z) - r);
       ao = mix(0.25, 0.8, 1.0 - clamp(-q.z / deep, 0.0, 1.0));
-      vec3 c = vec3(0.050, 0.055, 0.066) * (0.5 + G.a);
+      vec3 c = vec3(0.036, 0.045, 0.064) * (0.5 + G.a);
       // Rings down its side; at the bottom, the tops of the rods.
       if (side < down) c *= 0.55 + 0.45 * smoothstep(0.30, 0.36, abs(fract(-q.z / 1.25) - 0.5)) * 2.0;
       else { vec2 k = fract(q.xy / 1.1) - 0.5; float o = length(k), f = fine.x * 1.2; c *= mix(0.35, 2.0, smoothstep(0.38 + f, 0.36 - f, o)); lamp = vVar.z * smoothstep(0.15 + f, 0.12 - f, o) * step(length(q.xy), r - 0.9); }
@@ -147,7 +147,7 @@ void main() {
     if (cover > 0.0) {
       float top = vSec.w < -0.5 ? corelight(vW + g * 0.01) : 0.0;
       vec3 lit = vSec.w < -0.5 ? vec3(0.0) : uHeart * 0.35;
-      col = mix(col, metal(vW, g, g, vec3(0.070, 0.077, 0.090) * (0.6 + 0.8 * G.a), 0.75, 0.5, 1.0, top, lit), cover);
+      col = mix(col, metal(vW, g, g, vec3(0.054, 0.063, 0.082) * (0.6 + 0.8 * G.a), 0.75, 0.5, 1.0, top, lit), cover);
     }
   } else
 #endif
@@ -170,7 +170,7 @@ void main() {
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.6;
   // The air: a little of the core's light in all of it, more the nearer the eye's ray goes by the middle.
   vec3 way = -eye; float b = dot(cameraPosition, way), h = sqrt(max(dot(cameraPosition, cameraPosition) - b * b, 0.0) + 180.0);
-  col = mix(col, uAir, 1.0 - exp(-dist * 0.0022)) + uCore * 0.022 * (atan((dist + b) / h) - atan(b / h)) / h;
+  col = mix(col, uAir, 1.0 - exp(-dist * 0.0022)) + uCore * 0.015 * (atan((dist + b) / h) - atan(b / h)) / h;
   gl_FragColor = vec4(col, diffuseColor.a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

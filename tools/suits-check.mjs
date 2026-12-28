@@ -9,12 +9,13 @@
 // then to a map that leaves it bare, came back to DEEP with nothing to say
 // whether it was in the sun (2026-12-26). On both looks, plain and CYAN:
 //
-//   sun      DEEP, bigstar, DEEP, lattice, DEEP: your own body, drawn in the sun and
-//            out of it, is as bright each time as it was the first; and LATTICE, bigstar,
-//            LATTICE, torus, LATTICE, DEEP, LATTICE
+//   sun      DEEP, corner, DEEP, lattice, DEEP: your own body, drawn in the sun and
+//            out of it, is as bright each time as it was the first; and LATTICE, corner,
+//            LATTICE, torus, LATTICE, DEEP, LATTICE; and BIG STAR, corner, BIG STAR, deep,
+//            BIG STAR, torus, BIG STAR, by its core
 //   corpse   and one thrown on the last visit goes by its own light, not yours
-//   bare     on bigstar a plain suit is on the program three gives an untouched one
-//   shine    TORUS, bigstar, TORUS (high): as bright as at first, with the reflection
+//   bare     on corner a plain suit is on the program three gives an untouched one
+//   shine    TORUS, blocks, TORUS, corner, TORUS (high): as bright as at first, with the reflection
 //            of the TORUS that is up and not of the one that is gone
 //   late     a body whose guns have not come yet is lit like anybody else
 //
@@ -46,12 +47,16 @@ async function open(map, gfx, door) {
       mesh.position.set(0, 230, 0); mesh.quaternion.identity()
       c.clearViewOffset(); c.position.set(0, 230.2, 4); c.up.set(0, 1, 0); c.lookAt(0, 230, 0); c.layers.enable(1); c.updateMatrixWorld()
       if (light) { light.uniforms.uReach.value = sun; light.uniforms.uNear.value.fill(0) } // no neon, wherever it spawned
+      // BIG STAR's light is a place, and each end of it has its own reflection: neither may hang on where you spawned.
+      const kit = globalThis.__suit(mesh).kit, near = BR.world.shade?.core && { at: [...light.uniforms.uSunAt.value], env: kit.uShine.value }
+      if (near) { light.uniforms.uSunAt.value = [0, 0, 1]; if (BR.world.station) kit.uShine.value = BR.world.station.probes[0].env }
       const draw = seen => { mesh.visible = seen; mesh.updateMatrixWorld(true); BR.composer().render(); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
       pass.camera = c
       const on = draw(true), off = draw(false)
       pass.camera = eye
       let sum = 0
       for (let i = 0; i < on.length; i += 4) for (const k of [0, 1, 2]) sum += Math.max(0, on[i + k] - off[i + k])
+      if (near) { light.uniforms.uSunAt.value = near.at; kit.uShine.value = near.env }
       for (const o of guns) o.visible = true
       mesh.position.copy(was.at); mesh.quaternion.copy(was.q); mesh.visible = was.seen
       if (light) { light.uniforms.uReach.value = was.sun; was.near.forEach((v, i) => { light.uniforms.uNear.value[i] = v }) }
@@ -67,7 +72,7 @@ const go = async (page, map) => { await page.evaluate(m => __set(m, 7, BR.modeKe
 const near = (a, b) => Math.abs(a - b) <= 0.02 * Math.max(a, b) + 1
 
 for (const gfx of ['high', 'low']) {
-  for (const [home, away] of [['deep', ['bigstar', 'lattice']], ['lattice', ['bigstar', 'torus', 'deep']]]) for (const team of [null, 'CYAN']) {
+  for (const [home, away] of [['deep', ['corner', 'lattice']], ['lattice', ['corner', 'torus', 'deep']], ['bigstar', ['corner', 'deep', 'torus']]]) for (const team of [null, 'CYAN']) {
     const HOME = home.toUpperCase(), who = `${HOME}, ${gfx}, ${team ?? 'plain'}`
     const page = await open(home, gfx)
     await dye(page, team)
@@ -119,7 +124,7 @@ for (const team of [null, 'CYAN']) {
     return { bright: __bright(BR.player.mesh, null, 1), up: BR.world.station.envs.has(live.uShine?.value) }
   })
   const seen = [await look()]
-  for (const m of ['bigstar', 'corner']) { await go(page, m); await go(page, 'torus'); seen.push(await look()) }
+  for (const m of ['blocks', 'corner']) { await go(page, m); await go(page, 'torus'); seen.push(await look()) }
   say(seen.every(s => s.up && near(s.bright, seen[0].bright)), `shine (high, ${team ?? 'plain'}): as at first, each time TORUS is up`, seen)
   await page.close()
 }
