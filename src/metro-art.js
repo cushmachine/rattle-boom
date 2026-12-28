@@ -94,11 +94,28 @@ export const PAINT = ['#3cc4ea', '#ff8c22', '#c9c6cc'] // cyan's, amber's, and t
 /** Where a big one is on that sheet, [u0, v0, u1, v1]: `kind` 0 a number, 1 an arrow, 2 a stretch of stripe. */
 export const sign = (line, kind) => kind === 2 ? [0.78, 1 - (672 + line * 154) / 1536, 0.97, 1 - (544 + line * 154) / 1536] : [line / 4, 1 - (kind + 1) / 3, (line + 1) / 4, 1 - kind / 3]
 export const SHUT = [0.75, 2 / 3, 1, 1]
+/**
+ * The paint on a wall, on either look: [which, x, y, w, h, way]. Half its width and height; `way`: for an arrow, which way along the
+ * wall it points, [u, v]; a number stands up along v. x is from the hall for a tunnel's side `s`, and from the middle for the hall's walls,
+ * round the mouth of a line, or with nothing on them: there `line` is the one its v = -6 goes to. A stripe, long and thin, is laid along its way.
+ */
+export function signsOn(kind, line, s = 1) {
+  if (kind === 'side') return [
+    [sign(line, 0), 10, line === 2 ? 5 : -5.4, 2.3, 3.1],
+    ...line === 2 ? [[SHUT, 10, -3, 2.2, 2.2]] : (s < 0 ? [[30, -6]] : [[10, 3.4], [50, -6]]).map(([x, y]) => [sign(line, 1), x, y, 2.0, 2.7, [1, 0]]),
+  ]
+  if (kind === 'mouth') return [-1, 1].flatMap(e => [[sign(line, 0), e * 18.6, 3.2, 2.4, 3.3], line === 2 ? [SHUT, e * 18.6, -4.4, 2, 2] : [sign(line, 1), e * 18.6, -4.4, 2, 2.7, [-e, 0]]]) // both toward it
+  return [
+    [sign(line, 2), 4.15, -10.6, 17.15, 0.5, [1, 0]], [sign(line, 0), -8, -4.4, 3.7, 5.0], [sign(line, 1), 2.4, -4.4, 3.2, 4.3, [1, 0]],
+    [sign(2, 2), 14, 12.15, 9.15, 0.5, [0, 1]], [sign(2, 0), 8, 6.6, 2.5, 3.4], [sign(2, 1), 8, 14.4, 2.4, 3.2, [0, 1]],
+  ]
+}
 /** Where the freight's numbers begin, as _number counts. */
 export const FIRST = 48
 export const NUMBERS = 18
-function drawMarks() {
-  const c = document.createElement('canvas'), W = c.width = 1536, H = c.height = 128 * MARKS.rows, g = c.getContext('2d')
+function drawMarks(size = 1536) {
+  const c = document.createElement('canvas'), W = 1536, H = 128 * MARKS.rows, g = (c.width = c.height = size, c.getContext('2d'))
+  g.scale(size / W, size / H)
   g.textBaseline = 'middle'; g.textAlign = 'center'
   const cutAcross = (x, y, w, h) => { g.globalCompositeOperation = 'destination-out'; g.fillRect(x, y, w, h); g.globalCompositeOperation = 'source-over' }
   for (let i = 0; i < 3; i++) {

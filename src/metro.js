@@ -5,10 +5,10 @@ import { Station, V } from './station.js'
 import { Frame } from './yard.js'
 import { axisOf } from './quarry.js'
 import { FITTINGS, Face, Lit, UP, WELL, cove } from './face.js'
-import { FIRST, METRO_ART, NUMBERS, PARTS, SHUT, sign } from './metro-art.js'
+import { FIRST, METRO_ART, NUMBERS, PARTS, signsOn } from './metro-art.js'
 import { lampUniforms, metroMaterial } from './metro-mat.js'
-import { PAPER, shafts, tubes } from './metro-low.js'
-import { A, E, FAN, GONE, J, LAMP, LAMPS, ON, STEP, world } from './lamps.js'
+import { PAPER, shafts, signAt, tubes } from './metro-low.js'
+import { A, AJAR, E, FAN, GONE, HALO, J, LAMP, LAMPS, ON, ROOM, SOURCES, STEP, world } from './lamps.js'
 
 // CORNER, dressed (the high look, src/gfx.js): an interchange under a city, where three
 // lines of one metro meet in a hall. World._room and World._stars still build what you
@@ -47,7 +47,7 @@ export class Metro extends Station {
   /** What the shader is told of a piece with these corners: which lamps get to it, two at the most (metro-mat.js), and which cubes could be between, up to four. */
   _who(pts, self = -1) {
     const c = pts.reduce((m, p) => m.add(p), V(0, 0, 0)).divideScalar(pts.length), r = Math.max(...pts.map(p => p.distanceTo(c))), lamps = [], near = new Set(), d = V(0, 0, 0), to = V(0, 0, 0)
-    ON.forEach((l, i) => {
+    SOURCES.forEach((l, i) => {
       if (!reaches(l, c, r)) return
       lamps.push(i + 1)
       to.fromArray(l.c); d.copy(c).sub(to); const far = d.length()
@@ -123,7 +123,7 @@ export class Metro extends Station {
     // The band round its mouth, and the track over the lip.
     for (const e of floor ? [[-W, -BED], [BED, W]] : [[-W, W]]) f.run('band', [1.55, e[0]], [1.55, e[1]], 0, 1.4, { tone: 1.2 })
     if (floor) this._track(f, [0, 0], [L - 1.2, 0])
-    for (const l of LAMPS) if (l.line === line && (axis === 1) === (Math.abs(world(line, l.n)[1]) > 0.5) && world(line, l.n)[axis] === -s) this._batten(f, world(line, l.c)[0] - J)
+    for (const l of LAMPS) if (l.line === line && !l.ajar && (axis === 1) === (Math.abs(world(line, l.n)[1]) > 0.5) && world(line, l.n)[axis] === -s) this._batten(f, world(line, l.c)[0] - J)
     for (const i of [1, 2, 3]) {
       const x = STEP * i, rib = (from, to, o) => f.rib([x, from], [x, to], 0.42, 1.0, { deep: 0.6, ...o }, 1.15)
       if (!side) { for (const [p, q] of floor ? [[-W, -BED - 0.05], [BED + 0.05, W]] : [[-W, W]]) rib(p, q); continue }
@@ -136,14 +136,15 @@ export class Metro extends Station {
         for (const e of [-1, 1]) this._chevron(f, [x + 4.2, 0], [x - 1.2, e * 7.4])
         rib(-W, -9.6); rib(9.6, W)
       } else { // a shutter, down
-        const [w, h] = [6.0, 8.2]
-        for (let k = 0; k < 6; k++) f.rect('shutter', x - w, -h + k * h / 3, x + w, -h + (k + 1) * h / 3, { h: UP, tone: 0.8, turn: 0 })
+        const ajar = i === AJAR.rib && s === AJAR.s, w = 6.0, h = ajar ? AJAR.long : 8.2, n = ajar ? 4 : 3, from = x - w + (ajar ? 2 * (w - AJAR.off) : 0)
+        for (let k = 0; k < 2 * n; k++) f.rect('shutter', from, -h + k * h / n, x + w, -h + (k + 1) * h / n, { h: UP, tone: 0.8, turn: 0, cut: (x + w - from) / (2 * w) })
+        if (ajar) f.trench([x - AJAR.off, -h], [x - AJAR.off, h], w - AJAR.off, w - AJAR.off, { deep: 0.35, pitch: 2.73, fin: 0.2, glow: 1, lamp: 2 })
         for (const e of [-1, 1]) { f.run('band', [x - w - 1, e < 0 ? -h : h], [x + w + 1, e < 0 ? -h : h], e < 0 ? -1 : 0, 1, { tone: 1.2 }); f.run('band', [x + e * w, -h], [x + e * w, h], e < 0 ? 0 : -1, 1, { tone: 1.2 }) }
         f.fill(x - w - 1, -h - 1, x + w + 1, h + 1)
-        rib(-W, -h - 1); rib(h + 1, W)
+        if (!ajar) { rib(-W, -h - 1); rib(h + 1, W) }
       }
     }
-    if (side) this._signs(f, line, s)
+    if (side) this._signs(f, signsOn('side', line, s))
     if (side && line < 2) this._niche(f, STEP * (s < 0 ? 2.5 : 3.5) - 2.6, -11)
     // Cables, down the walls that have none of the track's: between the ribs, never across one.
     if (side || (line === 2 && s < 0)) for (let i = 0; i < 4; i++) for (const b of line === 1 ? [-11.6, 10.4] : line === 2 ? [10.6] : [11.4]) {
@@ -170,7 +171,7 @@ export class Metro extends Station {
 
   /** A lamp's fitting: dark cheeks either side of two rows of tubes. */
   _batten(f, x) {
-    const W = 8.2
+    const W = A - 0.8 // to the fillets in the corners
     for (const s of [-1, 1]) {
       f.run('band', [x, -W], [x, W], s < 0 ? -1.85 : 1.0, 0.85, { tone: 1.1 })
       f.run('band', [x - 1.0, s * W], [x + 1.0, s * W], s < 0 ? 0 : -0.8, 0.8, { tone: 1.1, cut: 1 })
@@ -192,20 +193,13 @@ export class Metro extends Station {
     f.fill(x - 0.1, y - 0.1, x + w + 0.1, y + h + 0.1)
   }
 
-  /** Which line this is, where its first lamp shows it, and which way it goes. */
-  _signs(f, line, s) {
-    const big = STEP * 0.5, y = line === 2 ? 5.0 : -5.4
-    this._sign(f, sign(line, 0), big, y, f.v, 2.3, 3.1)
-    if (line === 2) this._sign(f, SHUT, big, y - 8, f.v, 2.2, 2.2)
-    else for (const x of s < 0 ? [STEP * 1.5] : [STEP * 0.5, STEP * 2.5]) this._sign(f, sign(line, 1), x, x === big ? 3.4 : -6, null, 2.0, 2.7)
-  }
-
-  /** Paint from the sheet, w and h to a side, at (x, y): `up` which way its top is, or, for an arrow, none: along the tunnel. */
-  _sign(f, [u0, v0, u1, v1], x, y, up, w, h, along = f.u) {
-    const right = up ? up.clone().cross(f.n) : along, top = up ?? f.n.clone().cross(along), m = f.at(x, y, PAPER)
-    const [a, b] = [Math.abs(right.dot(f.u)) * w + Math.abs(top.dot(f.u)) * h, Math.abs(right.dot(f.v)) * w + Math.abs(top.dot(f.v)) * h]
-    f.fill(x - a, y - b, x + a, y + b)
-    this.stencils.quad([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => m.clone().addScaledVector(right, i * w).addScaledVector(top, j * h)), f.n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
+  /** The paint on a wall (metro-art.js signsOn), its x measured from `from`. The lines' own is faintly bright: which way is which has to be read in the dark. */
+  _signs(f, list, from = 0) {
+    for (const [[u0, v0, u1, v1], x, y, w, h, way] of list) {
+      const long = w > 6, n = long ? Math.ceil(w / 3) : 1, [a, b] = way?.[1] ? [h, w] : [w, h]
+      f.fill(from + x - a, y - b, from + x + a, y + b)
+      for (let i = 0; i < n; i++) this.stencils.quad(signAt(f, from + x, y, w, h, way, [i / n, (i + 1) / n]), f.n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], null, [1, 0, 0.13, 0])
+    }
   }
 
   // ------------------------------------------------------------------ the ends
@@ -251,8 +245,7 @@ export class Metro extends Station {
       f.run('band', [s * A, -A], [s * A, A], s < 0 ? 0 : -1.4, 1.4, { tone: 1.3 })
     }
     if (track) this._track(f, [0, -J + 0.6], [0, -A])
-    const up = f.v
-    for (const s of [-1, 1]) { this._sign(f, sign(line, 0), s * (A + 4.6), 3.2, up, 2.4, 3.3); this._sign(f, line === 2 ? SHUT : sign(line, 1), s * (A + 4.6), -4.4, up, 2.0, line === 2 ? 2.0 : 2.7) }
+    this._signs(f, signsOn('mouth', line))
     // Plates round it, never behind its mouth.
     for (const s of [-1, 1]) {
       f.plates([-J, s < 0 ? -J : A], [4, 1], [HALL_CELL, J - A])
@@ -262,13 +255,8 @@ export class Metro extends Station {
 
   /** A blank wall of the hall: which line is which way, in letters you read from down the tunnel it faces, with a stripe that goes there. */
   _ways(f, k) {
-    const O = J - 0.7, line = k === 0 ? 1 : 0 // across it to the other side's tunnel, and up it to the third
-    for (const [n, along, y] of [[line, true, -6], [2, false, 9]]) {
-      const P = (d, e) => along ? [d, y + e] : [y + e, d], from = along ? -13 : 3
-      const strip = (a, b, e, w) => { const m = Math.ceil((b - a) / 6); for (let i = 0; i < m; i++) { const [d0, d1] = [a + (b - a) * i / m, a + (b - a) * (i + 1) / m], p = [P(d0, e - w), P(d1, e - w), P(d1, e + w), P(d0, e + w)], [u0, v0, u1, v1] = sign(n, 2); this.stencils.quad(p.map(([x, z]) => f.at(x, z, PAPER)), f.n, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]) } const [p, q] = [P(a, e - w), P(b, e + w)]; f.fill(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])) }
-      if (along) { strip(from, O, -4.6, 0.5); this._sign(f, sign(n, 0), -8, y + 1.6, f.v, 3.7, 5.0); this._sign(f, sign(n, 1), 2.4, y + 1.6, null, 3.2, 4.3, f.u) }
-      else { strip(3, O, 5, 0.5); this._sign(f, sign(n, 0), y - 1, 6.6, f.v, 2.5, 3.4); this._sign(f, sign(n, 1), y - 1, 14.4, null, 2.4, 3.2, f.v) }
-    }
+    const O = J - 0.7
+    this._signs(f, signsOn('ways', k === 0 ? 1 : 0)) // across it to the other side's tunnel, and up it to the third
     f.rib([-O, -J + 5.6], [O, -J + 5.6], 0.7, 1.4, { deep: 0.8, pitch: 2.2, fin: 0.25 }, 1.2)
     f.plates([-J, -J], [4, 4], [HALL_CELL, HALL_CELL])
   }
@@ -330,6 +318,7 @@ export class Metro extends Station {
     super.update(dt, camera, fog, height)
     const { x, y, z } = lamp.position
     this.light.uCarry.value.set(x, y, z, lamp.intensity * 3)
+    this.light.uZoom.value = Math.min(1, Math.tan(camera.fov * Math.PI / 360) / Math.tan(CFG.fov * Math.PI / 360)) // 1 at the hip
     this.light.uTime.value = (this.light.uTime.value + dt) % (20 * Math.PI) // whole turns of the fan
   }
 
@@ -341,6 +330,7 @@ function reaches(l, c, r) {
   const g = V(...l.n), d = V(...l.c).sub(c).negate(), h = d.dot(g)
   if (h < -r || (l.long < 0 && h - r > GONE[1])) return false
   if (l.line < 3 && c.toArray()[l.line === 0 ? 0 : l.line === 1 ? 2 : 1] < J - 0.1) return false
+  if (l.fan) return c.y + r > E - ROOM[1]
   const off = l.long < 0 ? d.addScaledVector(g, -h).length() + l.long : Math.abs(d.dot(V(...l.t)))
-  return off - l.open - l.lean * h < r * (1 + l.lean) + 0.8
+  return off - l.open - l.lean * h < r * (1 + l.lean) + (h < r + 0.5 ? HALO.far : 0.8) // or lies on its own wall, close by
 }

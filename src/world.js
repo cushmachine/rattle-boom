@@ -12,7 +12,7 @@ import { Metro } from './metro.js'
 import { dressLow } from './chamber-low.js'
 import { dressLow as dressMetro } from './metro-low.js'
 import { gets } from './core.js'
-import { FAN, ON, STRIPS, E as END, falls } from './lamps.js'
+import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -85,6 +85,7 @@ export class World {
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
     this.station = null      // TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js)
+    this.carry = null        // CORNER on low: told each frame of the lamp you carry (metro-low.js), which its unlit walls cannot see
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -142,7 +143,7 @@ export class World {
   _metroShade() {
     const v = ([x, y, z]) => ({ x, y, z }), [{ w, h }] = this.gates, paint = this.gates.map(g => new THREE.Color(g.color))
     return new Shade({
-      lights: ON.map(l => ({ c: v(l.c), out: (x, y, z) => falls(l, x, y, z) })), blocks: this.blocks, w, h, lift: 0.12, plate: 1, day: [1.08, 1.16, 1.10],
+      lights: SOURCES.map(l => ({ c: v(l.c), out: (x, y, z) => falls(l, x, y, z) })), blocks: this.blocks, w, h, lift: 0.12, plate: 1, day: [1.08, 1.16, 1.10],
       tubes: STRIPS.map(t => ({ a: v(t.a), b: v(t.b), n: v(t.n), color: paint[t.line], reach: 7, power: 1 })),
       gates: [...paint.map((color, i) => ({ axis: i ? 2 : 0, at: END, color })), { axis: 1, at: END, color: new THREE.Color(...FAN.color) }],
     })

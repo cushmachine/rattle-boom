@@ -204,7 +204,10 @@ export const SURFACE = /* glsl */ `
 #endif
 #if defined(ST_STENCIL) && !defined(ST_GRATE)
   vec4 kB = texture2D(uB, vS);
-  vec4 gN = texture2D(uGrain, vW.xy * 0.31 + vW.z * 0.23);
+  #ifndef ST_WEAR
+    #define ST_WEAR vW.xy * 0.31 + vW.z * 0.23
+  #endif
+  vec4 gN = texture2D(uGrain, ST_WEAR);
   #ifdef ST_HALL
     diffuseColor.rgb = kB.rgb * vSec.rgb;
   #else

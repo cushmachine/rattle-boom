@@ -78,6 +78,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   paint   c, the plate's colour, put right
  *   more    `more`, and `lit`: 1 in the light, 0 out of it
  *   calm    how still plate keeps, if it is not only by lit
+ *   near    how far off it is, for what is only seen up close
  *   glow    the last of metal's, for plate
  *   air     col, once all is in
  */
@@ -141,13 +142,13 @@ ${o.well ?? ''}    }
 #endif
 #ifdef ST_WALL
     // Within a stone's throw there is more to see on it, and further off it is as calm as ever.
-    float by = smoothstep(12.0, 4.0, dist);
+    float near_ = ${o.near ?? 'dist'}, by = smoothstep(12.0, 4.0, near_);
     if (by > 0.0) {
       vec4 gC = textureGrad(uGrain, vLoc.yx * 2.1 + 0.37, wx.yx * 2.1, wy.yx * 2.1);
       diffuseColor.rgb *= 1.0 + (gC.a - 0.5) * 0.55 * by;
       roughnessFactor = clamp(roughnessFactor + (gC.b - 0.5) * 0.3 * by, 0.16, 1.0);
       slope += stSlope(gC.rg) * 0.05 * by;
-      float at = smoothstep(4.5, 1.5, dist); // your camera's cheek against it
+      float at = smoothstep(4.5, 1.5, near_); // your camera's cheek against it
       if (at > 0.0) {
         vec4 gX = textureGrad(uGrain, vLoc.xy * 7.3 + 0.11, wx * 7.3, wy * 7.3);
         diffuseColor.rgb *= 1.0 + (gX.a - 0.5) * 0.9 * at; slope += stSlope(gX.rg) * 0.09 * at;

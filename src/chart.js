@@ -26,13 +26,13 @@ export function tile() {
   return _tile
 }
 
-/** What wears it. `seen`: what a full chart is worth. */
-export function chartMaterial(canvas, seen) {
+/** What wears it. `seen`: what a full chart is worth; `plate`: the tile over it. */
+export function chartMaterial(canvas, seen, plate = tile()) {
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   map.channel = 1
   map.anisotropy = 4
-  return new THREE.MeshBasicMaterial({ map: tile(), lightMap: map, lightMapIntensity: Math.PI * seen, vertexColors: true })
+  return new THREE.MeshBasicMaterial({ map: plate, lightMap: map, lightMapIntensity: Math.PI * seen, vertexColors: true })
 }
 
 const _p = new THREE.Vector3()

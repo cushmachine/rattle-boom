@@ -16,13 +16,14 @@
 //            is as strong as what gets out to there; and out of BIG STAR's (src/core.js) that is all of it
 //            a few steps off, next to none on its bare armour, and a good deal beside a crack
 //   lamps    and several: a body has the sum of them; CORNER's (src/lamps.js) light a pool each and no other
-//            tunnel, are out where they are said to be, and give amber's tunnel exactly what they give cyan's
+//            tunnel, are out where they are said to be, and give amber's tunnel exactly what they give cyan's;
+//            no place has light of two (the shader looks no further than the first), and the fan's is steady
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
 // Exits 1 on any FAIL. Runs in CI.
 import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
-import { A, E, J, LAMPS, ON, STEP, falls, world } from '../src/lamps.js'
+import { A, E, J, LAMPS, ON, SOURCES, STEP, falls, world } from '../src/lamps.js'
 import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
@@ -135,6 +136,12 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   for (let i = 0; i < 4000; i++) { const p = [J + r() * (E - J), (r() * 2 - 1) * A, (r() * 2 - 1) * A], k = all(0, ...p); if (k) lit++; if (Math.abs(k - all(1, ...p)) > 1e-9) differ++ }
   say(!differ && lit > 800 && lit < 2400, "lamps: amber's tunnel is lit just as cyan's is, and most of it is dark", { differ, lit, of: 4000 })
   say(LAMPS.length - ON.length === 3 && [0, 1, 3].every(i => !ON.some(l => l.line === 2 && falls(l, ...world(2, [mid(i), 0, 0])))) && all(2, mid(2), 3.6, 0) > 0.9, 'lamps: three of the last tunnel are out, and one is not', +all(2, mid(2), 3.6, 0).toFixed(2))
+  let two = 0, some = 0
+  for (let i = 0; i < 60000; i++) { const line = i % 4, p = line === 3 ? [0, 1, 2].map(() => (r() * 2 - 1) * J) : world(line, [J + r() * (E - J), (r() * 2 - 1) * A, (r() * 2 - 1) * A]), k = SOURCES.filter(l => falls(l, ...p) > 0.004).length; if (k) some++; if (k > 1) two++ }
+  say(!two && some > 15000, 'lamps: no place is lit by two of them', { two, some, of: 60000 })
+  const fan = SOURCES.at(-1), by = (a, x, y) => +falls(fan, ...world(2, [a, x, y])).toFixed(2)
+  g = [by(94, 6, 6), by(94, -6, 6), by(94, 0, 0), by(78, 6, 6)]
+  say(g[0] > 0.1 && g[0] < 0.9 && g[1] === g[0] && !g[2] && !g[3], "lamps: before the fan a body has what gets by its blades on the whole, whichever side it is; none behind its hub, none twenty metres off", g)
 }
 
 {
