@@ -117,12 +117,14 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
-  // Dressed, DEEP has a sky of its own, painted when the rest of it is (src/quarry.js).
+  // Dressed, DEEP and LATTICE have a sky of their own, painted when the rest of each is (src/quarry.js).
   const own = station && 'heaven' in station
   scene.background = own ? station.heaven ?? roomBackground : outside ? nebula(renderer, outside, nebulaSize) : roomBackground
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
+  // LATTICE bare has the dressed one's colours, and its nebula as faint (src/world.js COLD).
+  scene.backgroundIntensity = s?.cold ? 0.42 : 1
   if (own) return lightOwn(s, { hemi, key, rim })
   hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
   hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
@@ -136,8 +138,11 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
   if (s) rim.position.copy(s.nebula).multiplyScalar(200)
   else rim.position.set(-130, -90, -100)
+  if (!s?.cold) return
+  hemi.color.set(0x33406e); hemi.groundColor.set(0x24449a); hemi.intensity = 0.8
+  key.color.set(0xdcecff); rim.color.set(0x8a4cff)
 }
-// Dressed, DEEP is colder and far darker, and a body in it is lit by the same
+// Dressed, DEEP and LATTICE are colder and far darker, and a body in them is lit by the same
 // three things as its rock (src/quarry.js), only not left as black as rock is:
 // a hard white sun, the nebula's violet for a rim, the planet's blue from below.
 function lightOwn(s, { hemi, key, rim }) {
@@ -194,11 +199,12 @@ const _Z = new THREE.Vector3(0, 0, 1)
 function followLamp() {
   const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
-  // On polished plate these two were a pool of blue light round your feet.
-  lamp.intensity = vis ? (world.station ? 2.5 : 12) : 0
+  // On polished plate these two were a pool of blue light round your feet, and on LATTICE's bare plate too.
+  const faint = world.station || world.sky?.cold
+  lamp.intensity = vis ? (faint ? 2.5 : 12) : 0
   _rimBeyond.copy(player.pos).sub(camera.position)
   const hasRim = vis && _rimBeyond.lengthSq() > 1e-6
-  rimLamp.intensity = hasRim ? (world.station ? 0.7 : 32) : 0
+  rimLamp.intensity = hasRim ? (faint ? 0.7 : 32) : 0
   if (hasRim) {
     _rimBeyond.normalize()
     rimLamp.position.copy(player.pos).addScaledVector(_rimBeyond, 2.2).addScaledVector(player.normal, 1.3)
@@ -447,7 +453,7 @@ function dressBodyEnv(p) {
   if (world.shade) { p.light ??= new BodyLight(); ownSuit(p) } // kept: its suit's programs hold on to it
   wearEnv(p.mesh, p.envNow, !!st, world.shade ? p.light : null)
 }
-/** `light`: DEEP's (shade.js), whose guns these then are. */
+/** `light`: DEEP's or LATTICE's (shade.js), whose guns these then are. */
 function wearEnv(mesh, env, st, light = null) {
   if (light) light.guns.length = 0
   mesh.traverse(o => {
@@ -1040,7 +1046,7 @@ renderer.setAnimationLoop(now => {
     if (shade && !p.light) { if (p.model) dressBodyEnv(p); else if (p.mesh.userData.pose?.visible) dimBlocks(p) } // its guns may be a while: bodyReady does it again
     if (shade && p.light) shade.fall(p.light, p.pos, p.orient, p.mesh.visible, dt)
   }
-  // And on DEEP, the sun that gets to it, on the dead as on the living.
+  // And on DEEP and LATTICE, the sun that gets to it, on the dead as on the living.
   if (shade) for (const c of fx.corpses) if (c.light) shade.fall(c.light, c.mesh.position, c.mesh.quaternion, true, dt)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)

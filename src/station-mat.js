@@ -115,6 +115,12 @@ vB = cross(vNormal, vT) * aTan.w;
 #endif
 `
 
+export const SLOPE = /* glsl */ `
+float stAo = 1.0;
+// Slopes are kept as square roots: eight bits then go where a polished plate
+// needs them, near flat, and its reflections do not break into terraces.
+vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
+`
 const FRAG_PARS = /* glsl */ `
 varying vec3 vT, vB; varying vec2 vS;
 uniform sampler2D uA, uB, uGrain;
@@ -150,14 +156,10 @@ uniform sampler2D uA, uB, uGrain;
     return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
   }
 #endif
-float stAo = 1.0;
-// Slopes are kept as square roots: eight bits then go where a polished plate
-// needs them, near flat, and its reflections do not break into terraces.
-vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
-`
+${SLOPE}`
 
-// The surface: colour, roughness, bareness, slope.
-const SURFACE = /* glsl */ `
+// The surface: colour, roughness, bareness, slope. LATTICE's girders wear it too (yard-mat.js).
+export const SURFACE = /* glsl */ `
 #if defined(ST_WALL) && defined(ST_HALL)
   // BLOCKS: aSec is the paint, and how dirty; aVar as below.
   vec4 kA = texture2D(uA, vS, -0.4), kB = texture2D(uB, vS, -0.4);
@@ -226,7 +228,7 @@ const SURFACE = /* glsl */ `
   vec2 slope = vec2(0.0);
 #endif
 `
-const NORMAL = /* glsl */ `
+export const NORMAL = /* glsl */ `
 #ifndef ST_GLASS
   normal = normalize(normalize(vT) * slope.x + normalize(vB) * slope.y + normal * sqrt(max(1.0 - dot(slope, slope), 0.05)));
   // Bumps finer than a pixel do not go away, they get rougher. Without this

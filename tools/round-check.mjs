@@ -334,11 +334,11 @@ try {
     BR.onFrame = null
     let lights = 0
     BR.scene.traverse(o => { if (o.isLight) lights++ })
-    return { ...__lead, world: BR.world === __lead.world, seed: BR.world.seed, map: BR.net.map, vote: BR.net.votes[BR.net.you] ?? null, left: !!BR.ahead(), lights }
+    return { ...__lead, world: BR.world === __lead.world, seed: BR.world.seed, map: BR.net.map, vote: BR.net.votes[BR.net.you] ?? null, left: !!BR.ahead(), lights, bare: !BR.world.station }
   })
   check(locked.cards === 0 && /^Next: /.test(locked.status) && up.vote === null, `b. settled: "${locked.status}", no card to press, a late key votes nothing`)
   check(up.steps > 5 && up.world && up.seed === locked.next.seed && up.map === locked.next.map && !up.left, `b. the arena built in the break (${up.map}, ${up.steps} frames of it) is the one that goes up`)
-  check(up.wrong === 0 && up.lights === (up.map === 'lattice' ? 8 : 7), `b. the game never ran on the next map's numbers meanwhile (${up.wrong} frames), ${up.lights} lights after`)
+  check(up.wrong === 0 && up.lights === (up.map === 'lattice' && up.bare ? 8 : 7), `b. the game never ran on the next map's numbers meanwhile (${up.wrong} frames), ${up.lights} lights after`)
 
   // c. ESC in the break frees the pointer. Until it is back you are out of the
   // round and nothing hurts, in the menu or at the prompt.

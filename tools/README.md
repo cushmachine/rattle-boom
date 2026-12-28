@@ -35,6 +35,20 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 - `stone-check.mjs` — Verifies sniper stone geometry, eye clearance, and wall push-out.
 - `step.js` — Shared stepping helpers for headless checks.
 
+## Playtest Driver
+
+`playtest.mjs` lets an agent that knows nothing about the code play the game: keys, mouse, screenshots (1600×900), and what the HUD says. It needs `PLAYWRIGHT_DIR` and a running game, with long rounds so a session is one round:
+
+```bash
+npm run build && npx wrangler dev --port 8911 --var ROUND_SECONDS:1800
+node tools/playtest.mjs start --url http://localhost:8911 --map blocks --bots --out /tmp/pt
+node tools/playtest.mjs controls --out /tmp/pt
+node tools/playtest.mjs do 'shot before; move 0 -250 400; tap space, burst jump 4 300' --out /tmp/pt
+node tools/playtest.mjs stop --out /tmp/pt
+```
+
+One `do` is one whole move, as the game runs on between calls: `;` in turn, `&` side by side, `,` chained inside one side. With `--players 2`, `B:` before a step is the second player, and `stage 30` puts B about 30 m off in A's view (a stage hand, not a move; local games only). The head of the file lists every step and option. Each `do` reports the screen, health, weapon, kills and deaths, what came and went on the HUD since the last call, screenshot paths, page errors, and frame times (which include the hitch of a screenshot). No sound, and CAPS LOCK shows nothing: use `controls`.
+
 ## Prototyping Sketches & Trailer Utilities
 
 - `lane-sketch.*`, `deep-sketch.*`, `torus-sketch.*`, `fog-sketch.*`, `sketch-kit.*` — Standalone interactive Three.js sketches used while designing map geometry and fog curves.

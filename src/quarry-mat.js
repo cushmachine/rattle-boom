@@ -30,13 +30,13 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
 
-const PARS = /* glsl */ `
-uniform sampler2D uLit; uniform vec3 uSun, uSunColor, uPlanetDir, uPlanetColor, uNebulaDir, uNebulaColor, uAmbient, uGateA, uGateB, uLamp; uniform float uGateAt; uniform vec4 uCarry; uniform vec2 uFade;
-varying vec3 vW, vN; varying vec2 vLit;
+export const LIGHT = /* glsl */ `
+uniform vec3 uSun, uSunColor, uPlanetDir, uPlanetColor, uNebulaDir, uNebulaColor, uAmbient, uGateA, uGateB, uLamp; uniform float uGateAt; uniform vec4 uCarry; uniform vec2 uFade;
+varying vec3 vW, vN;
 
-// Everything that falls on a point facing n, its surface facing g. micro: how much the bumps themselves shade it.
-vec3 fall(vec3 n, vec3 g, float ao, float micro, out float sun) {
-  vec4 m = texture2D(uLit, vLit);
+// Everything that falls on a point facing n, its surface facing g. m: how much of the sun, of each gate (its
+// square root) and of the open sky gets to it. micro: how much the bumps themselves shade it.
+vec3 fall(vec3 n, vec3 g, float ao, float micro, vec4 m, out float sun) {
   float face = dot(g, uSun);
   sun = max(dot(n, uSun), 0.0) * smoothstep(0.0, 0.10, face) * m.r * micro;
   vec3 e = uSunColor * sun;
@@ -52,13 +52,15 @@ vec3 fall(vec3 n, vec3 g, float ao, float micro, out float sun) {
   vec3 to = uCarry.xyz - vW; float d2 = dot(to, to);
   return e + uLamp * max(dot(n, to), 0.0) * uCarry.w / (sqrt(d2) * (d2 + 6.0));
 }
-vec3 done(vec3 c) {
+vec3 done(vec3 c, float knee, float hold) {
   // Under the bloom's threshold (main.js), and a good way under a pilot's white, however square to the sun.
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c /= 1.0 + max(l - 0.085, 0.0) * 3.0;
+  c /= 1.0 + max(l - knee, 0.0) * hold;
   return c * (1.0 - smoothstep(uFade.x, uFade.y, distance(vW, cameraPosition)) * 0.9);
 }
 `
+
+const PARS = LIGHT + 'uniform sampler2D uLit; varying vec2 vLit;\n'
 
 const FRAG = PARS + /* glsl */ `
 precision highp sampler2DArray;
@@ -110,12 +112,12 @@ void main() {
   float up = texture(uB, vec3(vUv + toward * 0.016, layer)).a - B.a;
   float micro = steel ? 1.0 : clamp(1.0 - max(up, 0.0) * 3.4 * (1.15 - dot(g, uSun)), 0.25, 1.0);
   float sun;
-  vec3 e = fall(n, g, ao, micro, sun);
+  vec4 lit = texture2D(uLit, vLit);
+  vec3 e = fall(n, g, ao, micro, lit, sun);
   vec3 h = normalize(eye + uSun); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
   vec3 spec = uSunColor * sun * (shine * a2 / (dd * dd) * (steel ? 0.10 : 0.30) + spark * pow(nh, 24.0) * 1.2);
   // The nebula and the planet, caught at the edge of what turns away.
-  vec4 lit = texture2D(uLit, vLit);
-  float rim = pow(1.0 - max(dot(n, eye), 0.0), 4.0) * ao;
+  float rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0) * ao;
   vec3 r = reflect(-eye, n);
   spec += (uNebulaColor * max(dot(r, uNebulaDir), 0.0) + uPlanetColor * max(dot(r, uPlanetDir), 0.0)) * rim * (0.30 + shine);
   if (steel) e += uGlow * chip * chip;
@@ -137,7 +139,7 @@ void main() {
     e += uNeon * max(dot(n, to), 0.0) * step(0.0, dot(g, to)) / l2 * 2.6 * ao;
     spec += uNeon * pow(max(dot(r, to) / l, 0.0), tight) / (1.0 + l2) * sheen * 1.6;
   }
-  gl_FragColor = vec4(done(c * e + spec), 1.0);
+  gl_FragColor = vec4(done(c * e + spec, 0.085, 3.0), 1.0);
   }
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -154,7 +156,7 @@ void main() {
   float worn = texture2D(uGrain, vW.xy * 0.19 + vW.z * 0.11).b * 0.6 + texture2D(uGrain, vW.yz * 0.71 + vW.x * 0.43).b * 0.4;
   float a = texture2D(uMarks, vUv).a * smoothstep(0.24, 0.44, worn) * 0.80;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(done(vec3(0.40, 0.46, 0.54) * fall(g, g, 1.0, 1.0, sun)), a);
+  gl_FragColor = vec4(done(vec3(0.40, 0.46, 0.54) * fall(g, g, 1.0, 1.0, texture2D(uLit, vLit), sun), 0.085, 3.0), a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`

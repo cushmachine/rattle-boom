@@ -4,7 +4,7 @@ import { vertexShader, NOISE3, GAS } from './nebula.js'
 import { painter } from './quarry-art.js'
 import { fence, takeUp } from './slices.js'
 
-// DEEP's sky on the high look (src/quarry.js). All of it is infinitely far off,
+// DEEP's sky on the high look (src/quarry.js), and LATTICE's, with its planet and its sun elsewhere (src/yard.js). All of it is infinitely far off,
 // so none of it can be mistaken for something to land on, and all of it is
 // painted once: a cube map for what is soft (the nebula, the galaxy, the dust in
 // the rings' plane), one picture of the planet and its rings, as sharp as a 2x
@@ -20,7 +20,7 @@ const FACE = 1024                    // px to a face of the cube
 const WIDE = 3072, HIGH = 1536       // px of the planet's picture
 const TURN = 52 * Math.PI / 180      // and what it takes in: this far either side of the planet
 const LOW = -34 * Math.PI / 180, TOP = 30 * Math.PI / 180 // and this far under and over it
-const DIST = 2.5                     // how far off the planet is, in its own radii
+export const DIST = 2.5                    // how far off the planet is, in its own radii
 const OPEN = 11 * Math.PI / 180      // how far above its rings we are
 
 /** Where everything is. `planet` and `sun`: unit directions. */
@@ -181,7 +181,7 @@ vec4 look(vec3 d, float px, vec3 up, vec3 ea, vec3 eb) {
     tP = b - sqrt(q);
     vec3 n = normalize(d * tP - uPlanet);
     vec3 m = vec3(dot(n, ea), dot(n, up), dot(n, eb));
-    float mu = dot(n, -d), s = dot(n, uSun);
+    float mu = clamp(dot(n, -d), 0.0, 1.0), s = dot(n, uSun);
     // A hard line between day and night, and two flat steps of day.
     float sun = smoothstep(0.02, 0.10, s) * (0.42 + 0.33 * smoothstep(0.24, 0.30, s) + 0.25 * smoothstep(0.3, 1.0, s));
     // The rings' shadow on it.

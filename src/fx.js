@@ -485,7 +485,7 @@ export class Fx {
     let m
     try { m = cloneSkinned(src) } finally { src.userData = ud }
     m.visible = true
-    const mats = [], light = own && player.light ? new BodyLight().copy(player.light) : null // on DEEP: falling on it alone from here on
+    const mats = [], light = own && player.light ? new BodyLight().copy(player.light) : null // on DEEP and LATTICE: falling on it alone from here on
     // The guns' materials, which the kill flash leaves alone (update): the
     // clone still holds the live body's own until they are copied below.
     const gunMats = new Set(), gun = new Set()
