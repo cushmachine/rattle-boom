@@ -122,7 +122,7 @@ void main() {
       if (vVar.w > 1.5) {
         // The core's: white at the bottom, and up its sides the violet of it, less and less to the lip.
         float hot = t == to.z ? 1.0 - 0.14 * smoothstep(0.2, 1.0, max(abs(q.y) / w, abs(q.x) / half_)) : 0.86 * pow(1.0 - k, 0.9);
-        col = mix(uHeart * (0.10 + 1.15 * hot), vec3(0.90, 0.84, 1.0), smoothstep(0.45, 0.95, hot)) * vVar.z * (0.82 + 0.36 * G.a);
+        col = mix(uHeart * (0.10 + 1.15 * hot), vec3(0.90, 0.84, 1.0), smoothstep(0.45, 0.95, hot)) * vVar.z * (0.70 + 0.20 * G.a);
       } else {
         // The lamp along its floor, and what that puts on its sides.
         if (t == to.z) lamp = smoothstep(0.15 + f, 0.13 - f, abs(q.y)) * step(abs(q.x), half_ - 0.12) * step(0.01, vVar.z);
@@ -165,7 +165,7 @@ void main() {
     n = normalize(mix(n, g, 0.50 * calm));
     col = metal(vW, n, g, c, bare, rough, stAo, s, more + uNeon[vW.z < 0.0 ? 0 : 1] * vVar.z);
   }
-  // Under the bloom's threshold (main.js), all but the hottest of the core.
+  // Under the bloom's threshold (main.js), the cracks too: a faceful of them hazed the screen white and hid who stood there.
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.6;
   // The air: a little of the core's light in all of it, more the nearer the eye's ray goes by the middle.

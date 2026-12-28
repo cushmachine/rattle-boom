@@ -149,6 +149,10 @@ export function* dressLow(world) {
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
     g.drawImage(lc, 0, 0, CELL, CELL)
     g.globalCompositeOperation = 'source-over'
+    if (axis === 2) { // what is behind a gate's sheet of light
+      g.fillStyle = css((NEON ??= neon())[k & 1], 0.16)
+      g.fillRect((1 - 29 / H) * CELL / 2, (1 - 18 / H) * CELL / 2, 29 / H * CELL, 18 / H * CELL)
+    }
     if (axis < 2) for (const s of [-1, 1]) { // the gates' lights in the ribs
       g.fillStyle = css((NEON ??= neon())[s < 0 ? 0 : 1], 0.8)
       g.fillRect((s * 48 / H + 1) * CELL / 2 - 0.6, (1 - 11 / H) * CELL / 2, 1.2, 11 / H * CELL)
