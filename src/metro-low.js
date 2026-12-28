@@ -62,7 +62,7 @@ export function tubes() {
       }
     }
   }
-  return [[on, LAMP, 0.86], [off, 0x141a1c, 1]].map(([flat, hex, k]) => new THREE.Mesh(flat.geometry(), Object.assign(neonMaterial(hex, k), { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })))
+  return [[on, LAMP, 0.82], [off, 0x141a1c, 1]].map(([flat, hex, k]) => new THREE.Mesh(flat.geometry(), Object.assign(neonMaterial(hex, k), { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })))
 }
 
 /**
@@ -226,7 +226,7 @@ export function* dressLow(world_) {
       else if (kind === 2 && axis === 0) for (let i = 0; i < 7; i++) g.fillRect(x + 4, y + 4 + i * 3.6, BOX - 8, 1.4)
       else if (kind === 1 && axis === 1) { g.fillStyle = '#85878a'; g.fillRect(x + 11, y + 11, 10, 10); g.fillStyle = '#2c2d2f'; g.fillRect(x + 13, y + 15, 6, 2) }
       n.set(0, 0, 0).setComponent(axis, k & 1 ? 1 : -1).applyQuaternion(turn)
-      yield* light(x, y, BOX, BOX, BOX / 2, BOX / 2, (a, b) => p.set(0, 0, 0).setComponent(axis, (k & 1 ? 1 : -1) * (h + 0.02)).setComponent(side(k, 0), a * h).setComponent(side(k, 1), b * h).applyQuaternion(turn).add(c), n, near, 1.05)
+      yield* light(x, y, BOX, BOX, BOX / 2, BOX / 2, (a, b) => p.set(0, 0, 0).setComponent(axis, (k & 1 ? 1 : -1) * (h + 0.02)).setComponent(side(k, 0), a * h).setComponent(side(k, 1), b * h).applyQuaternion(turn).add(c), n, near, 0.88)
     }
     lay(world_, mesh, mat, (i, p) => {
       p.applyQuaternion(undo); n.fromBufferAttribute(geo.attributes.normal, i).applyQuaternion(undo)

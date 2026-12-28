@@ -77,6 +77,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   hot, well   a trench, or a well, of its own
  *   paint   c, the plate's colour, put right
  *   more    `more`, and `lit`: 1 in the light, 0 out of it
+ *   calm    how still plate keeps, if it is not only by lit
  *   glow    the last of metal's, for plate
  *   air     col, once all is in
  */
@@ -167,7 +168,7 @@ ${o.well ?? ''}    }
     ${o.paint}
     ${o.more}
     // Out of the light a pilot is hardly brighter than plate, so there the plate keeps still (yard-mat.js).
-    float calm = 1.0 - lit, tone = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float calm = ${o.calm ?? '1.0 - lit'}, tone = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c *= mix(1.0, min(tone, 0.034 + 0.32 * tone) / max(tone, 1e-4), calm);
     n = normalize(mix(n, g, 0.50 * calm));
     col = metal(vW, n, g, c, bare, rough, stAo, s, ${o.glow});

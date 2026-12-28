@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { VERT } from './yard-mat.js'
 import { roomFrag } from './room-mat.js'
-import { A, DARK, E, EDGE, FAN, J, LIT, ON } from './lamps.js'
+import { DARK, E, EDGE, FAN, GONE, J, LIT, ON } from './lamps.js'
 
 // How CORNER's tunnels are lit (src/metro.js): by the lamps of src/lamps.js, each a
 // slab of light between two cheeks, and next to nothing else. It is worked out here,
@@ -40,7 +40,7 @@ void lamps(vec3 p, vec3 g) {
       s *= past(turn(uTurn[j], p - uCube[j].xyz), turn(uTurn[j], d), uCube[j].w, k.z);
     }
     float d2 = dot(to, to);
-    S[i] = open_[i] = s; K[i] = N.w / (1.0 + d2 / (T.w * T.w)); Q[i] = to / sqrt(d2);
+    S[i] = open_[i] = s; K[i] = N.w / (1.0 + d2 / (T.w * T.w)) * (C.w < 0.0 ? 1.0 - smoothstep(${GONE[0].toFixed(1)}, ${GONE[1].toFixed(1)}, h) : 1.0); Q[i] = to / sqrt(d2);
   }
 }
 /** Out of what is let in again, up to its bars. */
@@ -60,12 +60,12 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   e += uAmbient * ao * (0.70 + 0.30 * n.y * n.y + 0.25 * nv);
   spec += uAmbient * F * (0.30 + 0.75 * pow(1.0 - nv, 3.0)) * (1.0 - 0.5 * rough);
   // What is at the end of each tunnel lights that one, and no other.
-  int line = lineAt(p);
-  if (line < 3) {
-    vec3 q = own(line, p), m = own(line, n), f = own(line, g), w = own(line, r), neon = uNeon[line]; vec2 half_ = line == 2 ? vec2(6.6) : uGate;
+  int line = lineAt(p); vec3 q = own(line, p);
+  if (line < 3 && q.x > ${(E - 62).toFixed(1)}) {
+    vec3 m = own(line, n), f = own(line, g), w = own(line, r), neon = uNeon[line]; vec2 half_ = line == 2 ? vec2(6.6) : uGate;
     vec3 at = vec3(${(E + 1.5).toFixed(1)}, clamp(q.yz, -half_, half_)) - q; float d2 = dot(at, at), l = sqrt(d2);
-    e += neon * (line == 1 ? 0.62 : line == 2 ? 1.0 : 0.9) * max(dot(m, at) / l, 0.0) * step(0.0, dot(f, at)) * abs(at.x) / l * 95.0 / (d2 + 130.0) * ao; // amber thin over grey is brown
-    spec += neon * F * pow(max(dot(w, at) / l, 0.0), tight) * 34.0 / (d2 + 110.0) * ao;
+    e += neon * (line == 1 ? 0.62 : line == 2 ? 1.0 : 0.9) * max(dot(m, at) / l, 0.0) * step(0.0, dot(f, at)) * abs(at.x) / l * 95.0 / (d2 + 130.0) * ao * smoothstep(${(E - 62).toFixed(1)}, ${(E - 40).toFixed(1)}, q.x); // amber thin over grey is brown
+    spec += neon * F * pow(max(dot(w, at) / l, 0.0), tight) * 34.0 / (d2 + 110.0) * ao * smoothstep(${(E - 62).toFixed(1)}, ${(E - 40).toFixed(1)}, q.x);
   }
   vec3 mine = uCarry.xyz - p; float m2 = dot(mine, mine);
   e += vec3(0.72, 0.84, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
@@ -98,6 +98,7 @@ vec3 fan(vec2 q, vec3 d, float r, float f) {
       c *= mix(1.0, (1.0 - 0.50 * smoothstep(0.46, 0.80, run) * smoothstep(0.42, 0.62, gF.a)) * (0.80 + 0.40 * gF.a), lit);
     }
 #endif`,
+  calm: '(1.0 - lit) * mix(0.35, 1.0, smoothstep(3.0, 10.0, dist))', // nobody is seen against what is this near you
   glow: 'neon * vVar.z',
   air: `float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.075, 0.0) * 4.0; // plate well under a suit

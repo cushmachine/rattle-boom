@@ -20,7 +20,7 @@ const RING = { r: 10, at: -7.5, lean: 0.47 }
 // What it all gives, linear: nearly white in the light, green where it gives out, and
 // in the dark an indigo, so lit and unlit differ in hue.
 export const LIT = [2.3, 5.3, 4.35], EDGE = [0.15, 3.6, 2.9], DARK = [0.080, 0.150, 0.315], LAMP = 0xdffff2
-export const FAN = { r: 9.4, color: [0.42, 0.50, 0.86] } // what stands behind the fan at the end of the third
+export const FAN = { r: 9.4, color: [0.36, 0.47, 0.86] } // what stands behind the fan at the end of the third
 export const ROOM_LIGHT = 0.5            // how big a batten is, for the edges of shadows, m
 
 /** A tunnel's own way of counting, metres from the middle of the hall along it and two across, and the world's: cyan's on x, amber's on z, the third on y. */
@@ -47,6 +47,9 @@ export const LAMPS = [
 /** What the shader and the pilots are told of: a lamp that is out gives nothing. */
 export const ON = LAMPS.filter(l => l.on)
 
+/** How far off the ring its light begins to give out, and where it has: a third of the way up the last tunnel. */
+export const GONE = [38, 74]
+
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** How wide the edge of what a lamp gives is, h off it: the shader has the same (metro-mat.js). */
 export const soft = h => 0.10 + 0.022 * h
@@ -71,7 +74,7 @@ export function gives(l, x, y, z) {
   const s = 1 - ease(-soft(h), soft(h), off - l.open - l.lean * h)
   if (s <= 0) return null
   const to = [q[0] - x, q[1] - y, q[2] - z], d2 = to[0] ** 2 + to[1] ** 2 + to[2] ** 2, d = Math.sqrt(d2)
-  return { s, gain: l.power / (1 + d2 / (l.reach * l.reach)), to: to.map(k => k / d) }
+  return { s, gain: l.power / (1 + d2 / (l.reach * l.reach)) * (l.long < 0 ? 1 - ease(...GONE, h) : 1), to: to.map(k => k / d) }
 }
 
 /** The colour of a lamp's light where s of it gets to: what the shader works out too. */

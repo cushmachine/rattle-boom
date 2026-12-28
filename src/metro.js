@@ -8,7 +8,7 @@ import { FITTINGS, Face, Lit, UP, WELL, cove } from './face.js'
 import { FIRST, METRO_ART, NUMBERS, PARTS, SHUT, sign } from './metro-art.js'
 import { lampUniforms, metroMaterial } from './metro-mat.js'
 import { PAPER, shafts, tubes } from './metro-low.js'
-import { A, E, FAN, J, LAMP, LAMPS, ON, STEP, world } from './lamps.js'
+import { A, E, FAN, GONE, J, LAMP, LAMPS, ON, STEP, world } from './lamps.js'
 
 // CORNER, dressed (the high look, src/gfx.js): an interchange under a city, where three
 // lines of one metro meet in a hall. World._room and World._stars still build what you
@@ -73,14 +73,15 @@ export class Metro extends Station {
     const make = (kind, paint) => { const m = metroMaterial({ ...this.light, ...black() }, this.blocks.length, paint); m.userData.kind = kind; this.mats.push(m); return m }
     const mat = make('WALL', false), laid = make('WALL', false) // one program: the second is for what lies over the first
     Object.assign(laid, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-    const show = (sheet, m) => { if (!sheet.pos.length) return; const o = new THREE.Mesh(sheet.geometry(), m); o.position.copy(sheet.middle); this.scene.add(o) }
+    // What hides something goes first, so that a card which shades in order works nothing out twice: the freight, what lies over the plates, those.
+    const show = (sheet, m, order) => { if (!sheet.pos.length) return; const o = new THREE.Mesh(sheet.geometry(), m); o.position.copy(sheet.middle); o.renderOrder = order; this.scene.add(o) }
     this.stencils = new Lit(V(0, 0, 0))
     const who = this.stencils.who = p => this._who(p)
     /** A flat piece of it: its middle, its two sides, which way it looks; `lay` puts on it what there is. */
     const face = (o, u, v, n, lay) => {
       const at = V(...o), sheet = new Lit(at, who), over = new Frame(at)
       lay(new Face(this, sheet, over, { o: at, u: V(...u), v: V(...v), n: V(...n), who }))
-      show(sheet, mat); show(over, laid)
+      show(over, laid, -2); show(sheet, mat, -1)
     }
     // The tunnels: on each wall a runs from the hall to its end, 0 to 80 of it; b goes across.
     for (const line of [0, 1, 2]) {
@@ -102,8 +103,10 @@ export class Metro extends Station {
     }
     const mid = new Frame(V(0, 0, 0)), top = new Frame(V(0, 0, 0))
     for (const [i, b] of this.blocks.entries()) { this._block(mid, top, b, i); yield }
-    this._coves(mid)
-    show(mid, mat); show(top, laid)
+    show(top, laid, -4); show(mid, mat, -3)
+    const fillets = new Frame(V(0, 0, 0))
+    this._coves(fillets)
+    show(fillets, mat, -2)
     const air = shafts()
     this.moving.push(air)
     this.scene.add(air)
@@ -279,8 +282,8 @@ export class Metro extends Station {
     this.stencils.who = who
     for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) {
       const n = axisOf(axis).multiplyScalar(s), u = axis === 0 ? V(0, 0, 1) : V(1, 0, 0), v = axis === 1 ? V(0, 0, 1) : V(0, 1, 0)
-      const f = new Face(this, sheet, over, { o: turn(n.clone().multiplyScalar(h)).add(c), u: turn(u), v: turn(v), n: turn(n), who }), tone = 0.78 + 0.25 * rng()
-      f.edges(h, w, 0.14, 1.0)
+      const f = new Face(this, sheet, over, { o: turn(n.clone().multiplyScalar(h)).add(c), u: turn(u), v: turn(v), n: turn(n), who }), tone = 0.64 + 0.20 * rng()
+      f.edges(h, w, 0.14, 0.85)
       const number = (x, y, size) => { this._number(FIRST + i * 2 % NUMBERS, f.at(x, y, PAPER), f.v, f.n, size); f.fill(x - size, y - size / 2, x + size, y + size / 2) }
       if (kind === 0) { // its sides ribbed, its two ends doors
         if (axis === 2) {
@@ -336,7 +339,7 @@ export class Metro extends Station {
 /** Could anything within r of c have some of a lamp? */
 function reaches(l, c, r) {
   const g = V(...l.n), d = V(...l.c).sub(c).negate(), h = d.dot(g)
-  if (h < -r) return false
+  if (h < -r || (l.long < 0 && h - r > GONE[1])) return false
   if (l.line < 3 && c.toArray()[l.line === 0 ? 0 : l.line === 1 ? 2 : 1] < J - 0.1) return false
   const off = l.long < 0 ? d.addScaledVector(g, -h).length() + l.long : Math.abs(d.dot(V(...l.t)))
   return off - l.open - l.lean * h < r * (1 + l.lean) + 0.8
