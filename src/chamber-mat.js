@@ -43,7 +43,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   spec += uAmbient * F * (0.30 + 0.75 * pow(1.0 - nv, 3.0)) * (1.0 - 0.5 * rough); // and off bare metal, more the flatter you look along it
   // The gates and the tubes round their walls: each lights its own end of the room and no more.
   float end = p.z < 0.0 ? -1.0 : 1.0; vec3 neon = uNeon[p.z < 0.0 ? 0 : 1], wash = neon * (p.z < 0.0 ? 1.0 : 0.6); // amber thin over grey is brown
-  vec3 at = vec3(clamp(p.x, -24.0, 24.0), clamp(p.y, -13.0, 13.0), end * (uH + 1.5)) - p; float d2 = dot(at, at), l = sqrt(d2);
+  vec3 at = vec3(clamp(p.x, -24.0, 24.0), clamp(p.y, -13.0, 13.0), end * (uH + 1.5)) - p; float d2 = dot(at, at), l = max(sqrt(d2), 1e-3); // in a gate's recess the nearest of it is here
   e += wash * max(dot(n, at) / l, 0.0) * step(0.0, dot(g, at)) * abs(at.z) / l * 190.0 / (d2 + 260.0) * ao;
   spec += neon * F * pow(max(dot(r, at) / l, 0.0), tight) * 60.0 / (d2 + 200.0) * ao;
   for (int i = 0; i < 2; i++) {
@@ -51,7 +51,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     vec2 b = vec2((q.x < 0.0 ? -1.0 : 1.0) * (uH - 0.45), end * (uH - 0.45)) - q; float b2 = dot(b, b);
     e += neon * max(dot(m, b), 0.0) / ((b2 + 0.1) * (1.0 + b2 * 0.02)) * 1.1 * ao;
   }
-  vec3 mine = uCarry.xyz - p; float m2 = dot(mine, mine);
+  vec3 mine = uCarry.xyz - p; float m2 = max(dot(mine, mine), 1e-4);
   e += vec3(0.72, 0.84, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
   return c * (1.0 - 0.35 * bare) * (e + more) + spec * ao;
 }
@@ -62,7 +62,7 @@ vec3 cracks(int f, vec2 q, vec3 n, vec3 g, vec3 T, vec3 B) {
   for (int i = 0; i < ${MOST}; i++) {
     vec4 s = texelFetch(uCracks, ivec2(i, f * 2), 0), w = texelFetch(uCracks, ivec2(i, f * 2 + 1), 0);
     if (w.x == 0.0) break;
-    vec2 ab = s.zw - s.xy; float t = clamp(dot(q - s.xy, ab) / dot(ab, ab), 0.0, 1.0);
+    vec2 ab = s.zw - s.xy; float t = clamp(dot(q - s.xy, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
     vec2 to = s.xy + ab * t - q; float l = length(to), wide = mix(w.x, w.y, t), d = max(l - wide, 0.0);
     e += wide * 2.2 / (0.5 + d * d * 0.75) * max(dot(m, to) / max(l, 0.01) * 1.6 + up * 0.26, 0.0);
   }

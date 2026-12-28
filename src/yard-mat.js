@@ -29,7 +29,7 @@ void main() {
 const PAST = /* glsl */ `
 /** How much of the sun a box lets by: 1 all, 0 none. p from its middle, d the way to the sun, h its half sides. */
 float past(vec3 p, vec3 d, vec3 h, float px) {
-  vec3 inv = 1.0 / d, a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
+  vec3 inv = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6))), a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
   float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
   if (f < 0.02) return 1.0;
   vec3 e = abs(d);
@@ -97,11 +97,11 @@ void main() {
   n = normalize(mix(n, g, 0.50 * calm));
   // Under one hard light it is dirty metal and old paint: a third of what a clean one would lose to its polish.
   vec3 body = c * (1.0 - 0.35 * metal) * 1.25;
-  float ao = stAo * vLoc.w, open = 1.0 - 0.62 * exp(-vLoc.z * 0.55);
+  float ao = stAo * vLoc.w, open = 1.0 - 0.62 * exp(-max(vLoc.z, 0.0) * 0.55); // past a sliver's edge (MSAA) vLoc is anything, and exp of it was a black screen
   // The gates, from their middles. What stands between is left out: it is little enough.
   vec2 gate = vec2(0.0);
   for (int i = 0; i < 2; i++) {
-    vec3 to = vec3(0.0, 0.0, i == 0 ? -uGateAt : uGateAt) - vW; float d2 = dot(to, to), l = sqrt(d2);
+    vec3 to = vec3(0.0, 0.0, i == 0 ? -uGateAt : uGateAt) - vW; float d2 = max(dot(to, to), 1e-6), l = sqrt(d2);
     gate[i] = sqrt(clamp(max(dot(g, to), 0.0) * abs(to.z) / d2 * uFrame.z / (d2 + 60.0), 0.0, 1.0));
   }
   float sun;
@@ -133,7 +133,7 @@ void main() {
   if (dot(vW, vW) < 3600.0) {
     vec3 q = abs(vW), at = vec3(5.0) * sign(vW + 1e-4), far = q.x < min(q.y, q.z) ? vec3(-1.0, 1.0, 1.0) : q.y < q.z ? vec3(1.0, -1.0, 1.0) : vec3(1.0, 1.0, -1.0);
     for (int i = 0; i < 2; i++) {
-      vec3 to = (i == 0 ? at : at * far) - vW; float d2 = dot(to, to), l = sqrt(d2);
+      vec3 to = (i == 0 ? at : at * far) - vW; float d2 = max(dot(to, to), 1e-6), l = sqrt(d2);
       e += uHub * max(dot(n, to), 0.0) / l * step(0.0, dot(g, to)) * 26.0 / (d2 + 6.0) * ao * smoothstep(60.0, 30.0, length(vW));
       spec += uHub * F * pow(max(dot(r, to) / l, 0.0), tight) * 14.0 / (d2 + 30.0) * ao;
     }

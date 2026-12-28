@@ -256,7 +256,7 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
   float flat_ = dot(inverseTransformDirection(normalize(vNormal), viewMatrix), dir);
   float bend = clamp(dot(wN, dir) / max(flat_, 0.2), 0.25, 2.2);
   irradiance = uAmbient + lit * mix(1.0, bend, 0.85) + mix(uLamp, uAccent, vLoc.z) * vVar.z;
-  vec3 to = uCarry.xyz - vW; float d2 = dot(to, to);
+  vec3 to = uCarry.xyz - vW; float d2 = max(dot(to, to), 1e-4);
   irradiance += uLamp * max(dot(wN, to), 0.0) * uCarry.w / (sqrt(d2) * (d2 + 6.0));
 }
 #elif defined(ST_WALL) || defined(ST_STENCIL)
@@ -272,7 +272,7 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
 #endif
 #ifdef ST_ROCK
 {
-  float a = length(vW.xz);
+  float a = max(length(vW.xz), 1e-3);
   irradiance = mix(irradiance, vec3(dot(irradiance, vec3(0.33))), 0.6) * 0.7;
   irradiance += uNeon * 1.3 * stNeon(vec2(a, vW.y), vec2(dot(wN.xz, vW.xz) / a, wN.y), uTube.xyz);
 }

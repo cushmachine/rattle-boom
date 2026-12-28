@@ -63,18 +63,18 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   int line = lineAt(p); vec3 q = own(line, p);
   if (line < 3 && q.x > ${(E - 62).toFixed(1)}) {
     vec3 m = own(line, n), f = own(line, g), w = own(line, r), neon = uNeon[line]; vec2 half_ = line == 2 ? vec2(6.6) : uGate;
-    vec3 at = vec3(${(E + 1.5).toFixed(1)}, clamp(q.yz, -half_, half_)) - q; float d2 = dot(at, at), l = sqrt(d2);
+    vec3 at = vec3(${(E + 1.5).toFixed(1)}, clamp(q.yz, -half_, half_)) - q; float d2 = dot(at, at), l = max(sqrt(d2), 1e-3); // in its recess the nearest of it is here
     e += neon * (line == 1 ? 0.62 : line == 2 ? 1.0 : 0.9) * max(dot(m, at) / l, 0.0) * step(0.0, dot(f, at)) * abs(at.x) / l * 95.0 / (d2 + 130.0) * ao * smoothstep(${(E - 62).toFixed(1)}, ${(E - 40).toFixed(1)}, q.x); // amber thin over grey is brown
     spec += neon * F * pow(max(dot(w, at) / l, 0.0), tight) * 34.0 / (d2 + 110.0) * ao * smoothstep(${(E - 62).toFixed(1)}, ${(E - 40).toFixed(1)}, q.x);
   }
-  vec3 mine = uCarry.xyz - p; float m2 = dot(mine, mine);
+  vec3 mine = uCarry.xyz - p; float m2 = max(dot(mine, mine), 1e-4);
   e += vec3(0.72, 0.84, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
   return c * (1.0 - 0.35 * bare) * (e + more) + spec * ao;
 }
 /** The great fan: its blades, and behind them a lit grille. Down a well r wide at q metres from its middle, the eye's ray going d. */
 vec3 fan(vec2 q, vec3 d, float r, float f) {
   vec2 a = q + d.xy / -d.z * 0.9, b = q + d.xy / -d.z * 2.4; // where the blades are, and the light
-  float l = length(a), hub = smoothstep(1.55 + f, 1.55 - f, l), turn_ = atan(a.y, a.x) - uTime * 0.7 + l * 0.10, x = (fract(turn_ * ${(7 / (2 * Math.PI)).toFixed(6)}) - 0.5) * ${(2 * Math.PI / 7).toFixed(6)} * l;
+  float l = length(a), hub = smoothstep(1.55 + f, 1.55 - f, l), turn_ = atan(a.y, abs(a.x) < 1e-4 ? 1e-4 : a.x) - uTime * 0.7 + l * 0.10, x = (fract(turn_ * ${(7 / (2 * Math.PI)).toFixed(6)}) - 0.5) * ${(2 * Math.PI / 7).toFixed(6)} * l;
   float blade = max(hub, smoothstep(f, -f, abs(x) - 0.31 * min(l, 4.6) - 0.05 * l) * smoothstep(r - 0.35 + f, r - 0.35 - f, l));
   float bl = length(b), lines = smoothstep(0.10 - f, 0.10 + f, abs(fract(b.y / 1.1) - 0.5) * 1.1), rim_ = smoothstep(r + 0.3, r - 1.8, bl);
   vec3 lit = uNeon[2] * (0.34 + 0.36 * rim_ * lines);

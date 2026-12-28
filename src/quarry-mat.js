@@ -34,6 +34,8 @@ export const LIGHT = /* glsl */ `
 uniform vec3 uSun, uSunColor, uPlanetDir, uPlanetColor, uNebulaDir, uNebulaColor, uAmbient, uGateA, uGateB, uLamp; uniform float uGateAt; uniform vec4 uCarry; uniform vec2 uFade;
 varying vec3 vW, vN;
 
+/** The way to a gate's middle. */
+vec3 toward(float z) { vec3 v = vec3(0.0, 0.0, z) - vW; return v / max(length(v), 1e-3); }
 // Everything that falls on a point facing n, its surface facing g. m: how much of the sun, of each gate (its
 // square root) and of the open sky gets to it. micro: how much the bumps themselves shade it.
 vec3 fall(vec3 n, vec3 g, float ao, float micro, vec4 m, out float sun) {
@@ -45,11 +47,11 @@ vec3 fall(vec3 n, vec3 g, float ao, float micro, vec4 m, out float sun) {
   float p = max(dot(n, uPlanetDir) * 0.85 + 0.15, 0.0), k = max(dot(n, uNebulaDir) * 0.85 + 0.15, 0.0);
   e += (uPlanetColor * p * p + uNebulaColor * k * k) * 0.55 * open;
   e += uAmbient * open;
-  vec3 a = normalize(vec3(0.0, 0.0, -uGateAt) - vW), b = normalize(vec3(0.0, 0.0, uGateAt) - vW);
+  vec3 a = toward(-uGateAt), b = toward(uGateAt);
   // A gate's light is on what sticks up toward it, and not a wash: amber spread over blue rock is brown.
   float ga = clamp(dot(n, a) / max(dot(g, a), 0.25), 0.0, 1.8), gb = clamp(dot(n, b) / max(dot(g, b), 0.25), 0.0, 1.8);
   e += (uGateA * m.g * m.g * ga * ga * ga * 0.55 + uGateB * m.b * m.b * gb * gb * gb * gb * 0.16) * ao;
-  vec3 to = uCarry.xyz - vW; float d2 = dot(to, to);
+  vec3 to = uCarry.xyz - vW; float d2 = max(dot(to, to), 1e-4);
   return e + uLamp * max(dot(n, to), 0.0) * uCarry.w / (sqrt(d2) * (d2 + 6.0));
 }
 vec3 done(vec3 c, float knee, float hold) {
@@ -108,13 +110,13 @@ void main() {
     c *= mix(1.0, 0.55 + 0.45 * ao, 0.8);
   }
   // Relief throws a little shadow of its own: is the rock higher a hand's width toward the sun?
-  vec2 toward = vec2(dot(vT, uSun), dot(vB, uSun));
-  float up = texture(uB, vec3(vUv + toward * 0.016, layer)).a - B.a;
+  vec2 sunward = vec2(dot(vT, uSun), dot(vB, uSun));
+  float up = texture(uB, vec3(vUv + sunward * 0.016, layer)).a - B.a;
   float micro = steel ? 1.0 : clamp(1.0 - max(up, 0.0) * 3.4 * (1.15 - dot(g, uSun)), 0.25, 1.0);
   float sun;
   vec4 lit = texture2D(uLit, vLit);
   vec3 e = fall(n, g, ao, micro, lit, sun);
-  vec3 h = normalize(eye + uSun); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
+  vec3 h = eye + uSun; h /= max(length(h), 1e-4); float nh = max(dot(n, h), 0.0), a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
   vec3 spec = uSunColor * sun * (shine * a2 / (dd * dd) * (steel ? 0.10 : 0.30) + spark * pow(nh, 24.0) * 1.2);
   // The nebula and the planet, caught at the edge of what turns away.
   float rim = pow(1.0 - clamp(dot(n, eye), 0.0, 1.0), 4.0) * ao;
@@ -128,13 +130,13 @@ void main() {
     spec += uPlanetColor * edge * 0.026;
   }
   // The gates in what is smooth enough to show them.
-  vec3 a = normalize(vec3(0.0, 0.0, -uGateAt) - vW), b = normalize(vec3(0.0, 0.0, uGateAt) - vW);
+  vec3 a = toward(-uGateAt), b = toward(uGateAt);
   float tight = mix(26.0, 5.0, rough), sheen = shine * (steel ? 1.6 : 2.2) * ao;
   spec += (uGateA * lit.g * lit.g * pow(max(dot(r, a), 0.0), tight) + uGateB * lit.b * lit.b * pow(max(dot(r, b), 0.0), tight) * (steel ? 1.0 : 0.3)) * sheen;
   // Its own neon, along the rock it is let into.
   for (int i = 0; i < ${TUBES}; i++) {
     if (float(i) >= uTubes) break;
-    vec3 A_ = uTubeA[i], ab = uTubeB[i] - A_, to = A_ + ab * clamp(dot(vW - A_, ab) / dot(ab, ab), 0.0, 1.0) - vW;
+    vec3 A_ = uTubeA[i], ab = uTubeB[i] - A_, to = A_ + ab * clamp(dot(vW - A_, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0) - vW;
     float l2 = dot(to, to) + 0.02, l = sqrt(l2);
     e += uNeon * max(dot(n, to), 0.0) * step(0.0, dot(g, to)) / l2 * 2.6 * ao;
     spec += uNeon * pow(max(dot(r, to) / l, 0.0), tight) / (1.0 + l2) * sheen * 1.6;

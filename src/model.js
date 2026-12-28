@@ -390,7 +390,7 @@ const SHINE = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
         float det = dot(px, r1), h = shineL(vMapUv);
         vec2 dh = vec2(shineL(vMapUv + dFdx(vMapUv)), shineL(vMapUv + dFdy(vMapUv))) - h;
         dh = clamp(dh, -0.25, 0.25) * 0.016;
-        N = bare ? -I : normalize(abs(det) * N - sign(det) * (dh.x * r1 + dh.y * r2));
+        N = bare || abs(det) < 1e-20 ? -I : normalize(abs(det) * N - sign(det) * (dh.x * r1 + dh.y * r2));
         float nv = bare ? 0.0 : clamp(dot(-I, N), 0.0, 1.0);
         float plate = smoothstep(0.16, 0.5, h), rough = mix(0.62, 0.26, plate) + 0.22 * (0.6 - h);
         float F = mix(0.035, 0.09, plate) + 0.55 * (1.0 - rough) * pow(1.0 - nv, 4.0);
