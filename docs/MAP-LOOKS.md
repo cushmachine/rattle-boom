@@ -2,6 +2,31 @@
 
 Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP and LATTICE are done.
 
+## Checklist
+
+Every line here was found by a blind playtest or a review, on a map we thought was done. Go through it before calling the next one done, and add to it after each. A look changes nothing about play: no layout, collision, movement, weapons, bots, spawns or rounds.
+
+**Pilots**
+- [ ] At 10 m a pilot is found at a glance, in shadow too. At 20 m in shadow, found by looking, without zooming. In the light, easy at any range. (LATTICE)
+- [ ] The surface behind a pilot is calm where it is in shadow. Rivets, ribs and hatches of a pilot's size and brightness hide them better than darkness does. (LATTICE)
+- [ ] A shaded suit is not the same hue as the shaded surface. (LATTICE)
+- [ ] The same spot at 10, 20 and 40 m on low and on high: contrast within about a third. A black surface on low makes a beacon of a suit that is right on high. (LATTICE)
+- [ ] A sunlit suit keeps its detail and is not flat white. (LATTICE)
+
+**The place**
+- [ ] A stranger dropped anywhere can say which end they are at and which part of the map: areas differ at a glance, by more than their neon. (LATTICE)
+- [ ] There are plain stretches. The same few modules on every face read as wallpaper. (LATTICE)
+- [ ] No face you can land on reads as a hole against the sky. (LATTICE)
+- [ ] Low has the same sky, sun, planet and base colours as high, only cheaper. (LATTICE)
+- [ ] The HUD's faint text can be read over the palest surface. (LATTICE)
+
+**The code**
+- [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
+- [ ] A dot product that goes into `pow(1.0 - x, n)` is clamped at both ends. (LATTICE)
+- [ ] An integer packed into a float is under 2^23 if anything is added to it. (LATTICE)
+
+**How it is tested:** `tools/playtest.mjs` and a tester who has read no code and no docs: a match against bots from each side, a second pilot staged at 10, 20 and 40 m, low as well as high, and a look at a finished map to compare. Open the frames they name before acting on what they say.
+
 ## The look
 
 - **Cyberpunk anime, not realism.** TORUS is the yardstick: put a sheet of the new map beside one of TORUS and ask if they are the same game. DEEP's first pass was a faithful Jupiter, tan rock and a warm sun, and was sent back as "sepia realism". BLOCKS is the exception: a white industrial hall, chosen as a change from neon.
