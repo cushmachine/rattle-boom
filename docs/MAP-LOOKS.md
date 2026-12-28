@@ -13,7 +13,13 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] The same spot at 10, 20 and 40 m on low and on high: contrast within about a third. A black surface on low makes a beacon of a suit that is right on high. (LATTICE)
 - [ ] A sunlit suit keeps its detail and is not flat white. (LATTICE)
 
+- Calm the surface before touching the suit: clutter hides a pilot more than darkness does. Then a step of hue parts a shaded suit from plate without making it brighter.
+- If a sunlit suit burns out, look at its reflection before its paint.
+
 **The place**
+- Every bay has a reason: which way it runs, which layer it is in, its name, or nothing on it.
+- A painted dark band needs a pale edge, or it looks like a shadow to hide in.
+- When low's surfaces get paler, look again at every lamp near them.
 - [ ] A stranger dropped anywhere can say which end they are at and which part of the map: areas differ at a glance, by more than their neon. (LATTICE)
 - [ ] There are plain stretches. The same few modules on every face read as wallpaper. (LATTICE)
 - [ ] No face you can land on reads as a hole against the sky. (LATTICE)
@@ -72,4 +78,4 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 ## To carry back
 
 - **TORUS and BLOCKS still treat a suit as a mark to find:** `SHINE` in `src/model.js` brightens it by up to half beyond 20 m. TORUS has dark stretches between its bars and windows, and is where lighting the pilot by the room would add most. BLOCKS is white and evenly lit, so there is little to hide in; there it would be the shadow side of the cubes only.
-- **LATTICE on low** still has DEEP's old sky: a tan planet bright enough to lose a sunlit pilot against, and a sun drawn where the pilots' light does not come from.
+- **DEEP on low** still has the old sky, a tan planet and black rock, as LATTICE's low had before its playtest.
