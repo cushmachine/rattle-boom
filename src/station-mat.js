@@ -121,6 +121,14 @@ float stAo = 1.0;
 // needs them, near flat, and its reflections do not break into terraces.
 vec2 stSlope(vec2 e) { e = e * 2.0 - 1.004; return e * abs(e); }
 `
+export const BARS = /* glsl */ `  // How much of a stretch f long at x is bar, for bars from a to b in every 1:
+  // worked out, not sampled, so a grating too fine to see is an even grey.
+  float stBars(float x, float a, float b, float f) {
+    float w = min(b - a, 1.0); vec2 e = x - a + vec2(0.5, -0.5) * f;
+    vec2 s = floor(e) * w + min(fract(e), w);
+    return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
+  }
+`
 const FRAG_PARS = /* glsl */ `
 varying vec3 vT, vB; varying vec2 vS;
 uniform sampler2D uA, uB, uGrain;
@@ -148,14 +156,7 @@ uniform sampler2D uA, uB, uGrain;
   }
 #endif
 #ifdef ST_GRATE
-  // How much of a stretch f long at x is bar, for bars from a to b in every 1:
-  // worked out, not sampled, so a grating too fine to see is an even grey.
-  float stBars(float x, float a, float b, float f) {
-    float w = min(b - a, 1.0); vec2 e = x - a + vec2(0.5, -0.5) * f;
-    vec2 s = floor(e) * w + min(fract(e), w);
-    return mix(clamp((s.x - s.y) / f, 0.0, 1.0), w, smoothstep(0.35, 0.8, f));
-  }
-#endif
+${BARS}#endif
 ${SLOPE}`
 
 // The surface: colour, roughness, bareness, slope. LATTICE's girders wear it too (yard-mat.js).

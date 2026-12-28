@@ -24,6 +24,20 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }`
 
+/** What a box does to light from afar. soft(n): how wide the edge of a shadow is, thrown from n metres off. BIG STAR's too (chamber-mat.js). */
+export const PAST = /* glsl */ `
+/** How much of the sun a box lets by: 1 all, 0 none. p from its middle, d the way to the sun, h its half sides. */
+float past(vec3 p, vec3 d, vec3 h, float px) {
+  vec3 inv = 1.0 / d, a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
+  float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
+  if (f < 0.02) return 1.0;
+  vec3 e = abs(d);
+  float dn = n == lo.x ? e.x : n == lo.y ? e.y : e.z, df = f == hi.x ? e.x : f == hi.y ? e.y : e.z;
+  float w = soft(max(n, 0.0)) + px;
+  return smoothstep(w, -w, (f - n) * dn * df / sqrt(dn * dn + df * df));
+}
+`
+
 /** `beams`, `cubes`: how many of each cast. */
 const frag = (beams, cubes) => LIGHT + SLOPE + /* glsl */ `
 #include <cube_uv_reflection_fragment>
@@ -34,17 +48,8 @@ varying vec4 vLoc;       // how much of the sun a channel lets in, which neon, m
 varying vec4 vVar;       // as on TORUS: tone, roughness, glow, and which plate (or -1, plain metal)
 flat varying vec4 vSec;  // eight things in the way, four to a number; the way its beam runs, and which way it faces
 
-/** How much of the sun a box lets by: 1 all, 0 none. p from its middle, d the way to the sun, h its half sides. */
-float past(vec3 p, vec3 d, vec3 h, float px) {
-  vec3 inv = 1.0 / d, a = (-h - p) * inv, b = (h - p) * inv, lo = min(a, b), hi = max(a, b);
-  float n = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
-  if (f < 0.02) return 1.0;
-  vec3 e = abs(d);
-  float dn = n == lo.x ? e.x : n == lo.y ? e.y : e.z, df = f == hi.x ? e.x : f == hi.y ? e.y : e.z;
-  float w = max(n, 0.0) * uFrame.w + px;
-  return smoothstep(w, -w, (f - n) * dn * df / sqrt(dn * dn + df * df));
-}
-float sunlight(vec3 p) {
+float soft(float n) { return n * uFrame.w; }
+${PAST}float sunlight(vec3 p) {
   float s = 1.0, px = 0.012 + 0.6 * length(fwidth(p));
   for (int k = 0; k < 2; k++) {
     uint who = uint(k == 0 ? vSec.x : vSec.y); // whole, and up to 2^24: a half added would not fit, and round to another box

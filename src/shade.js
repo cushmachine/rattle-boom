@@ -1,5 +1,5 @@
-// What falls on a body on DEEP and LATTICE (World.shade), on either look, worked out here and
-// not on the GPU: how much of the sun gets to it, and what the neon and the gates
+// What falls on a body on DEEP, LATTICE and BIG STAR (World.shade), on either look, worked out here and
+// not on the GPU: how much of the sun, or of the core, gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is
 // in the sun or out of it on everybody's screen at once.
@@ -19,7 +19,7 @@ const HOT = 0.35        // and of what glows on it
 /** What one body has falling on it, and the materials that cannot ask for it themselves: its guns'. */
 export class BodyLight {
   constructor() {
-    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] }, uLift: { value: 0 }, uPlate: { value: 0 } }
+    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] }, uLift: { value: 0 }, uPlate: { value: 0 }, uDay: { value: [1, 1, 1] } }
     this.guns = []       // standard materials, each with its `day` (dim)
     this.fresh = true    // the next word is where it is, not where it is going
     this.x = this.y = this.z = 0
@@ -30,7 +30,7 @@ export class BodyLight {
     a.uReach.value = b.uReach.value
     a.uLift.value = b.uLift.value
     a.uPlate.value = b.uPlate.value
-    for (const k of ['uNear', 'uNearAt', 'uSunAt']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
+    for (const k of ['uNear', 'uNearAt', 'uSunAt', 'uDay']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
     this.fresh = o.fresh; this.x = o.x; this.y = o.y; this.z = o.z
     return this
   }
@@ -74,16 +74,19 @@ function add(e, k, c, x, y, z) {
 
 export class Shade {
   /**
-   * `sun`: which way it is. `blocks`: [{ c, h, q }], middle, half side (or three of
+   * `sun`: which way it is. Or `core`: { c, h, q, out }, a block in the middle of things that is the light: nothing is
+   * in its own shadow, and out(x, y, z) is how much of it gets out to there. `blocks`: [{ c, h, q }], middle, half side (or three of
    * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes).
    * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
    * face looks; the last two only if it is not like the rest.
    * `gates`: [{ z, color }], w by h round the z axis, looking at the middle.
    * `lift`: how much more than on DEEP one in the dark, right in front of you, is lit.
    * `plate`: 1 where what is behind a body is blue steel: a suit in the dark is greyer there, and one in the sun is held down.
+   * `day`: what the light does to the colour of a suit in it.
    */
-  constructor({ sun, blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0 }) {
-    Object.assign(this, { sun, gates, w, h, lift, plate, n: blocks.length })
+  constructor({ sun, core = null, blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0, day = [1, 1, 1] }) {
+    if (core) blocks = [core, ...blocks]
+    Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, core, gates, w, h, lift, plate, day, n: blocks.length })
     // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
     this.box = new Float64Array(blocks.length * SPAN)
     blocks.forEach(({ c, h, q }, i) => {
@@ -94,10 +97,10 @@ export class Shade {
     this.e = new Float64Array(6) // what is near: its light, and the way to it
   }
 
-  /** Is there nothing in the way from p to p + d? */
-  clear(px, py, pz, dx, dy, dz) {
+  /** Is there nothing in the way from p to p + d? `from`: the first block that counts. */
+  clear(px, py, pz, dx, dy, dz, from = 0) {
     const { box, n } = this, l2 = dx * dx + dy * dy + dz * dz
-    for (let i = 0; i < n * SPAN; i += SPAN) {
+    for (let i = from * SPAN; i < n * SPAN; i += SPAN) {
       const cx = box[i] - px, cy = box[i + 1] - py, cz = box[i + 2] - pz
       const k = Math.max(0, Math.min(1, (cx * dx + cy * dy + cz * dz) / l2))
       const mx = cx - dx * k, my = cy - dy * k, mz = cz - dz * k
@@ -121,7 +124,13 @@ export class Shade {
 
   /** How much of the sun gets to a body at p, stood along u: 0 to 1. */
   reach(p, ux, uy, uz) {
-    const { sun } = this
+    const { sun, core } = this
+    if (core) { // each point its own way to the middle of it
+      const { c } = core
+      let n = 0
+      for (const t of POINTS) { const x = p.x + ux * t, y = p.y + uy * t, z = p.z + uz * t; if (this.clear(x, y, z, c.x - x, c.y - y, c.z - z, 1)) n++ }
+      return n && n / POINTS.length * core.out(p.x, p.y, p.z)
+    }
     let n = 0
     for (let i = 0; i < POINTS.length; i++) {
       const t = POINTS[i]
@@ -159,8 +168,10 @@ export class Shade {
     const k = light.fresh || dx * dx + dy * dy + dz * dz > JUMP ? 1 : 1 - Math.exp(-dt / EASE)
     light.fresh = false
     light.x = p.x; light.y = p.y; light.z = p.z
-    const { uReach, uNear, uNearAt, uSunAt, uLift, uPlate } = light.uniforms, e = this.e
+    const { uReach, uNear, uNearAt, uSunAt, uLift, uPlate, uDay } = light.uniforms, e = this.e
     uLift.value = this.lift; uPlate.value = this.plate
+    for (let i = 0; i < 3; i++) uDay.value[i] = this.day[i]
+    if (this.core) { const { c } = this.core, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; this.sun.x = (c.x - p.x) / l; this.sun.y = (c.y - p.y) / l; this.sun.z = (c.z - p.z) / l }
     uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
     this.near(p)

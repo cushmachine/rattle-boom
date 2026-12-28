@@ -37,7 +37,7 @@ const WHO = 8                       // boxes a piece of plate can be told of
 const pick = (rng, list) => list[(rng() * list.length) | 0]
 
 /** A Sheet (station.js), about a middle of its own and with what is a direction or a code kept small. */
-class Frame extends Sheet {
+export class Frame extends Sheet {
   constructor(middle) { super(); this.middle = middle }
   geometry() {
     const g = new THREE.BufferGeometry(), { x, y, z } = this.middle, pos = this.pos

@@ -95,6 +95,7 @@ export const MAPS = {
     bigCentre: 20,            // half-side of the star at the origin: 40 m (was 20; Charles, 2026-10-26: twice as big)
     bigMin: 4.5, bigMax: 5.5, // the others, 9-11 m: what still fits round a 40 m centre
     bigCountMin: 2, bigCountMax: 4,
+    chamber: true,            // what it is dressed as: a reactor, the big star its core (src/chamber.js; src/chamber-low.js on the low look)
   },
   // CORNER (2026-10-23): a tube. A junction and three square arms, along +X,
   // +Y and +Z, so no arm sees down another: from 2*armHalf past a mouth the
