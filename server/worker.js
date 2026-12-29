@@ -972,6 +972,13 @@ export default {
       }
       return env.ROOMS.getByName(m[1].toUpperCase()).fetch(req)
     }
-    return env.ASSETS.fetch(req)
+    // Only a path with no file gets this far. dist/_headers keeps all of app/ for
+    // a year, a 404 too: whoever came while a deploy was going out, new page and
+    // old files, was left without a stylesheet for good.
+    const res = await env.ASSETS.fetch(req)
+    if (res.status !== 404) return res
+    const headers = new Headers(res.headers)
+    headers.set('Cache-Control', 'no-store')
+    return new Response(res.body, { status: 404, headers })
   },
 }

@@ -29,6 +29,24 @@
     document.head.append(b) // append, not prepend: don't push <meta charset> past byte 1024
   }
 </script>
+<!-- A deploy takes some seconds to reach everywhere, and a page can come before
+     its files. Ask past the cache for the one that is missing, then load again,
+     five times at the most. Listens in the capture phase: errors do not bubble. -->
+<script>
+  let missed = false
+  addEventListener('error', e => {
+    const url = e.target.rel === 'stylesheet' ? e.target.href : e.target.type === 'module' ? e.target.src : null
+    if (!url || missed) return
+    missed = true
+    try {
+      const n = +sessionStorage.getItem('rattleboom.again')
+      if (n >= 5) return
+      sessionStorage.setItem('rattleboom.again', n + 1)
+    } catch { return } // nowhere to count, so no trying
+    setTimeout(() => fetch(url, { cache: 'reload' }).catch(() => {}).finally(() => location.reload()), 1500)
+  }, true)
+  addEventListener('load', () => { if (!missed) try { sessionStorage.removeItem('rattleboom.again') } catch {} })
+</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="menu">

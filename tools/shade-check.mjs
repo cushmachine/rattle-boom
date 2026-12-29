@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR, CORNER, LANE and AIRLOCK (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR, CORNER, LANE, AIRLOCK and TORUS (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -22,6 +22,8 @@
 //            slot runs into another; amber's half has exactly what cyan's has, and each stretch has light and dark
 //   lock     AIRLOCK's beams (src/locks.js) are where they are said to be, all of it inside a corridor and none beside its mouth; they give out down the dock, and nothing jumps on the way through;
 //            no place has light of two; amber's dock has exactly what cyan's has, at every depth some of both, and so has the lock's own face
+//   bars     TORUS's (src/bars.js): lit by a bar, dark in the middle of the tread, at a window and behind a cube; before a gate lit, and in its
+//            colour, which a bar has none of; lengths end to end are one line; nothing jumps on the way round or through a spoke; and amber's half has exactly what cyan's has
 //   leaning  a box that leans, as a stone's floor does, throws a shadow its own shape
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
@@ -31,6 +33,7 @@ import { mulberry32 } from '../src/rng.js'
 import { A, E, J, LAMPS, ON, SOURCES, STEP, falls, world } from '../src/lamps.js'
 import { LEAN, PANE, RIBS, SILL, SLOTS, SUN, TALL, L as LONG, W, through } from '../src/slots.js'
 import { BEAMS, BORE, DEEP as BACK_OF, FACE, GUARD, LOCKS, L as DOCK, OFF, W as HALF_DOCK, gain, halo, onPilot } from '../src/locks.js'
+import { FAINT, FULL, bar, line, shows, strung } from '../src/bars.js'
 import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
@@ -193,6 +196,35 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   const down = [FACE, 30, 50, DOCK].map(z => [gain(z), onPilot(z), gain(-z), onPilot(-z)])
   say(down.every(([a, b, c, d], i) => a === c && b === d && (!i || (a < down[i - 1][0] && b < down[i - 1][1]))) && down[3][0] < down[0][0] / 3, 'lock: a beam gives out down the dock, for walls and pilots, alike in both', down.map(x => x.slice(0, 2).map(y => +y.toFixed(2))))
   say(!differ && g.every((x, i) => x > 0.08 && x < 0.65 && (!i || x > g[i - 1])), "lock: amber's dock is lit just as cyan's is, more the further from it, and never all of it", { differ, 'by 12 m': g })
+}
+
+{
+  // The ring and its spokes, as World._wheel has them.
+  const N = 24, Ri = 47, Ro = 69, W = 22, Y = 9, S = 5.5, half = Math.PI / N, ci = Ri * Math.tan(half), co = Ro * Math.tan(half), edges = [], turn = p => v(-p.x, p.y, -p.z)
+  for (let k = 0; k < N; k++) {
+    const c = Math.cos(2 * half * k), s = Math.sin(2 * half * k), P = (R, u, y) => v(c * R - s * u, y, s * R + c * u)
+    for (const y of [-Y, Y]) edges.push([P(Ro, -co, y), P(Ro, co, y)], [P(Ri, -ci, y), P(Ri, ci, y)])
+    if (k % 6 === 0) for (const a of [-1, 1]) { edges.push([P(Ri, -ci, a * S), P(Ri, ci, a * S)], [P(Ri, a * ci, -S), P(Ri, a * ci, S)], [P(ci, a * ci, -S), P(ci, a * ci, S)]); for (const y of [-S, S]) edges.push([P(ci, a * ci, y), P(Ri, a * ci, y)]) }
+  }
+  const q2 = Math.SQRT1_2, gates = [[1, 1, 0], [-1, 0, 1]].map(([s, g, r]) => ({ normal: v(s * q2, 0, s * q2), color: { r, g, b: g }, w: 12.1, h: 9 })), strips = strung({ Ri, Ro, W, Y }, edges, gates)
+  const s = new Shade({ strips, level: shows, blocks: [] }), on = (a, R, y) => at(s, Math.cos(a) * R, y, Math.sin(a) * R)
+  g = [on(0.4, 67, 7), on(0.4, 49, -7), at(s, 25, 4.2, 4.2), on(-0.4, 68, 0), on(-0.4, 58, 8), on(-0.4, 58, 0)].map(x => +x.toFixed(2))
+  say(g.slice(0, 3).every(x => x > 0.9) && !g[3] && !g[4] && !g[5], 'bars: by one, on the tread, on the hub and in a spoke; and mid tread, at a window, out in the middle', g)
+  const low = strips.slice(0, 1), near = blocks => at(new Shade({ strips: low, level: shows, blocks }), 66.4, -6.4, 0) // edges[0] is the tread's lower corner
+  g = [near([]), near([{ c: v(67.7, -7.7, 0), h: v(0.5, 0.5, 4), q: level }]), near([{ c: v(64, -4, 0), h: v(0.5, 0.5, 4), q: level }])].map(x => +x.toFixed(2))
+  say(g[0] > 0.5 && !g[1] && g[2] === g[0], 'bars: none of one behind a block, and all of it before one', g)
+  const e = p => { const l = new BodyLight(); s.fall(l, p, level, true, 1); return l.uniforms }, [cy, am, by] = [e(v(-q2 * 65, 0, -q2 * 65)), e(v(q2 * 65, 0, q2 * 65)), e(v(Math.cos(0.4) * 67, 7, Math.sin(0.4) * 67))]
+  say(cy.uReach.value > 0.6 && Math.abs(cy.uReach.value - am.uReach.value) < 1e-9 && cy.uNear.value[2] > 0.05 && !cy.uNear.value[0] && Math.abs(am.uNear.value[0] - cy.uNear.value[1]) < 1e-9 && !am.uNear.value[2] && Math.max(...by.uNear.value) < 0.01, 'bars: before a gate, lit alike and in its colour; by a bar, in none', [cy, am, by].map(u => [u.uReach.value, ...u.uNear.value].map(x => +x.toFixed(2))))
+  const two = [bar(v(-20, 0, 0), v(3, 0, 0)), bar(v(3, 0, 0), v(20, 0, 0))], whole = bar(v(-20, 0, 0), v(20, 0, 0)), off = [-6, 0, 2.9, 3, 3.1, 9].map(x => Math.abs(two[0].gives(v(x, 2, 0)) + two[1].gives(v(x, 2, 0)) - whole.gives(v(x, 2, 0))))
+  say(Math.max(...off) < 0.004 && Math.abs(whole.gives(v(0, 2, 0)) - line(4)) < 0.01 && FAINT < FULL, 'bars: two lengths end to end are one', +Math.max(...off).toFixed(4))
+  let step = 0
+  for (const [f, len] of [[d => v(Math.cos(d / 66) * 66, 0, Math.sin(d / 66) * 66), 414], [d => v(Math.cos(d / 49) * 49, 7, Math.sin(d / 49) * 49), 307], [d => v(d - 68, -4, 4), 136], [d => v(Math.cos(0.3) * 67, d - 8, Math.sin(0.3) * 67), 16]]) {
+    for (let i = 0, was = null; i < len * 10; i++) { const p = f(i / 10), x = at(s, p.x, p.y, p.z); if (was !== null) step = Math.max(step, Math.abs(x - was)); was = x }
+  }
+  const r = mulberry32(21); let differ = 0, lit = 0, dark = 0
+  for (let i = 0; i < 8000; i++) { const a = r() * 2 * Math.PI, R = i % 4 ? 48 + r() * 20 : r() * 47, p = i % 4 ? v(Math.cos(a) * R, (r() * 2 - 1) * 8, Math.sin(a) * R) : v(R, (r() * 2 - 1) * 4.5, (r() * 2 - 1) * 5), t = turn(p), k = at(s, p.x, p.y, p.z); if (Math.abs(k - at(s, t.x, t.y, t.z)) > 1e-9) differ++; if (k > 0.85) lit++; if (k < 0.05) dark++ }
+  say(!differ && lit > 1200 && dark > 2500, "bars: amber's half is lit just as cyan's is, with light and dark in it", { differ, lit, dark, of: 8000 })
+  say(step < 0.1, 'bars: nothing jumps round the ring, through a spoke or up the tread: at most so much in 10 cm', +step.toFixed(3))
 }
 
 {
