@@ -168,7 +168,7 @@ export function* dressLow(world) {
       rect(f, -FACE, -BORE, FACE, BORE)
       for (const u of RINGS) { box(on, f, u - 1.15, -BORE, u + 1.15, BORE, RING); box(on, f, u - 0.5, -BORE, u + 0.5, BORE, DARKER); for (const v of [-1, 1]) for (const q of [-0.23, 0.23]) box(lamp, f, u + q - 0.16, v * 0.25, u + q + 0.16, v * 5.1, [1, 1, 1]) }
       for (const q of [-1, 1]) { box(on, f, q * FACE, -BORE, q * (FACE - 1.1), BORE, FRAME); for (let i = 0; i < 4; i++) box(on, f, q * (10.85 + i * 0.5), -BORE, q * (11.1 + i * 0.5), BORE, MIDDLE) }
-      marks(f, marksOn('inside', 0, no, k))
+      marks(f, marksOn('inside', 0, no, k), 0, [1.12, 1.12, 1.12]) // here it is lit from all round, and as white as elsewhere it would be the brightest thing there
     })
   }
   // The docks' long walls, each as it is on high; u is from the middle of the wall there, so what is counted from the bulkhead is 30 less.
