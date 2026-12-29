@@ -149,7 +149,7 @@ export class Dock extends Closed {
       f.run('keel', [u, -e], [u, e], -0.5, 1.0, { tone: 0.5 })
       for (const v of [-1, 1]) for (const q of [-0.23, 0.23]) lamps.quad([[-0.16, 0.25], [0.16, 0.25], [0.16, 5.1], [-0.16, 5.1]].map(([a, b]) => f.at(u + q + a, v * b, PAPER)), f.n)
     }
-    for (const q of [-1, 1]) { f.run('band', [q * FACE, -BORE], [q * FACE, BORE], q < 0 ? -1.1 : 0, 1.1, { tone: 1.35 }); f.run('louvre', [q * 11.7, -e], [q * 11.7, e], -1.05, 2.1, { tone: 1.2 }) } // and by each mouth, what scours whoever comes in
+    for (const q of [-1, 1]) { f.run('band', [q * FACE, -BORE], [q * FACE, BORE], q < 0 ? -1.1 : 0, 1.1, { tone: 1.35 }); f.run('louvre', [q * 11.7, -e], [q * 11.7, e], -1.05, 2.1, { tone: 1.9 }) } // and by each mouth, what scours whoever comes in
     f.plates([-FACE, -BORE], [4, 2], [FACE / 2, BORE], undefined, true)
   }
 

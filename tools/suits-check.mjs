@@ -50,15 +50,17 @@ async function open(map, gfx, door) {
       c.clearViewOffset(); c.position.set(0, 230.2, 4); c.up.set(0, 1, 0); c.lookAt(0, 230, 0); c.layers.enable(1); c.updateMatrixWorld()
       if (light) { light.uniforms.uReach.value = sun; light.uniforms.uNear.value.fill(0) } // no neon, wherever it spawned
       // BIG STAR's light is a place, as CORNER's, LANE's and AIRLOCK's are, and each stretch of them has its own reflection: neither may hang on where you spawned.
-      const kit = globalThis.__suit(mesh).kit, near = BR.world.shade?.lights && { at: [...light.uniforms.uSunAt.value], env: kit.uShine.value }
-      if (near) { light.uniforms.uSunAt.value = [0, 0, 1]; if (BR.world.station) kit.uShine.value = BR.world.station.probes[0].env }
+      const kits = new Set(), near = BR.world.shade?.lights && { at: [...light.uniforms.uSunAt.value] }
+      mesh.traverse(o => { for (const m of [o.material ?? []].flat()) if (m.kit) kits.add(m.kit) }) // every piece of it: one left with the reflection of where it stood is 7% on AIRLOCK, whose ends are cyan and amber
+      const envs = [...kits].map(k => [k, k.uShine.value])
+      if (near) { light.uniforms.uSunAt.value = [0, 0, 1]; if (BR.world.station) for (const k of kits) k.uShine.value = BR.world.station.probes[0].env }
       const draw = seen => { mesh.visible = seen; mesh.updateMatrixWorld(true); BR.composer().render(); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
       pass.camera = c
       const on = draw(true), off = draw(false)
       pass.camera = eye
       let sum = 0
       for (let i = 0; i < on.length; i += 4) for (const k of [0, 1, 2]) sum += Math.max(0, on[i + k] - off[i + k])
-      if (near) { light.uniforms.uSunAt.value = near.at; kit.uShine.value = near.env }
+      if (near) { light.uniforms.uSunAt.value = near.at; for (const [k, env] of envs) k.uShine.value = env }
       for (const o of guns) o.visible = true
       mesh.position.copy(was.at); mesh.quaternion.copy(was.q); mesh.visible = was.seen
       if (light) { light.uniforms.uReach.value = was.sun; was.near.forEach((v, i) => { light.uniforms.uNear.value[i] = v }) }
