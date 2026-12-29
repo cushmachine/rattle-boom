@@ -12,8 +12,10 @@ import { AIR, DARK, EDGE, L, LEAN, LIT, MATTER, PANE, RAKE, SILL, SLOTS, SUN, TA
 
 export const MANY = 10 // boxes a piece can be told of
 const n2 = x => x.toFixed(2), n4 = x => x.toFixed(4)
-/** slots.js MATTER, by which of it a piece says it is (Face `core`): -1, -2, -3. */
-const v3 = c => `vec3(${c.map(n4).join(', ')})`, of = f => MATTER.map(m => v3(f(m))).reduceRight((rest, c, i) => `(vSec.w > ${n2(-1.5 - i)} ? ${c} : ${rest})`)
+export const v3 = c => `vec3(${c.map(n4).join(', ')})`
+/** What a list (slots.js MATTER) has for a piece, by which of it that says it is (Face `core`): -1, -2, -3. */
+export const byMatter = list => f => list.map(m => v3(f(m))).reduceRight((rest, c, i) => `(vSec.w > ${n2(-1.5 - i)} ? ${c} : ${rest})`)
+const of = byMatter(MATTER)
 const ats = [...new Set(SLOTS.map(l => Math.abs(l.at)))], half = at => SLOTS.find(l => l.at === at).half, WIDE = 256 // of the list of who is in whose way
 
 /** slots.js through(), for a shader: how much of the sun the wall lets by to p, its edges px softer. The light in the air has it too. */

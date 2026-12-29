@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import { CYAN, AMBER, canvas2d, neonMaterial } from './world.js'
 import { DARKER, Laid, MIDDLE, PALE, PAPER, RAIL, chartMaterial, piece, plates, signAt, srgb, worn } from './chart.js'
 import { BARREL_ART, FIRST, marksOn } from './barrel-art.js'
-import { BAYS, BED, ENDS, FRAME, HELD, HOOP, RAIL as TRACK, WOUND, gateLines, lightInAir, mirror, net, planet, reveal, turned } from './barrel.js'
+import { BAYS, BED, ENDS, FRAME, HELD, HOOP, RAIL as TRACK, WOUND, gateLines, lightInAir, mirror, net, planet, reveal } from './barrel.js'
+import { turned } from './closed.js'
+import { asked, facesOf, honest, pack, throwOn } from './thrown.js'
 import { AIR, COIL, DARK, EDGE, GUN, HULL, L, LEAN, LIT, MATTER, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICKER, W, WASH, through } from './slots.js'
 
 // LANE on the low look: the same barrel as src/barrel.js, under the same sun, for next to nothing. The
@@ -14,7 +16,6 @@ const SIZE = 1024                                    // px of the chart, each wa
 const PLATE = [0.150, 0.156, 0.166]                  // what the high look's plate comes to, a stride off
 const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
 const AMBIENT = 0.64, SUNLIT = 0.78                  // of the dark, and of the sun, for what the high look's grain and seams take from them
-const RAYS = [[0.62, 0.2], [-0.2, 0.62], [-0.62, -0.2], [0.2, -0.62]] // across the sun
 
 const STEEL = [1.5, 1.52, 1.56], WIRE = [1.25, 1.28, 1.32] // the coils, as paler plate than the rest
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -22,91 +23,14 @@ const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))
 /** Under the bloom, and lit plate well under a suit, as the shader has it (barrel-mat.js). */
 const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] - 0.12, 0) * 2; return c.map(x => x / k) }
 
-/** A place on the chart for each piece: in rows, the tallest first. */
-function pack(list) {
-  let x = 0, y = 0, tall = 0
-  for (const c of list) { c.w = Math.max(3, Math.round(2 * c.hu * c.px)); c.h = Math.max(3, Math.round(2 * c.hv * c.px)) }
-  for (const c of [...list].sort((a, b) => b.h - a.h || b.w - a.w)) {
-    if (x + c.w > SIZE) { x = 0; y += tall; tall = 0 }
-    Object.assign(c, { x, y }); x += c.w; tall = Math.max(tall, c.h)
-  }
-  if (y + tall > SIZE) console.warn('[barrel-low] the chart is full', y + tall)
-}
-
-/** What of a polygon is on the near side of a plane: where f, which is straight, is over 0. */
-function cut(pts, f) {
-  const out = []
-  pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], a = f(p), b = f(q); if (a > 0) out.push(p); if (a > 0 !== b > 0) out.push(p.clone().lerp(q, a / (a - b))) })
-  return out
-}
-
-/** The slots' panes and the boxes' faces, as polygons. */
-function shadows(casters) {
-  const panes = SLOTS.flatMap(({ at, half }) => Array.from({ length: 2 * Math.round(TALL / PANE) }, (_, i) => {
+/** The sun, as thrown.js has a lamp: the slots' panes, and what stands in the bore. */
+const sunBy = casters => ({
+  at: V(...SUN.at), across: [V(0, 1, 0), V(0, 0, 1)], size: SUN.size, boxes: facesOf(casters),
+  panes: SLOTS.flatMap(({ at, half }) => Array.from({ length: 2 * Math.round(TALL / PANE) }, (_, i) => {
     const y0 = i * PANE - TALL + SILL, y1 = (i + 1) * PANE - TALL - SILL
     return [[y0, -1], [y0, 1], [y1, 1], [y1, -1]].map(([y, e]) => V(W, y, at + LEAN * y + e * half))
-  }))
-  const boxes = casters.map(({ c, h, q, lean = 0 }) => {
-    const s = h.x === undefined ? [h, h, h] : [h.x, h.y, h.z], P = (x, y, z) => { const p = V(x * s[0], y * s[1] + lean * z * s[2], z * s[2]); if (q) p.applyQuaternion(q); return p.add(c) }
-    const faces = [0, 1, 2].flatMap(a => [-1, 1].map(e => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const v = [0, 0, 0]; v[a] = e; v[(a + 1) % 3] = i; v[(a + 2) % 3] = j; return P(...v) })))
-    return { c, r: Math.max(...faces.flat().map(p => p.distanceTo(c))), faces }
-  })
-  return { panes, boxes }
-}
-
-/**
- * How much of the sun gets to each px of piece `c`, white on black, on `to`: the slots thrown on it, and over them what is in the way.
- * Each ray's is drawn alone, on `one`, and a share of it goes on: a copy of all of `one` is made each time, so it is no bigger than it need be.
- */
-function throwOn(to, one, c, { panes, boxes }) {
-  const { o, n, u, v } = c, mid = V(...SUN.at), way = mid.clone().sub(o)
-  if (way.dot(n) <= 0.01) return false
-  const r = Math.hypot(c.hu, c.hv), l2 = way.lengthSq(), near = boxes.filter(b => { const k = Math.max(0, Math.min(1, b.c.clone().sub(o).dot(way) / l2)); return way.clone().multiplyScalar(k).add(o).distanceTo(b.c) < b.r + r + 1 })
-  RAYS.forEach(([a, b], i) => {
-    const sun = mid.clone().add(V(0, a * SUN.size, b * SUN.size)), D = sun.clone().sub(o).dot(n), P = V(0, 0, 0)
-    /** All of them in one path and wound one way, or a line of light is left where two sides of a box meet. */
-    const fill = (colour, polygons) => {
-      one.beginPath()
-      for (const pts of polygons) {
-        if (pts.length < 3) continue
-        const at = pts.map(p => { P.copy(p).sub(sun); P.multiplyScalar(-D / P.dot(n)).add(sun).sub(o); return [0.5 + (P.dot(u) / c.hu + 1) / 2 * (c.w - 1), 0.5 + (1 - P.dot(v) / c.hv) / 2 * (c.h - 1)] })
-        if (at.reduce((s, [x, y], j) => { const [p, q] = at[(j + 1) % at.length]; return s + x * q - p * y }, 0) < 0) at.reverse()
-        at.forEach(([x, y], j) => { if (j) one.lineTo(x, y); else one.moveTo(x, y) })
-        one.closePath()
-      }
-      one.fillStyle = colour; one.fill()
-    }
-    const toward = p => D - 0.05 - p.clone().sub(o).dot(n), before = p => p.clone().sub(o).dot(n) - 0.02 // nearer it than the sun is; and not behind it
-    one.fillStyle = '#000'; one.fillRect(0, 0, c.w, c.h)
-    fill('#fff', panes.map(p => cut(p, toward)))
-    fill('#000', near.flatMap(b_ => b_.faces.map(f => cut(cut(f, toward), before))))
-    to.globalAlpha = 1 / (i + 1)
-    to.drawImage(one.canvas, 0, 0, c.w, c.h, c.x, c.y, c.w, c.h)
-  })
-  return true
-}
-
-/** Does a canvas give back what was painted on it? Firefox can be set to answer all white, or with noise. */
-function honest() {
-  const c = document.createElement('canvas'), g = (c.width = 16, c.height = 8, c.getContext('2d', { willReadFrequently: true }))
-  g.fillStyle = '#000'; g.fillRect(0, 0, 16, 8); g.fillStyle = '#fff'; g.fillRect(8, 0, 8, 8)
-  try { return g.getImageData(0, 0, 16, 8).data.every((x, i) => i % 4 === 3 ? x === 255 : Math.abs(x - (i / 4 % 16 < 8 ? 0 : 255)) < 3) } catch { return false }
-}
-/** The same a px at a time and without one: slower, and the same light. As getImageData has it, but for one number a px. */
-function* asked(shade, c) {
-  const got = new Uint8ClampedArray(c.w * c.h), p = V(0, 0, 0), [x, y, z] = SUN.at
-  if ((x - c.o.x) * c.n.x + (y - c.o.y) * c.n.y + (z - c.o.z) * c.n.z <= 0.01) return got
-  for (let j = 0, since = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) {
-    p.copy(c.o).addScaledVector(c.u, (i / (c.w - 1) * 2 - 1) * c.hu).addScaledVector(c.v, (1 - j / (c.h - 1) * 2) * c.hv).addScaledVector(c.n, 0.03)
-    const k = through(p.x, p.y, p.z)
-    if (k < 0.004) continue
-    let n = 0
-    for (const [a, b] of RAYS) if (shade.clear(p.x, p.y, p.z, x - p.x, y + a * SUN.size - p.y, z + b * SUN.size - p.z)) n++
-    got[j * c.w + i] = 255 * k * n / RAYS.length
-    if (++since % 4000 === 0) yield
-  }
-  return got
-}
+  })),
+})
 
 /** The light on plate at p facing n, with s of the sun, by the same sums as the shader's; `what` it is of. */
 function lit(gate, ends, p, n, s, [dim, sunned]) {
@@ -265,17 +189,17 @@ export function* dressLow(world) {
       else { on.box(c, 0, 0, 1.2, i, PALE); on.box(c, 0, 0, 0.5, i, DARKER) }
     })
   }
-  pack(list)
+  pack(list, SIZE)
   yield
   for (const [i, f] of todo.entries()) { f(); if (i % 24 === 23) yield }
 
   // The light: a px at a time, once it is known how much of the sun each has.
-  const thrown = shadows(world.casters()), p = V(0, 0, 0)
+  const lamp = sunBy(world.casters()), p = V(0, 0, 0)
   sun.fillStyle = '#000'; sun.fillRect(0, 0, SIZE, SIZE)
   const read = honest()
   let since = 0
   for (const c of list) {
-    const some = read && throwOn(sun, c.w > 100 || c.h > 100 ? big : small, c, thrown), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : read ? null : yield* asked(world.shade, c), step = read ? 4 : 1
+    const some = read && throwOn(sun, c.w > 100 || c.h > 100 ? big : small, c, [lamp]), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : read ? null : yield* asked(world.shade, c, p => [through(p.x, p.y, p.z), lamp]), step = read ? 4 : 1
     if (c.w * c.h > 2e4) yield
     for (let j = 0; j < c.h; j++) {
       for (let i = 0; i < c.w; i++) {

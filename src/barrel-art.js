@@ -92,7 +92,7 @@ function drawBarrel(p) {
 const MARKS = { cols: 6, rows: 12, tape: 11, long: 12, wide: 1 }
 export const PAINT = ['#3cc4ea', '#ff8c22']
 export const METRES = [20, 50, 100]
-const ROOM = 28 // px of nothing round a number: small copies of the sheet run its neighbours into it
+export const ROOM = 28 // px of nothing round a number: small copies of the sheet run its neighbours into it
 /** Where one is on that sheet, [u0, v0, u1, v1]: which of METRES, and whose. */
 export const metres = (i, side) => [i / 3, 1 - (side + 1) / 4, (i + 1) / 3, 1 - side / 4]
 /** And plain paint: cyan, amber, bone. */
@@ -100,23 +100,26 @@ export const paint = k => [(k + 0.42) / 3, 1 - 9.6 / 12, (k + 0.58) / 3, 1 - 9.4
 /** Where the stones' numbers begin, as _number counts. */
 export const FIRST = 36
 export const NUMBERS = 18
+/**
+ * A figure as a stencil has it, as big as a cell of a sheet will take. Set by what it covers and not by its line, which is another in
+ * every font: one that stood over its cell showed beside the next one.
+ */
+export function figure(g, text, ink, x, y, W, H) {
+  const wide = W - 2 * ROOM, tall = H - 2 * ROOM
+  g.font = '700 400px "Arial Narrow", Arial, sans-serif'
+  g.textBaseline = 'alphabetic'; g.textAlign = 'center'
+  const { actualBoundingBoxLeft: l, actualBoundingBoxRight: r, actualBoundingBoxAscent: a, actualBoundingBoxDescent: d } = g.measureText(text), k = tall / (a + d), across = Math.min(k, wide / (l + r))
+  g.save(); g.beginPath(); g.rect(x + ROOM - 2, y + ROOM - 2, wide + 4, tall + 4); g.clip()
+  g.translate(x + W / 2, y + H / 2); g.scale(across, k)
+  g.fillStyle = ink; g.fillText(text, (l - r) / 2, (a - d) / 2)
+  g.restore()
+  g.globalCompositeOperation = 'destination-out'; g.fillRect(x, y + H / 2 - 6, W, 13); g.globalCompositeOperation = 'source-over' // the ties
+}
 function drawMarks(size = 1536) {
   const c = document.createElement('canvas'), W = 1536, g = (c.width = c.height = size, c.getContext('2d'))
   g.scale(size / W, size / W)
-  g.textBaseline = 'middle'; g.textAlign = 'center'
-  const cutAcross = (x, y, w, h) => { g.globalCompositeOperation = 'destination-out'; g.fillRect(x, y, w, h); g.globalCompositeOperation = 'source-over' }
-  // Set by what it covers and not by its line, which is another in every font: a figure that stood over its cell showed beside the next one.
-  g.textBaseline = 'alphabetic'
-  for (const side of [0, 1]) for (const [i, m] of METRES.entries()) {
-    const [x, y, wide, tall] = [512 * i, 384 * side, 512 - 2 * ROOM, 384 - 2 * ROOM], text = String(m)
-    g.font = '700 400px "Arial Narrow", Arial, sans-serif'
-    const { actualBoundingBoxLeft: l, actualBoundingBoxRight: r, actualBoundingBoxAscent: a, actualBoundingBoxDescent: d } = g.measureText(text), k = tall / (a + d), across = Math.min(k, wide / (l + r))
-    g.save(); g.beginPath(); g.rect(x + ROOM - 2, y + ROOM - 2, wide + 4, tall + 4); g.clip()
-    g.translate(x + 256, y + 192); g.scale(across, k)
-    g.fillStyle = PAINT[side]; g.fillText(text, (l - r) / 2, (a - d) / 2)
-    g.restore()
-    cutAcross(x, y + 186, 512, 13) // the ties of a stencil
-  }
+  g.textAlign = 'center'
+  for (const side of [0, 1]) for (const [i, m] of METRES.entries()) figure(g, String(m), PAINT[side], 512 * i, 384 * side, 512, 384)
   g.textBaseline = 'middle'
   g.fillStyle = '#cfd2cc'; g.font = '700 125px "Arial Narrow", Arial, sans-serif'
   for (let i = 0; i < NUMBERS; i++) {
