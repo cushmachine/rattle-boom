@@ -21,7 +21,7 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 
 ### Graphics Checks (Node 22+, no browser; runs in CI)
 - `gfx-check.mjs` — Verifies when the high look steps its pixel ratio down on a slow machine (`src/gfx.js`): never for a blip or in the menu, back up only to undo a step that did not help, which is then the last.
-- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, LATTICE and BIG STAR, on either look (`src/shade.js`, `src/core.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, a light that is a place, and that guns get their own colours back.
+- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, LATTICE, BIG STAR and CORNER, on either look (`src/shade.js`, `src/core.js`, `src/lamps.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, a light that is a place, that no place on CORNER is lit by two lamps, and that guns get their own colours back.
 
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
 - `avatar-check.mjs` — Verifies how other players' bodies are drawn: hidden and unshootable after 3 s without a snapshot, never drawn between death spot and spawn, and reset at a round start or new arena.

@@ -32,10 +32,17 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] A lit pilot is brighter only where the wall by them is lit too: look at one far from the lamp, where light grazes the walls. (CORNER)
 - [ ] A sign's colour still reads under the map's own light: amber paint went olive under green tubes. (CORNER)
 - [ ] Where it is dark, plate within 3 m of the camera has its detail, and is calm from 10 m on. (CORNER)
+- [ ] Low and high shot from the same cameras: the dark's median and its near-black share alike, recesses too. (CORNER)
+- [ ] From any pool of light you can see the lamp it comes from, and that lamp is the pool's colour. (CORNER)
+- [ ] What tells you which way to go is read in shadow too, and every arrow, on both looks, is followed in code to what it names. (CORNER)
+- [ ] The darkest stretch has something to steer by at its start, its middle and its end. (CORNER)
+- [ ] Nothing see-through shows an edge, or stands before you as a sheet when you are in it. (CORNER)
+- [ ] Look at the floor through the sniper's scope. (CORNER)
 - [ ] No fitting or number lies across a rib, a vent, a seam's weld or a grating: checked in code, on several seeds. (BIG STAR)
 
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
+- [ ] `tools/nan-check.mjs` passes with a few thousand cameras: one NaN pixel is a black screen, through the bloom. A floor goes under every length you divide by, and under what goes into `exp`: past a sliver's edge (MSAA) a varying is anything at all. (CORNER)
 - [ ] A dot product that goes into `pow(1.0 - x, n)` is clamped at both ends. (LATTICE)
 - [ ] A shadow worked out in the shader is held against sampled rays over the real triangles, and against itself a hand's width on: no step in it. (BIG STAR)
 - [ ] No two things at one height overlap, and rings side by side have the same number of sides. (BIG STAR)
@@ -91,6 +98,10 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - When everything that casts is a box and the sun stands still, work the shadow out in the shader and spend nothing on a map of it: `past()` in `src/yard-mat.js`.
 - Light worked out over few lamps: tell each piece which reach it, and size the shader's loops to the most there are. Four slots for two lamps cost 1 ms at DPR 2. (CORNER)
 - Where lamps are the same in both teams' halves, say one half and turn it: `tools/shade-check.mjs` then asks 4,000 places if both are lit alike. (CORNER)
+- On low, paint the light on a chart and lay the shapes over it as flat pieces: painted shapes were blurred at any size a phone can hold. (CORNER)
+- Placing said once for both looks (`signsOn`) cannot come out mirrored on one of them. (CORNER)
+- A thing that moves in the light can throw its real shadow if the shader asks where the way to the lamp crosses it. Pilots get its mean. (CORNER)
+- A frame's cost is measured from the game's own camera at some 40 places, in turns with another map: a few chosen views said the opposite, and single runs drift by 0.1 ms. (CORNER)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
