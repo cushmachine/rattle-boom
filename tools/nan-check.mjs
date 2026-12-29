@@ -65,6 +65,7 @@ async function shoot(n) {
     against() { const h = landing(), p = h.point.clone().addScaledVector(h.normal, between(0.12, 0.7)); look(p, rng() < 0.3 ? h.point : p.clone().add(way().projectOnPlane(h.normal).normalize()).addScaledVector(h.normal, between(-0.6, 0.1))) },
     thing() { const { at, n } = corner(), d = between(0.4, 2.5) ** 2; look(at.clone().addScaledVector(rng() < 0.33 ? n : way(), d), at) },
     gate() { const { g, at } = gate(3), p = g.pos.clone().addScaledVector(g.normal, between(0, 25)); p.add(way().multiplyScalar(g.h / 2)); look(p, at) },
+    scope() { const { at } = corner(); let p = inside(); for (let i = 0; i < 30 && world.sweep(p, at.clone().sub(p).normalize(), p.distanceTo(at) - 1); i++) p = inside(); look(p, at, CFG.fov / 2 ** between(1, 3)) }, // some shaders draw more through one
     far() { const { at } = gate(3); let p = inside(); for (let i = 0; i < 60 && world.sweep(p, at.clone().sub(p).normalize(), p.distanceTo(at) - 5); i++) p = inside(); look(p, at, CFG.fov / 2 ** between(0, 3)) },
   }
   const names = Object.keys(kinds), bad = []

@@ -184,7 +184,7 @@ export class Station {
    * step, and a sheet of light at the bottom. The wall you land on still runs
    * straight across the top of it. G(d, x, y) is the point d into the wall and
    * x, y from its middle; r points into the wall and t along it. All of it is in
-   * units of k metres, but for how far its frame stands `proud`.
+   * units of k metres, but for how far its frame stands `proud`. Gives back the sheet of light.
    */
   _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06) {
     const back = r.clone().negate()
@@ -229,6 +229,7 @@ export class Station {
     const lamp = new THREE.PointLight(_c.set(color).lerp(new THREE.Color(0xffffff), 0.2), 150 * k * k, 46 * k, 1.8)
     lamp.position.copy(G(-5, 0, 0))
     this.scene.add(lamp)
+    return field
   }
 
   _mat(kind, probe, uniforms = {}, params = {}, stone = false, hall = false) {

@@ -1,7 +1,7 @@
 import { SLOPE, SURFACE, NORMAL, BARS } from './station-mat.js'
 
 // How the plate of a closed room is drawn whose light is worked out in the shader:
-// BIG STAR's (chamber-mat.js) and CORNER's (metro-mat.js). Each says for itself what
+// BIG STAR's (chamber-mat.js), CORNER's (metro-mat.js) and LANE's (barrel-mat.js). Each says for itself what
 // lights a place; what they share is here. The cubes between it and a lamp (past). What is
 // let into a wall (Face.trench, Face.well): it is one flat quad, for nothing may be cut
 // into the walls or stand off them further than a stride, and what is inside it is
@@ -19,18 +19,25 @@ vec3 eye;                // the way to the camera
 float far_, px;          // m from here to the light; and to a pixel, a little more
 vec3 at_; vec2 rim;      // inside a trench or a well: the point the eye's ray met, and half its opening (or its radius, -1)
 /**
- * How much of a light a cube lets by: 1 all, 0 none. p from its middle, in its own frame, d the way to the light, r how big that is.
+ * How much of a light a cube lets by, or a box: 1 all, 0 none. p from its middle, in its own frame, d the way to the light, h half its sides, r how big the light is.
  * Seen along the ray a cube is six-sided: how far inside that is the least of how far inside each edge, and an edge is
  * where one pair of faces is left just as another is come in by. Outside it goes below nothing without a step.
  */
-float past(vec3 p, vec3 d, float h, float r) {
+float past(vec3 p, vec3 d, vec3 h, float r) {
+#ifndef PAST_LONG
   float n = -dot(p, d);
   if (n < 0.0) return 1.0;
+#endif
   vec3 e = max(abs(d), 1e-4), q = p * mix(vec3(-1.0), vec3(1.0), step(0.0, d)), lo = (-h - q) / e, hi = (h - q) / e;
+#ifdef PAST_LONG
+  if (min(hi.x, min(hi.y, hi.z)) < 0.0) return 1.0; // a long one may be in the way with its middle behind you, or along you and not in it
+  float n = max(max(lo.x, max(lo.y, lo.z)), 0.0);
+#endif
   vec3 k = e * e.yzx / sqrt(e * e + e.yzx * e.yzx), a = min(hi - lo.yzx, hi.yzx - lo) * k;
   float w = n * r / far_ + px;
   return 1.0 - smoothstep(-w, w, min(a.x, min(a.y, a.z)));
 }
+float past(vec3 p, vec3 d, float h, float r) { return past(p, d, vec3(h), r); }
 ${BARS}vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
 /** Which cubes: n of eight, four to a number. */
 int cube(int n) { return int(uint(n < 4 ? vSec.x : vSec.y) >> uint((n & 3) * 6) & 63u) - 1; }
@@ -71,6 +78,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, float s, vec3 more)
  * what metal at p, bumped to n, its surface facing g, sends to the eye; ao: how open it is; s: how
  * much light gets there; more: what else falls on it. And in main():
+ *   long    (not in main) true if what is in the way may be long, and not only cubes
  *   begin   s, and `neon`, the colour of what is let in here
  *   lip     s of a point inside something let in (at_, rim)
  *   over    the last two of metal's, for what is laid across that
@@ -82,7 +90,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   glow    the last of metal's, for plate
  *   air     col, once all is in
  */
-export const roomFrag = o => '#define ST_FINE vLoc.xy * 0.55\n' + SLOPE + HEAD + o.light + /* glsl */ `
+export const roomFrag = o => (o.long ? '#define PAST_LONG\n' : '') + '#define ST_FINE vLoc.xy * 0.55\n' + SLOPE + HEAD + o.light + /* glsl */ `
 void main() {
   vec3 g = normalize(vN), T = normalize(vT), B = normalize(vB), normal = g, col;
   eye = cameraPosition - vW; float dist = length(eye); eye /= dist;

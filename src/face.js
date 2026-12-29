@@ -56,12 +56,14 @@ export class Face {
   /**
    * A part of the sheet over four corners, [a, b] each, `h` up. `span`: how much of its length, from and to.
    * `near`: it is a bare plate, and up close the shader has seams and rivets for it, on a grid of so many metres by so many.
+   * `rim`: how far each corner is from an edge that catches a little light (LANE). It goes where `near` does, under nothing, and past a sliver's
+   * edge it may be anything (MSAA) and be taken for that: hence a 1 and not a 0 for the other side of the grid, which is divided by.
    */
-  part(name, c, { turn = 0, flip = false, cut = 1, tone = 1, rough = 0, h = 0, over = h > 0, span: [s0, s1] = [0, 1], id = this.room.rng(), near = 0 } = {}) {
+  part(name, c, { turn = 0, flip = false, cut = 1, tone = 1, rough = 0, h = 0, over = h > 0, span: [s0, s1] = [0, 1], id = this.room.rng(), near = 0, rim = null } = {}) {
     const [cx, cy] = near || [0, 0]
     const [A, B, C, D] = sheetUv(this.parts[name], turn, flip, cut), mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
     const uv = [mix(A, B, s0), mix(A, B, s1), mix(D, C, s1), mix(D, C, s0)]
-    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), uv, 0, c.map(([a, b]) => [a, b, cx, cy]), [tone, rough, 0, id])
+    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), uv, 0, c.map(([a, b], i) => rim ? [a, b, -rim[i] - 1e-3, 1] : [a, b, cx, cy]), [tone, rough, 0, id])
   }
   /** One of a fitting's own, `w` by `h` round (x, y), if there is nothing there. */
   fit(name, x, y, w, h, o) {
@@ -136,28 +138,30 @@ export class Face {
     for (const s of [-1, 1]) this.run('band', s < 0 ? q : p, s < 0 ? p : q, w, band, { tone })
   }
 
-  /** A band down each side of a face, and its cut corner. */
-  edges(h, w, cut, tone, name = 'band') {
-    const g = h - cut
+  /** A band down each side of a face, and its cut corner. `size`: half its side, or half of each, [along u, along v]. */
+  edges(size, w, cut, tone, name = 'band') {
     for (const s of [-1, 1]) for (const turned of [false, true]) {
+      // How far off the middle this side of it is, and half as long as it is.
+      const [h, l] = Array.isArray(size) ? turned ? size : [size[1], size[0]] : [size, size], g = l - cut, e = h - cut
       const Q = (x, y) => turned ? [y, x] : [x, y], len = 4 * w, n = Math.max(1, Math.round(2 * g / len)), T = turned ? 1 : 0
       for (let i = 0; i < n; i++) {
         const [x0, x1] = [-g + 2 * g * i / n, -g + 2 * g * (i + 1) / n]
         // Mitred where two meet.
         const m0 = i === 0 ? w - cut : 0, m1 = i === n - 1 ? w - cut : 0
-        this.part(name, [Q(x0, s * g), Q(x1, s * g), Q(x1 - m1, s * (h - w)), Q(x0 + m0, s * (h - w))], { tone, turn: 0, cut: Math.min(1, 2 * g / n / len) })
+        this.part(name, [Q(x0, s * e), Q(x1, s * e), Q(x1 - m1, s * (h - w)), Q(x0 + m0, s * (h - w))], { tone, turn: 0, cut: Math.min(1, 2 * g / n / len), rim: this.room.rims ? [0, 0, w - cut, w - cut] : null })
       }
       const slant = this.n.clone().add((turned ? this.u : this.v).clone().multiplyScalar(s)).normalize(), p = (x, y, d) => this.at(...Q(x, y), d)
-      const pts = [p(-g, s * g, 0), p(g, s * g, 0), p(g, s * (h - cut / 2), -cut / 2), p(-g, s * (h - cut / 2), -cut / 2)], sec = [...this.core < 0 ? this.who(pts) : [0, 0], 0, this.core]
-      this.sheet.plain(pts, slant, () => ({ sec, loc: turned ? [s * h, 0, 0, 0] : [0, s * h, 0, 0] }))
+      const pts = [p(-g, s * e, 0), p(g, s * e, 0), p(g, s * (h - cut / 2), -cut / 2), p(-g, s * (h - cut / 2), -cut / 2)], sec = [...this.core < 0 ? this.who(pts) : [0, 0], 0, this.core]
+      if (cut) this.sheet.plain(pts, slant, () => ({ sec, loc: turned ? [s * h, 0, 0, 0] : [0, s * h, 0, 0] }))
     }
   }
 
   /**
    * Plates over nx by ny bays from (x0, y0), each sx by sy m: most of them one great slab, or four with nothing
    * on them. What is on the rest is put only where nothing else is, so this comes last. `open(x, y)`: a bay to leave.
+   * `bare`: next to nothing on any, for what pilots are looked for against.
    */
-  plates([x0, y0], [nx, ny], [sx, sy], open = () => false) {
+  plates([x0, y0], [nx, ny], [sx, sy], open = () => false, bare = false) {
     const { rng } = this.room, rx = sx / 2, ry = sy / 2, near = [sx / 8, sy / 8]
     for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
       const a = x0 + i * sx, b = y0 + j * sy, x = rng(), tone = 0.80 + 0.36 * rng(), o = () => ({ tone: tone * (0.94 + 0.12 * rng()), rough: (rng() - 0.5) * 0.14, turn: rng() * 4 | 0, flip: rng() < 0.5, near })
@@ -166,7 +170,7 @@ export class Face {
       const free = [0, 0, 0, 0], slab = (ks, only, ...box) => { const plain = rng() < 0.7 || only; this.rect(plain ? 'slab' : 'lap', ...box, o()); for (const k of ks) free[k] = plain }
       if (x < 0.42) slab([0, 1, 2, 3], false, a, b, a + sx, b + sy)
       else {
-        const odd = x > 0.72 ? rng() * 4 | 0 : -1
+        const odd = x > 0.72 && !bare ? rng() * 4 | 0 : -1
         for (let k = 0; k < 4; k++) {
           const c = a + (k & 1) * rx, d = b + (k >> 1) * ry, y = rng(), flush = k === odd && y < 0.65 && this.clear(c, d, c + rx, d + ry)
           if (!flush) { slab([k], k === odd, c, d, c + rx, d + ry); if (k === odd) this.fit('hatch', c + rx * 0.72, d + ry * 0.30, rx * 0.4, rx * 0.4, { tone }); continue }
@@ -176,7 +180,7 @@ export class Face {
         }
       }
       // By a seam here and there, something for a hand.
-      for (let k = 0; k < 4; k++) if (rng() < 0.4 && free[k]) this.fit(FITTINGS[rng() * 4 | 0], a + (k & 1) * rx + 1.05, b + (k >> 1) * ry + (rng() < 0.5 ? 1.05 : ry - 1.05), 0.82, 0.82, { tone: tone * 1.1 })
+      for (let k = 0; k < 4; k++) if (rng() < (bare ? 0.12 : 0.4) && free[k]) this.fit(FITTINGS[rng() * 4 | 0], a + (k & 1) * rx + 1.05, b + (k >> 1) * ry + (rng() < 0.5 ? 1.05 : ry - 1.05), 0.82, 0.82, { tone: tone * 1.1 })
     }
   }
 }

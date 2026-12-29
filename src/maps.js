@@ -120,6 +120,7 @@ export const MAPS = {
     roomHalf: 125,            // the bounding half-extent
     starCount: 0,
     ...laneLayout(30, 125),
+    barrel: true,             // what it is dressed as: the barrel of an orbital railgun (src/barrel.js, src/slots.js; src/barrel-low.js on the low look)
   },
   // DEEP (2026-11-24): the first map with no walls, agreed in
   // tools/deep-sketch.html. An asteroid field in open space, 180 m between

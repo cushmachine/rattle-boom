@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR and CORNER (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR, CORNER and LANE (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -18,12 +18,16 @@
 //   lamps    and several: a body has the sum of them; CORNER's (src/lamps.js) light a pool each and no other
 //            tunnel, are out where they are said to be, and give amber's tunnel exactly what they give cyan's;
 //            no place has light of two (the shader looks no further than the first), and the fan's is steady
+//   slots    LANE's sun (src/slots.js) is by a slot or not at all, never on the wall it comes through, and no coil's
+//            slot runs into another; amber's half has exactly what cyan's has, and each stretch has light and dark
+//   leaning  a box that leans, as a stone's floor does, throws a shadow its own shape
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
 // Exits 1 on any FAIL. Runs in CI.
 import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
 import { A, E, J, LAMPS, ON, SOURCES, STEP, falls, world } from '../src/lamps.js'
+import { LEAN, PANE, RIBS, SILL, SLOTS, SUN, TALL, L as LONG, W, through } from '../src/slots.js'
 import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
@@ -142,6 +146,23 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   const fan = SOURCES.at(-1), by = (a, x, y) => +falls(fan, ...world(2, [a, x, y])).toFixed(2)
   g = [by(94, 6, 6), by(94, -6, 6), by(94, 0, 0), by(78, 6, 6)]
   say(g[0] > 0.1 && g[0] < 0.9 && g[1] === g[0] && !g[2] && !g[3], "lamps: before the fan a body has what gets by its blades on the whole, whichever side it is; none behind its hub, none twenty metres off", g)
+}
+
+{
+  const r = mulberry32(13), [sx] = SUN.at, on = (y, z, x) => { const k = (sx - x) / (sx - W); return [x, y * k, z * k] } // where what comes in at (y, z) is at x
+  const { at, half } = SLOTS[0], mid = PANE / 2, z = at + LEAN * mid
+  g = [through(...on(mid, z, 0)), through(...on(mid, z, -W)), through(...on(mid, z + half + 1, 0)), through(...on(0, at, 0)), through(...on(TALL + 0.6, at + LEAN * TALL, 0)), through(...on(mid, z + half - 0.3, 0)), through(...on(mid, z + half + 0.3, 0))].map(x => +x.toFixed(2))
+  say(g.join() === '1,1,0,0,0,1,0', 'slots: by one, beside it, behind a sill, over the top of it, and 30 cm inside and out', g)
+  let differ = 0, lit = 0
+  const N = 40000, bays = Array.from({ length: 5 }, () => [0, 0])
+  for (let i = 0; i < N; i++) { const p = [(r() * 2 - 1) * (W - 1), (r() * 2 - 1) * (W - 1), (r() * 2 - 1) * LONG], k = through(...p), b = bays[Math.min(4, Math.abs(p[2]) / 25 | 0)]; lit += k; b[0] += k; b[1]++; if (Math.abs(k - through(p[0], -p[1], -p[2])) > 1e-9) differ++ }
+  g = bays.map(([a, b]) => +(a / b).toFixed(2))
+  say(!differ && g.every(x => x > 0.1 && x < 0.7), "slots: amber's half is lit just as cyan's is, and every 25 m of it has some of both", { differ, lit: +(lit / N).toFixed(2), 'by 25 m': g })
+  const ends = SLOTS.map(l => [l.at - LEAN * TALL - l.half, l.at + LEAN * TALL + l.half]).sort((a, b) => a[0] - b[0])
+  say(ends.every(([a, b]) => RIBS.every(c => [-c, c].every(q => b < q - 5 || a > q + 5))) && SILL < PANE / 4, 'slots: clear of the coils', ends.length)
+  const stone = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: v(5, 2, 6), q: level, lean: 0.5 }] })
+  g = [ray(stone, -20, 4.8, 5.8), ray(stone, -20, 5.1, 5.8), ray(stone, -20, 0.8, 5.8), ray(stone, -20, -4.8, -5.8), ray(stone, -20, 0, 6.2)]
+  say(g.join() === 'false,true,true,false,true', 'leaning: up with its floor at one end, down at the other', g)
 }
 
 {

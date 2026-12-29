@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE, BIG STAR, CORNER and LANE are done.
 
 ## Checklist
 
@@ -40,6 +40,16 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] Look at the floor through the sniper's scope. (CORNER)
 - [ ] No fitting or number lies across a rib, a vent, a seam's weld or a grating: checked in code, on several seeds. (BIG STAR)
 
+- [ ] The light is the same to both teams, asked in code of walls and of pilots at a few thousand places turned as the map is; and so is what stands behind each side's best places to shoot from. (LANE)
+- [ ] The wall behind where snipers stand is calm: light broken up by what stands before it is dazzle paint. (LANE)
+- [ ] A lit pilot on lit plate is 2.5 at every range the map has, and one in a keep's gap is looked at through the scope at the screen's own pixels, on both looks. (LANE)
+- [ ] An opening is looked at from the side as well: what is out there must not be plain black. (LANE)
+- [ ] Out of the light, two things one behind the other are told apart in a still: by hue and tone of what they are made of, and by an edge. (LANE)
+- [ ] The map's shade is laid beside every other map's on one sheet, and is not the same hue as any. (LANE)
+- [ ] Look the whole length of the map at 8x, slowly panning: nothing sparkles, no thin line breaks. (LANE)
+- [ ] Every number is looked at from close by for bits of its neighbour on the sheet, and has nothing within 24 px of it there. (LANE)
+- [ ] A wall is looked at through the scope at 5, 20 and 100 m, on low too: crisp at each. (LANE)
+
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
 - [ ] `tools/nan-check.mjs` passes with a few thousand cameras: one NaN pixel is a black screen, through the bloom. A floor goes under every length you divide by, and under what goes into `exp`: past a sliver's edge (MSAA) a varying is anything at all. (CORNER)
@@ -49,6 +59,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] `normalize` of a sum of two directions has a floor under it. (BIG STAR)
 - [ ] What is see-through and `DoubleSide` has `forceSinglePass`, or three draws it twice and makes its key again every frame. (BIG STAR)
 - [ ] An integer packed into a float is under 2^23 if anything is added to it. (LATTICE)
+- [ ] A number at a corner that means one thing below 0 and another above it can come out as the other past a sliver's edge: neither may divide by nothing. (LANE)
+- [ ] `nan-check` is run through the scope too (its `scope` cameras), as shaders draw more there. (LANE)
 
 **How it is tested:** `tools/playtest.mjs` and a tester who has read no code and no docs: a match against bots from each side, a second pilot staged at 10, 20 and 40 m, low as well as high, and a look at a finished map to compare. Open the frames they name before acting on what they say.
 
@@ -70,6 +82,9 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **Hold the light, not the picture.** Lit plate held down with a hard curve went flat and pale. Half the light and a gentle curve kept its grain. (CORNER)
 - **Grime shows only in the light.** Streaks worked out for lit plate alone made concrete rich in the pools and left the dark calm, and saved the texture read. (CORNER)
 - **A wall is known by its one great shape.** A ring, stripes, dots, a cross: told apart from across the room, past a 40 m cube, on a phone. Numbers and hatches do not do that.
+- **A light can be a place to be fair.** Where one half of a map is the other turned about an axis, a far sun is fair only along that axis. A light on the axis and close by is fair too, and it fans out: bars rake the floor, and slant away from the middle on both sides. (LANE)
+- **Work the light out first and look at nothing else.** On LANE plain plate under the right bars was the map, in the first picture. Every round after was taking away: haze, a pink nebula, slots that broke up the gates' walls, half the light. (LANE)
+- **Long is made by what repeats and shrinks:** the same bar, coil and rail five times over, and numbers that are true. (LANE)
 - **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
 
 ## Pilots
@@ -102,6 +117,15 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - Placing said once for both looks (`signsOn`) cannot come out mirrored on one of them. (CORNER)
 - A thing that moves in the light can throw its real shadow if the shader asks where the way to the lamp crosses it. Pilots get its mean. (CORNER)
 - A frame's cost is measured from the game's own camera at some 40 places, in turns with another map: a few chosen views said the opposite, and single runs drift by 0.1 ms. (CORNER)
+- A loop in a shader runs to a number the compiler knows, and breaks out of it. The same loop up to a number it is told cost 1.2 ms a frame at DPR 2 on the Mac it was measured on, if it read a texture. (LANE)
+- `past()` was made for cubes: of a long box, whose middle may be behind you while an end is in the way, it says nothing is there. `long: true` to `roomFrag` puts that right. Boxes that run into one another are taken by the least and not multiplied. (LANE)
+- Check the hull against the light too: rays shot at the triangles that are drawn found a sill in the light that the wall did not have. (LANE)
+- Light through holes and past boxes, from a point onto something flat, is polygons: a canvas paints a low look's chart of it, and all of LANE's low is built in 0.3 s. Copying a big canvas is what costs, so draw small pieces on a small one. (LANE)
+- A material is a tint for the dark and a tint for the sun, per piece, and not a paint: paint grey enough to part things in shade is too pale in the sun. (LANE)
+- Set letters on a sheet by the box they cover (`measureText`) and clip them to their cell: `textBaseline: 'middle'` is another height in every font. A thin mark samples the middle of its colour. (LANE)
+- Something 2 cm before something else is at the same depth from 240 m: near plane 0.1, 24 bits. Shoot with near at 0.1 and at 1 and count the pixels that differ. A polygon offset puts it right, but not on what has other things standing before it. (LANE)
+- A line thinner than a pixel is drawn a pixel and a half wide and fainter, in the vertex shader. (LANE)
+- Polygons that share an edge go into a canvas as one path wound one way. (LANE)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
@@ -113,6 +137,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 - On BIG STAR a pilot in shadow against a wall full in the light is 1.7 to 1.9, darker than it (1.3 to 1.4 before its light was made whiter), but a lit one against a lit cube is only 1.7 to 1.9. One in a gap right in front of a lit band is about 1.4 at 10 m.
 - On CORNER a pilot in the dark against a wall in the light is 1.2 to 1.4, the worst there is: raising the wall takes it from the lit ones.
+- On LANE a pilot in shadow against plate in the light is 1.2 to 1.7, darker than it, and on low a lit pilot is about a tenth less bright than on high.
 - A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
 
 ## To carry back

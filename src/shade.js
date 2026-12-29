@@ -1,4 +1,4 @@
-// What falls on a body on DEEP, LATTICE, BIG STAR and CORNER (World.shade), on either look, worked out here and
+// What falls on a body on DEEP, LATTICE, BIG STAR, CORNER and LANE (World.shade), on either look, worked out here and
 // not on the GPU: how much of the sun, or of the core or the lamps, gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is
@@ -12,7 +12,7 @@ const POINTS = [0.72, 0.36, 0, -0.36, -0.72] // up the body from its middle, m: 
 const EASE = 0.07       // s: a shadow's edge is crossed in about 0.2
 const JUMP = 9          // m² in a frame: placed there, not flown
 const NEAR = 9          // m: how far a neon tube reaches, unless it says
-const SPAN = 11         // numbers kept of a block
+const SPAN = 12         // numbers kept of a block
 const GUN = 0.13        // what is left of a gun where there is no sun
 const HOT = 0.35        // and of what glows on it
 
@@ -77,7 +77,7 @@ export class Shade {
    * `sun`: which way it is. Or `core`: { c, h, q, out }, a block in the middle of things that is the light: nothing is
    * in its own shadow, and out(x, y, z) is how much of it gets out to there. Or `lights`: lamps, each { c, out }, a place
    * too, and what gets to a body is the sum of them. `blocks`: [{ c, h, q }], middle, half side (or three of
-   * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes).
+   * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes), and `lean`: how much further up its y it is for each metre along its z.
    * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
    * face looks; the last two only if it is not like the rest.
    * `gates`: [{ at, color, axis }], w by h at that far along an axis (0 x, 1 y, else z), looking at the middle.
@@ -90,9 +90,9 @@ export class Shade {
     Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, lights, first: core ? 1 : 0, nearest: null, gates, w, h, lift, plate, day, n: blocks.length })
     // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
     this.box = new Float64Array(blocks.length * SPAN)
-    blocks.forEach(({ c, h, q }, i) => {
-      const s = h.x === undefined ? [h, h, h] : [h.x, h.y, h.z], r2 = h.x === undefined ? 3 * h * h : h.x * h.x + h.y * h.y + h.z * h.z
-      this.box.set([c.x, c.y, c.z, r2, ...s, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1])], i * SPAN)
+    blocks.forEach(({ c, h, q, lean = 0 }, i) => {
+      const s = h.x === undefined ? [h, h, h] : [h.x, h.y, h.z], r2 = h.x === undefined ? 3 * h * h : h.x * h.x + (h.y + Math.abs(lean) * h.z) ** 2 + h.z * h.z
+      this.box.set([c.x, c.y, c.z, r2, ...s, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1]), lean], i * SPAN)
     })
     this.tubes = tubes
     this.e = new Float64Array(6) // what is near: its light, and the way to it
@@ -111,9 +111,11 @@ export class Shade {
       let near = 0, far = 1
       for (let a = 0; a < 3 && near <= far; a++) {
         // Row a of the turn, on p from the middle and on d.
-        const r0 = a === 0 ? 1 - 2 * (y * y + z * z) : a === 1 ? 2 * (x * y + w * z) : 2 * (x * z - w * y)
-        const r1 = a === 0 ? 2 * (x * y - w * z) : a === 1 ? 1 - 2 * (x * x + z * z) : 2 * (y * z + w * x)
-        const r2 = a === 0 ? 2 * (x * z + w * y) : a === 1 ? 2 * (y * z - w * x) : 1 - 2 * (x * x + y * y)
+        let r0 = a === 0 ? 1 - 2 * (y * y + z * z) : a === 1 ? 2 * (x * y + w * z) : 2 * (x * z - w * y)
+        let r1 = a === 0 ? 2 * (x * y - w * z) : a === 1 ? 1 - 2 * (x * x + z * z) : 2 * (y * z + w * x)
+        let r2 = a === 0 ? 2 * (x * z + w * y) : a === 1 ? 2 * (y * z - w * x) : 1 - 2 * (x * x + y * y)
+        const l = box[i + 11]
+        if (a === 1 && l) { r0 -= l * 2 * (x * z - w * y); r1 -= l * 2 * (y * z + w * x); r2 -= l * (1 - 2 * (x * x + y * y)) } // less its lean times row 2
         const h = box[i + 4 + a], p = -(r0 * cx + r1 * cy + r2 * cz), inv = 1 / (r0 * dx + r1 * dy + r2 * dz || 1e-12)
         const s = (-h - p) * inv, t = (h - p) * inv
         near = Math.max(near, Math.min(s, t)); far = Math.min(far, Math.max(s, t))
