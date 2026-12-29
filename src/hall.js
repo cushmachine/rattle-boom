@@ -365,7 +365,7 @@ export class Hall extends Station {
         uniform vec4 uBlock[${this.blocks.length}];
         layout(location = 0) out vec4 oLit; layout(location = 1) out vec4 oDir;
         void main() {
-          vec3 to = vL.xyz - vP; float d2 = dot(to, to); vec3 dir = to / sqrt(d2);
+          vec3 to = vL.xyz - vP; float d2 = max(dot(to, to), 1e-6); vec3 dir = to / sqrt(d2);
           float e = max(dot(vN, dir), 0.0) * pow(max(dot(vD.xyz, -dir), 0.0), vD.w) / (d2 + vL.w);
           vec3 p = vP + vN * 0.05, inv = 1.0 / (to + vec3(1e-5));
           for (int i = 0; i < ${this.blocks.length}; i++) {

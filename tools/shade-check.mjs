@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP and LATTICE, or in the core's light on BIG STAR (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR and CORNER (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -15,11 +15,15 @@
 //   core     a light that is a place: nobody is in its own shadow, a block's runs outward from it, and it
 //            is as strong as what gets out to there; and out of BIG STAR's (src/core.js) that is all of it
 //            a few steps off, next to none on its bare armour, and a good deal beside a crack
+//   lamps    and several: a body has the sum of them; CORNER's (src/lamps.js) light a pool each and no other
+//            tunnel, are out where they are said to be, and give amber's tunnel exactly what they give cyan's;
+//            no place has light of two (the shader looks no further than the first), and the fan's is steady
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
 // Exits 1 on any FAIL. Runs in CI.
 import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
+import { A, E, J, LAMPS, ON, SOURCES, STEP, falls, world } from '../src/lamps.js'
 import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
@@ -100,7 +104,7 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
 }
 
 {
-  const core = { c: v(0, 0, 0), h: 5, q: level, out: () => 0.5 }, s = new Shade({ core, blocks: [{ c: v(0, 20, 0), h: 2, q: level }], gates: [{ z: -30, color: { r: 0, g: 1, b: 1 } }], w: 4, h: 4 })
+  const core = { c: v(0, 0, 0), h: 5, q: level, out: () => 0.5 }, s = new Shade({ core, blocks: [{ c: v(0, 20, 0), h: 2, q: level }], gates: [{ at: -30, color: { r: 0, g: 1, b: 1 } }], w: 4, h: 4 })
   g = [at(s, 20, 0, 0), at(s, 0, 30, 0), at(s, 0, 10, 0), at(s, 3.4, 40, 0), at(s, 9, 40, 0)]
   say(g.slice(0, 3).join() === '0.5,0,0.5' && g[3] === 0 && g[4] === 0.5, 'core: lit all round, dark behind a block, and its shadow widens', g)
   const l = new BodyLight()
@@ -116,6 +120,28 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   say(g[0] === 1 && g[1] === 0, 'core: it throws its cracks outward', g)
   g = [gets(3 * HALF, 3 * (v0 + v1) / 2, 3 * (u0 + u1) / 2), gets(3 * HALF, 3 * bare[1], 3 * bare[0])]
   say(g[0] === 1 && g[1] === BETWEEN, 'core: out in the room a body in what they throw has all of it, and one between as little as the wall there', g)
+}
+
+{
+  const s = new Shade({ lights: [{ c: v(0, 0, 0), out: () => 0.3 }, { c: v(20, 0, 0), out: () => 0.9 }], blocks: [{ c: v(-5, 0, 0), h: 2, q: level }] })
+  const l = new BodyLight()
+  g = [at(s, 10, 0, 8), at(s, -10, 0, 0)]
+  s.fall(l, v(10, 0, 8), level, true, 1 / 60); const to = [...l.uniforms.uSunAt.value].map(x => +x.toFixed(2))
+  say(g[0] === 1 && g[1] === 0 && to[0] > 0.5, 'lamps: the sum of two, none behind a block, and toward the one that gives most', { g, to })
+  const all = (line, a, x, y) => ON.reduce((k, lamp) => k + falls(lamp, ...world(line, [a, x, y])), 0), mid = i => J + STEP * (i + 0.5)
+  g = [0, 1, 2, 3].flatMap(i => [all(0, mid(i), 0, 0), all(0, mid(i) + STEP / 2, 0, 0)]).map(x => +x.toFixed(2))
+  say(g.every((x, i) => i % 2 ? x === 0 : x === 1), 'lamps: a pool under each and dark between, down the middle of a tunnel', g)
+  const r = mulberry32(9)
+  let differ = 0, lit = 0
+  for (let i = 0; i < 4000; i++) { const p = [J + r() * (E - J), (r() * 2 - 1) * A, (r() * 2 - 1) * A], k = all(0, ...p); if (k) lit++; if (Math.abs(k - all(1, ...p)) > 1e-9) differ++ }
+  say(!differ && lit > 800 && lit < 2400, "lamps: amber's tunnel is lit just as cyan's is, and most of it is dark", { differ, lit, of: 4000 })
+  say(LAMPS.length - ON.length === 3 && [0, 1, 3].every(i => !ON.some(l => l.line === 2 && falls(l, ...world(2, [mid(i), 0, 0])))) && all(2, mid(2), 3.6, 0) > 0.9, 'lamps: three of the last tunnel are out, and one is not', +all(2, mid(2), 3.6, 0).toFixed(2))
+  let two = 0, some = 0
+  for (let i = 0; i < 60000; i++) { const line = i % 4, p = line === 3 ? [0, 1, 2].map(() => (r() * 2 - 1) * J) : world(line, [J + r() * (E - J), (r() * 2 - 1) * A, (r() * 2 - 1) * A]), k = SOURCES.filter(l => falls(l, ...p) > 0.004).length; if (k) some++; if (k > 1) two++ }
+  say(!two && some > 15000, 'lamps: no place is lit by two of them', { two, some, of: 60000 })
+  const fan = SOURCES.at(-1), by = (a, x, y) => +falls(fan, ...world(2, [a, x, y])).toFixed(2)
+  g = [by(94, 6, 6), by(94, -6, 6), by(94, 0, 0), by(78, 6, 6)]
+  say(g[0] > 0.1 && g[0] < 0.9 && g[1] === g[0] && !g[2] && !g[3], "lamps: before the fan a body has what gets by its blades on the whole, whichever side it is; none behind its hub, none twenty metres off", g)
 }
 
 {

@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE and BIG STAR are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER are done.
 
 ## Checklist
 
@@ -29,10 +29,20 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] Every patch of light has a shape that says what threw it. A soft one reads as cloud, a glint as a stain. (BIG STAR)
 - [ ] Lit and unlit plate differ in hue, not only in level, and the metal itself has none. (BIG STAR)
 - [ ] With your back to a wall, the camera's cheek against it, there is something crisp on it. (BIG STAR)
+- [ ] A lit pilot is brighter only where the wall by them is lit too: look at one far from the lamp, where light grazes the walls. (CORNER)
+- [ ] A sign's colour still reads under the map's own light: amber paint went olive under green tubes. (CORNER)
+- [ ] Where it is dark, plate within 3 m of the camera has its detail, and is calm from 10 m on. (CORNER)
+- [ ] Low and high shot from the same cameras: the dark's median and its near-black share alike, recesses too. (CORNER)
+- [ ] From any pool of light you can see the lamp it comes from, and that lamp is the pool's colour. (CORNER)
+- [ ] What tells you which way to go is read in shadow too, and every arrow, on both looks, is followed in code to what it names. (CORNER)
+- [ ] The darkest stretch has something to steer by at its start, its middle and its end. (CORNER)
+- [ ] Nothing see-through shows an edge, or stands before you as a sheet when you are in it. (CORNER)
+- [ ] Look at the floor through the sniper's scope. (CORNER)
 - [ ] No fitting or number lies across a rib, a vent, a seam's weld or a grating: checked in code, on several seeds. (BIG STAR)
 
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
+- [ ] `tools/nan-check.mjs` passes with a few thousand cameras: one NaN pixel is a black screen, through the bloom. A floor goes under every length you divide by, and under what goes into `exp`: past a sliver's edge (MSAA) a varying is anything at all. (CORNER)
 - [ ] A dot product that goes into `pow(1.0 - x, n)` is clamped at both ends. (LATTICE)
 - [ ] A shadow worked out in the shader is held against sampled rays over the real triangles, and against itself a hand's width on: no step in it. (BIG STAR)
 - [ ] No two things at one height overlap, and rings side by side have the same number of sides. (BIG STAR)
@@ -56,6 +66,9 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **One light, with a shape.** BIG STAR lit evenly by its core was one flat purple, however good the walls were. Letting its cracks be cast on the walls, three times their size, made light and dark places out of the same plates, and told you where the core was with your back to it. If a map looks flat, give its light a pattern before giving its walls more detail.
 - **A light's colour is for what is lit.** Violet light looked grey with violet fill under it, and bluer fill was still one purple picture. BIG STAR came alive with grey metal, a steel-teal dark, a nearly white light, and its violet kept for the edge of the light and the source. As little haze as you can bear: haze is fill too. (BIG STAR)
 - **Detail that fades in.** Seams, rivets and fine grain worked out in the shader within 12 m, and nothing past it: a wall that holds up close and is calm behind a pilot. Plates laid at twice their drawn size need the grain in metres, not in the picture's own scale. (BIG STAR)
+- **Give a lamp cheeks.** A lamp that throws a slab makes its own drawing on every wall it touches, and half of a tunnel is truly dark with no other work. On CORNER that was right in the first picture, before any detail. A cone against flat walls draws arches. (CORNER)
+- **Hold the light, not the picture.** Lit plate held down with a hard curve went flat and pale. Half the light and a gentle curve kept its grain. (CORNER)
+- **Grime shows only in the light.** Streaks worked out for lit plate alone made concrete rich in the pools and left the dark calm, and saved the texture read. (CORNER)
 - **A wall is known by its one great shape.** A ring, stripes, dots, a cross: told apart from across the room, past a 40 m cube, on a phone. Numbers and hatches do not do that.
 - **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
 
@@ -83,6 +96,12 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - When both looks and the pilots take their light from one file with no three in it (`src/core.js`), low against high comes out within a fifth without tuning.
 - A map whose meshes stop showing `world.envMap` stops freeing it: `disposeArena` finds textures on materials. Count textures over three visits, on low too.
 - When everything that casts is a box and the sun stands still, work the shadow out in the shader and spend nothing on a map of it: `past()` in `src/yard-mat.js`.
+- Light worked out over few lamps: tell each piece which reach it, and size the shader's loops to the most there are. Four slots for two lamps cost 1 ms at DPR 2. (CORNER)
+- Where lamps are the same in both teams' halves, say one half and turn it: `tools/shade-check.mjs` then asks 4,000 places if both are lit alike. (CORNER)
+- On low, paint the light on a chart and lay the shapes over it as flat pieces: painted shapes were blurred at any size a phone can hold. (CORNER)
+- Placing said once for both looks (`signsOn`) cannot come out mirrored on one of them. (CORNER)
+- A thing that moves in the light can throw its real shadow if the shader asks where the way to the lamp crosses it. Pilots get its mean. (CORNER)
+- A frame's cost is measured from the game's own camera at some 40 places, in turns with another map: a few chosen views said the opposite, and single runs drift by 0.1 ms. (CORNER)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.
@@ -93,6 +112,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
 
 - On BIG STAR a pilot in shadow against a wall full in the light is 1.7 to 1.9, darker than it (1.3 to 1.4 before its light was made whiter), but a lit one against a lit cube is only 1.7 to 1.9. One in a gap right in front of a lit band is about 1.4 at 10 m.
+- On CORNER a pilot in the dark against a wall in the light is 1.2 to 1.4, the worst there is: raising the wall takes it from the lit ones.
 - A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
 
 ## To carry back

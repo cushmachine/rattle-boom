@@ -1050,6 +1050,7 @@ renderer.setAnimationLoop(now => {
   if (shade) for (const c of fx.corpses) if (c.light) shade.fall(c.light, c.mesh.position, c.mesh.quaternion, true, dt)
   BR.preRender?.(dt)
   world.station?.update(dt, camera, scene.fog, renderer.domElement.height, lamp)
+  world.carry?.(lamp)
   hideUnseenTags()
   if (composer) composer.render()
   else renderer.render(scene, camera)

@@ -714,7 +714,7 @@ export function fieldMaterial(color, w, h) {
         vec2 g = dot(a, a) < dot(b, b) ? a : b;
         float px = fwidth(q.x) + 1e-4;
         float cell = smoothstep(0.5 - 0.05 - px, 0.5 - 0.02, hex(g)) * clamp(0.12 / px, 0.0, 1.0);
-        float rim = min(uBox.x * 0.5 - abs(vP.x), uBox.y * 0.5 - abs(vP.y));
+        float rim = max(min(uBox.x * 0.5 - abs(vP.x), uBox.y * 0.5 - abs(vP.y)), 0.0); // vP runs on past the edge (MSAA)
         float wave = 0.5 + 0.5 * sin(vP.y * 1.3 + sin(vP.x * 0.6 + uTime * 0.35) * 1.4 - uTime * 0.8);
         float v = 0.12 + 0.13 * wave * wave + 0.30 * exp(-rim * 1.7) + cell * (0.05 + 0.10 * wave);
         gl_FragColor = vec4(uColor * v, 1.0);

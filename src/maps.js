@@ -108,6 +108,7 @@ export const MAPS = {
     room: 'corner', junctionHalf: 22, armHalf: 14, armLen: 80,
     roomHalf: 102,            // the bounding half-extent, junctionHalf + armLen
     starCount: 9, rockTilt: true, rockMin: 3.5, rockMax: 5.5, rockGap: 5,
+    metro: true,              // what it is dressed as: where three tunnels meet (src/metro.js, src/lamps.js; src/metro-low.js on the low look)
   },
   // LANE (2026-11-22): the long-sightline map, agreed in tools/lane-sketch.html.
   // A 60 m square tube, 250 m gate to gate. Nothing is seeded: a keep of

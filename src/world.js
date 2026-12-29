@@ -8,8 +8,11 @@ import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
 import { Chamber } from './chamber.js'
+import { Metro } from './metro.js'
 import { dressLow } from './chamber-low.js'
+import { dressLow as dressMetro } from './metro-low.js'
 import { gets } from './core.js'
+import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -75,13 +78,14 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
-    this.blocks = []         // DEEP, LATTICE and BIG STAR: { c, h, q }, the rocks as boxes: middle, half side, how each lies
+    this.blocks = []         // DEEP, LATTICE, BIG STAR and CORNER: { c, h, q }, the rocks as boxes: middle, half side, how each lies
     this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
-    this.shade = null        // DEEP, LATTICE and BIG STAR: what falls on a body there (shade.js), on either look
+    this.shade = null        // DEEP, LATTICE, BIG STAR and CORNER: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS, BLOCKS, DEEP, LATTICE and BIG STAR on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js)
+    this.station = null      // TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js)
+    this.carry = null        // CORNER on low: told each frame of the lamp you carry (metro-low.js), which its unlit walls cannot see
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -114,9 +118,13 @@ export class World {
       this.shade = this._reactorShade()
       if (!this.station) yield* dressLow(this)
     }
+    else if (CFG.metro) {
+      this.shade = this._metroShade()
+      if (!this.station) yield* dressMetro(this)
+    }
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
-      this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
+      this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
     }
     // The build is over. Anything reaching for this now would be pulling room
     // numbers during play — the exact desync the split above exists to stop —
@@ -128,7 +136,17 @@ export class World {
   _reactorShade() {
     const [core, ...blocks] = this.blocks, back = core.q.clone().invert(), v = new THREE.Vector3(), [{ w, h }] = this.gates
     const out = (x, y, z) => { v.set(x, y, z).applyQuaternion(back); return gets(v.x, v.y, v.z) }
-    return new Shade({ core: { ...core, out }, blocks, gates: this.gates.map(g => ({ z: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.04, 0.99, 1.12] })
+    return new Shade({ core: { ...core, out }, blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.04, 0.99, 1.12] })
+  }
+
+  /** CORNER's: its lamps, its strips, and what is at the end of each tunnel (lamps.js). */
+  _metroShade() {
+    const v = ([x, y, z]) => ({ x, y, z }), [{ w, h }] = this.gates, paint = this.gates.map(g => new THREE.Color(g.color))
+    return new Shade({
+      lights: SOURCES.map(l => ({ c: v(l.c), out: (x, y, z) => falls(l, x, y, z) })), blocks: this.blocks, w, h, lift: 0.12, plate: 1, day: [1.08, 1.16, 1.10],
+      tubes: STRIPS.map(t => ({ a: v(t.a), b: v(t.b), n: v(t.n), color: paint[t.line], reach: 7, power: 1 })),
+      gates: [...paint.map((color, i) => ({ axis: i ? 2 : 0, at: END, color })), { axis: 1, at: END, color: new THREE.Color(...FAN.color) }],
+    })
   }
 
   /**
@@ -211,7 +229,7 @@ export class World {
     if (CFG.room === 'deep') return yield* this._space()
     if (CFG.room === 'torus') return yield* this._wheel()
     if (CFG.room === 'lattice') return yield* this._lattice()
-    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : null
+    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : null
     const mat = st ? st.hidden : roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
@@ -247,7 +265,7 @@ export class World {
 
     if (st) yield* st.build(outline)
     else if (CFG.chamber) for (const e of [-1, 1]) this._bars(outline.filter(([a, b]) => a.z === b.z && a.z * e > 0), 0.4, e < 0 ? CYAN : AMBER) // round each gate's wall, in its colour
-    else this._neon(outline)
+    else if (!CFG.metro) this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -761,7 +779,7 @@ export class World {
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
     })
-    if (CFG.chamber) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
+    if (CFG.chamber || CFG.metro) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
     this._rockMat = rockMat // the sniper stones (_stones) are the same stone
     this._edgeMat = edgeMat
 
@@ -806,7 +824,7 @@ export class World {
         mesh.add(wire)
       }
 
-      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
+      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

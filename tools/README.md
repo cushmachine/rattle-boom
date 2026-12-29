@@ -21,12 +21,13 @@ Helper scripts used to build, serve, test, and prototype Rattle Boom.
 
 ### Graphics Checks (Node 22+, no browser; runs in CI)
 - `gfx-check.mjs` — Verifies when the high look steps its pixel ratio down on a slow machine (`src/gfx.js`): never for a blip or in the menu, back up only to undo a step that did not help, which is then the last.
-- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, LATTICE and BIG STAR, on either look (`src/shade.js`, `src/core.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, a light that is a place, and that guns get their own colours back.
+- `shade-check.mjs` — Verifies how much sun and neon falls on a body on DEEP, LATTICE, BIG STAR and CORNER, on either look (`src/shade.js`, `src/core.js`, `src/lamps.js`): lit, shadowed, either side of an edge, against walking the ray, the easing, a light that is a place, that no place on CORNER is lit by two lamps, and that guns get their own colours back.
 
 ### Headless Browser Checks (requires Playwright via `PLAYWRIGHT_DIR`, against `npm start`)
 - `avatar-check.mjs` — Verifies how other players' bodies are drawn: hidden and unshootable after 3 s without a snapshot, never drawn between death spot and spawn, and reset at a round start or new arena.
 - `maps-check.mjs` — Tests wall landings, seam/rim crawling, 40,000-sample seat continuity, map-specific sightlines/bounds, and ordered map-switch determinism (`ONLY=<map>` filters to one map).
 - `land.mjs` — Measures landing settle times and camera roll rates.
+- `nan-check.mjs` — Verifies that no pixel of any map is NaN or infinite, on both looks, on the GPU: one is a black screen, through the bloom. Draws every map from `CAMERAS` seeded cameras (300; `ONLY=`, `LOOKS=`, `SEED=`), in and near gates, corners, lamps and surfaces and through the game's own camera, reads the float buffer back, reads the baked reflections too, and names the map, look and camera of each. Run it with a few thousand after touching any shader: on the code that had the fault, LATTICE's showed in 1 camera of 130.
 - `passives-check.mjs` — Verifies class passives (SPOTTER, QUIET, LUNGE) and UI metadata.
 - `pose-check.mjs` — Verifies every gun lies on the aim at every pitch, standing and walking, the aim cap, and that the walk keeps striding.
 - `ragdoll-check.mjs` — Verifies the limp corpse: every joint thrown off the death pose and settled afloat, joint limits, determinism, 50 ms steps, cost, rigless bodies, disposal, and no kill flash on the corpse's guns.

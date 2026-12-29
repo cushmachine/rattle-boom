@@ -1,5 +1,5 @@
-// What falls on a body on DEEP, LATTICE and BIG STAR (World.shade), on either look, worked out here and
-// not on the GPU: how much of the sun, or of the core, gets to it, and what the neon and the gates
+// What falls on a body on DEEP, LATTICE, BIG STAR and CORNER (World.shade), on either look, worked out here and
+// not on the GPU: how much of the sun, or of the core or the lamps, gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is
 // in the sun or out of it on everybody's screen at once.
@@ -75,18 +75,19 @@ function add(e, k, c, x, y, z) {
 export class Shade {
   /**
    * `sun`: which way it is. Or `core`: { c, h, q, out }, a block in the middle of things that is the light: nothing is
-   * in its own shadow, and out(x, y, z) is how much of it gets out to there. `blocks`: [{ c, h, q }], middle, half side (or three of
+   * in its own shadow, and out(x, y, z) is how much of it gets out to there. Or `lights`: lamps, each { c, out }, a place
+   * too, and what gets to a body is the sum of them. `blocks`: [{ c, h, q }], middle, half side (or three of
    * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes).
    * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
    * face looks; the last two only if it is not like the rest.
-   * `gates`: [{ z, color }], w by h round the z axis, looking at the middle.
+   * `gates`: [{ at, color, axis }], w by h at that far along an axis (0 x, 1 y, else z), looking at the middle.
    * `lift`: how much more than on DEEP one in the dark, right in front of you, is lit.
    * `plate`: 1 where what is behind a body is blue steel: a suit in the dark is greyer there, and one in the sun is held down.
    * `day`: what the light does to the colour of a suit in it.
    */
-  constructor({ sun, core = null, blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0, day = [1, 1, 1] }) {
+  constructor({ sun, core = null, lights = core && [core], blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0, day = [1, 1, 1] }) {
     if (core) blocks = [core, ...blocks]
-    Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, core, gates, w, h, lift, plate, day, n: blocks.length })
+    Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, lights, first: core ? 1 : 0, nearest: null, gates, w, h, lift, plate, day, n: blocks.length })
     // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
     this.box = new Float64Array(blocks.length * SPAN)
     blocks.forEach(({ c, h, q }, i) => {
@@ -124,12 +125,20 @@ export class Shade {
 
   /** How much of the sun gets to a body at p, stood along u: 0 to 1. */
   reach(p, ux, uy, uz) {
-    const { sun, core } = this
-    if (core) { // each point its own way to the middle of it
-      const { c } = core
-      let n = 0
-      for (const t of POINTS) { const x = p.x + ux * t, y = p.y + uy * t, z = p.z + uz * t; if (this.clear(x, y, z, c.x - x, c.y - y, c.z - z, 1)) n++ }
-      return n && n / POINTS.length * core.out(p.x, p.y, p.z)
+    const { sun, lights } = this
+    if (lights) { // each point its own way to the middle of each
+      let all = 0, most = 0
+      this.nearest = lights.length > 1 ? null : lights[0]
+      for (const l of lights) {
+        const k = l.out(p.x, p.y, p.z), { c } = l
+        if (!k) continue
+        let n = 0
+        for (const t of POINTS) { const x = p.x + ux * t, y = p.y + uy * t, z = p.z + uz * t; if (this.clear(x, y, z, c.x - x, c.y - y, c.z - z, this.first)) n++ }
+        const got = n / POINTS.length * k
+        all += got
+        if (got > most) { most = got; this.nearest = l }
+      }
+      return Math.min(1, all)
     }
     let n = 0
     for (let i = 0; i < POINTS.length; i++) {
@@ -154,8 +163,9 @@ export class Shade {
       if (this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, power / (d2 + 0.6) * fade * fade, color, tx / l, ty / l, tz / l)
     }
     for (let i = 0; i < this.gates.length; i++) {
-      const g = this.gates[i], tx = Math.max(-this.w / 2, Math.min(this.w / 2, p.x)) - p.x, ty = Math.max(-this.h / 2, Math.min(this.h / 2, p.y)) - p.y, tz = g.z - p.z
-      const d2 = tx * tx + ty * ty + tz * tz, l = Math.sqrt(d2) + 1e-6, k = 130 / (d2 + 130) * Math.abs(tz) / l
+      const g = this.gates[i], { axis = 2 } = g, in_ = (x, half) => Math.max(-half, Math.min(half, x)) - x
+      const tx = axis === 0 ? g.at - p.x : in_(p.x, this.w / 2), ty = axis === 1 ? g.at - p.y : in_(p.y, this.h / 2), tz = axis === 2 ? g.at - p.z : in_(p.z, this.w / 2)
+      const d2 = tx * tx + ty * ty + tz * tz, l = Math.sqrt(d2) + 1e-6, k = 130 / (d2 + 130) * Math.abs(axis === 0 ? tx : axis === 1 ? ty : tz) / l
       if (k > 0.02 && this.clear(p.x, p.y, p.z, tx, ty, tz)) sum += add(e, k - 0.02, g.color, tx / l, ty / l, tz / l)
     }
     if (sum > 0) { e[3] /= sum; e[4] /= sum; e[5] /= sum }
@@ -171,9 +181,9 @@ export class Shade {
     const { uReach, uNear, uNearAt, uSunAt, uLift, uPlate, uDay } = light.uniforms, e = this.e
     uLift.value = this.lift; uPlate.value = this.plate
     for (let i = 0; i < 3; i++) uDay.value[i] = this.day[i]
-    if (this.core) { const { c } = this.core, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; this.sun.x = (c.x - p.x) / l; this.sun.y = (c.y - p.y) / l; this.sun.z = (c.z - p.z) / l }
-    uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
+    if (this.nearest) { const { c } = this.nearest, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; this.sun.x = (c.x - p.x) / l; this.sun.y = (c.y - p.y) / l; this.sun.z = (c.z - p.z) / l }
+    if (this.nearest || !this.lights) { uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z } // out of them all, the last it was lit by
     this.near(p)
     uReach.value += (sun - uReach.value) * k
     for (let i = 0; i < 3; i++) {
