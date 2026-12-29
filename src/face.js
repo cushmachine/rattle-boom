@@ -136,20 +136,21 @@ export class Face {
     for (const s of [-1, 1]) this.run('band', s < 0 ? q : p, s < 0 ? p : q, w, band, { tone })
   }
 
-  /** A band down each side of a face, and its cut corner. */
-  edges(h, w, cut, tone, name = 'band') {
-    const g = h - cut
+  /** A band down each side of a face, and its cut corner. `size`: half its side, or half of each, [along u, along v]. */
+  edges(size, w, cut, tone, name = 'band') {
     for (const s of [-1, 1]) for (const turned of [false, true]) {
+      // How far off the middle this side of it is, and half as long as it is.
+      const [h, l] = Array.isArray(size) ? turned ? size : [size[1], size[0]] : [size, size], g = l - cut, e = h - cut
       const Q = (x, y) => turned ? [y, x] : [x, y], len = 4 * w, n = Math.max(1, Math.round(2 * g / len)), T = turned ? 1 : 0
       for (let i = 0; i < n; i++) {
         const [x0, x1] = [-g + 2 * g * i / n, -g + 2 * g * (i + 1) / n]
         // Mitred where two meet.
         const m0 = i === 0 ? w - cut : 0, m1 = i === n - 1 ? w - cut : 0
-        this.part(name, [Q(x0, s * g), Q(x1, s * g), Q(x1 - m1, s * (h - w)), Q(x0 + m0, s * (h - w))], { tone, turn: 0, cut: Math.min(1, 2 * g / n / len) })
+        this.part(name, [Q(x0, s * e), Q(x1, s * e), Q(x1 - m1, s * (h - w)), Q(x0 + m0, s * (h - w))], { tone, turn: 0, cut: Math.min(1, 2 * g / n / len) })
       }
       const slant = this.n.clone().add((turned ? this.u : this.v).clone().multiplyScalar(s)).normalize(), p = (x, y, d) => this.at(...Q(x, y), d)
-      const pts = [p(-g, s * g, 0), p(g, s * g, 0), p(g, s * (h - cut / 2), -cut / 2), p(-g, s * (h - cut / 2), -cut / 2)], sec = [...this.core < 0 ? this.who(pts) : [0, 0], 0, this.core]
-      this.sheet.plain(pts, slant, () => ({ sec, loc: turned ? [s * h, 0, 0, 0] : [0, s * h, 0, 0] }))
+      const pts = [p(-g, s * e, 0), p(g, s * e, 0), p(g, s * (h - cut / 2), -cut / 2), p(-g, s * (h - cut / 2), -cut / 2)], sec = [...this.core < 0 ? this.who(pts) : [0, 0], 0, this.core]
+      if (cut) this.sheet.plain(pts, slant, () => ({ sec, loc: turned ? [s * h, 0, 0, 0] : [0, s * h, 0, 0] }))
     }
   }
 

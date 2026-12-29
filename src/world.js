@@ -9,10 +9,13 @@ import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
 import { Chamber } from './chamber.js'
 import { Metro } from './metro.js'
+import { Barrel } from './barrel.js'
 import { dressLow } from './chamber-low.js'
 import { dressLow as dressMetro } from './metro-low.js'
+import { dressLow as dressBarrel } from './barrel-low.js'
 import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
+import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -79,7 +82,7 @@ export class World {
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
     this.blocks = []         // DEEP, LATTICE, BIG STAR and CORNER: { c, h, q }, the rocks as boxes: middle, half side, how each lies
-    this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides
+    this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides. LANE: { c, h, q, lean }, what its stones are, for their shadows
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
     this.shade = null        // DEEP, LATTICE, BIG STAR and CORNER: what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
@@ -105,8 +108,9 @@ export class World {
     yield
     yield* this._stars()
     yield
+    this._stones() // off streams of their own, and before the station looks at what is in the way of its light
+    yield
     if (this.station?.close) yield* this.station.close()
-    this._stones()
     yield
     // Raycasts read matrixWorld, and three only fills that in when it renders.
     // Without this the FIRST spawn sweeps rocks that are all still sitting at
@@ -121,6 +125,10 @@ export class World {
     else if (CFG.metro) {
       this.shade = this._metroShade()
       if (!this.station) yield* dressMetro(this)
+    }
+    else if (CFG.barrel) {
+      this.shade = this._barrelShade()
+      if (!this.station) yield* dressBarrel(this)
     }
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
@@ -147,6 +155,17 @@ export class World {
       tubes: STRIPS.map(t => ({ a: v(t.a), b: v(t.b), n: v(t.n), color: paint[t.line], reach: 7, power: 1 })),
       gates: [...paint.map((color, i) => ({ axis: i ? 2 : 0, at: END, color })), { axis: 1, at: END, color: new THREE.Color(...FAN.color) }],
     })
+  }
+
+  /** LANE's: one sun, off a mirror beside the middle of it, by the slots in its wall (slots.js), past all that stands in the bore. */
+  _barrelShade() {
+    const [x, y, z] = MIRROR.at, [{ w, h }] = this.gates
+    return new Shade({ lights: [{ c: { x, y, z }, out: through }], blocks: this.casters(), gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.13, 1.17, 1.15] })
+  }
+  /** All that throws a shadow there, as boxes: the stones' (addStone), the cubes, and the coils. */
+  casters() {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), m = BORE - RIB.deep / 2, d = RIB.deep / 2
+    return [...this.beams, ...this.blocks, ...RIBS.flatMap(r => [-r, r]).flatMap(z => [-1, 1].flatMap(s => [{ c: V(s * m, 0, z), h: V(d, BORE, RIB.half) }, { c: V(0, s * m, z), h: V(BORE, d, RIB.half) }]))]
   }
 
   /**
@@ -229,7 +248,8 @@ export class World {
     if (CFG.room === 'deep') return yield* this._space()
     if (CFG.room === 'torus') return yield* this._wheel()
     if (CFG.room === 'lattice') return yield* this._lattice()
-    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : null
+    if (CFG.barrel) this._starfield() // through its slots
+    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : CFG.barrel ? new Barrel(this) : null
     const mat = st ? st.hidden : roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
@@ -265,7 +285,7 @@ export class World {
 
     if (st) yield* st.build(outline)
     else if (CFG.chamber) for (const e of [-1, 1]) this._bars(outline.filter(([a, b]) => a.z === b.z && a.z * e > 0), 0.4, e < 0 ? CYAN : AMBER) // round each gate's wall, in its colour
-    else if (!CFG.metro) this._neon(outline)
+    else if (!CFG.metro && !CFG.barrel) this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -779,7 +799,7 @@ export class World {
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
     })
-    if (CFG.chamber || CFG.metro) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
+    if (CFG.chamber || CFG.metro || CFG.barrel) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
     this._rockMat = rockMat // the sniper stones (_stones) are the same stone
     this._edgeMat = edgeMat
 
@@ -824,7 +844,7 @@ export class World {
         mesh.add(wire)
       }
 
-      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
+      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro || CFG.barrel) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)
@@ -1047,7 +1067,14 @@ export class World {
     // The floor's tilt, and where on it a body pressed to the wall stands.
     const alpha = Math.atan2(rise, d)
     const R = CFG.playerRadius, clear = CFG.stoneEyeClear
-    const floors = [{ frame: [u, n, f], off: 0, at }]
+    const floors = [{ frame: [u, n, f], off: 0, at }], built = [] // what stands on each: for how it is drawn, and its shadow
+    // The same stone as boxes: one that leans as its floor does, and under it what is square. They run into each other, and into the wall.
+    const turned = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)), half = (x, y, z) => new THREE.Vector3(x, y, z)
+    if (CFG.barrel) {
+      const q = turned(u, n, f), T = two ? t + rise : t
+      this.beams.push({ c: P(0, (rise - T) / 2, 0), h: half(W / 2, T / 2, d / 2), q, lean: rise / d })
+      if (!two) this.beams.push({ c: P(0, -t / 2, 0), h: half(W / 2, t / 2, d / 2), q })
+    }
     if (two) {
       // The far floor, seen from its own side: turned 180 deg about u, where
       // it is the near floor shifted t along the turned n.
@@ -1067,6 +1094,8 @@ export class World {
       // The floor under the wall, across its thickness: the pieces' bottoms
       // follow it, so they sit on the tilt with no crack and nothing sunk.
       const floorAt = f2 => off + rise * (f2 + d / 2) / d
+      built.push({ frame: [fu, fn, ff], off, spans, sill, top })
+      if (CFG.barrel) for (const [a, b, h] of [[-wallW / 2, wallW / 2, sill], ...spans.filter(x => x[2] === top)]) this.beams.push({ c: Q((a + b) / 2, (hw - 0.6 + h) / 2, d / 2 - WALL_T / 2), h: half((b - a) / 2, (h - hw + 0.6) / 2, WALL_T / 2), q: turned(fu, fn, ff) })
       for (const [a, b, h] of spans) {
         const lo = [a, hw - 0.6, d / 2 - WALL_T], hi = [b, h, d / 2]
         const wall = this._solid(boxPolys(Q, lo, hi, floorAt), WALL_TINT, rng)
@@ -1088,7 +1117,7 @@ export class World {
       }
       slab.userData.sill = sill // over the back edge of the floor, for the checks
     }
-    slab.userData.frame = { u, n, f, at, d, W, wallW, wing, rise }
+    slab.userData.frame = { u, n, f, at, d, t, W, wallW, wing, rise, two, wallT: WALL_T, floors: built }
     return slab
   }
 
@@ -1108,9 +1137,10 @@ export class World {
       return faceNormal(local, _fn).dot(mid) < 0 ? local.reverse() : local
     })
     const geo = polysGeometry(faces, tint, rng)
-    const mesh = new THREE.Mesh(geo, this._rockMat)
+    const mesh = new THREE.Mesh(geo, CFG.barrel && this.station ? this.station.hidden : this._rockMat)
     mesh.position.copy(c)
     mesh.userData.radius = Math.max(...all.map(v => v.distanceTo(c)))
+    if (CFG.barrel && this.station) return mesh // drawn by it
     const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), this._edgeMat)
     wire.scale.setScalar(1.004)
     mesh.add(wire)

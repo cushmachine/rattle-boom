@@ -7,7 +7,8 @@ import { axisOf } from './quarry.js'
 import { FITTINGS, Face, Lit, UP, WELL, cove } from './face.js'
 import { FIRST, METRO_ART, NUMBERS, PARTS, signsOn } from './metro-art.js'
 import { lampUniforms, metroMaterial } from './metro-mat.js'
-import { PAPER, shafts, signAt, tubes } from './metro-low.js'
+import { PAPER, signAt } from './chart.js'
+import { shafts, tubes } from './metro-low.js'
 import { A, AJAR, E, FAN, GONE, HALO, J, LAMP, LAMPS, ON, ROOM, SOURCES, STEP, world } from './lamps.js'
 
 // CORNER, dressed (the high look, src/gfx.js): an interchange under a city, where three

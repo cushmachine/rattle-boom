@@ -1,7 +1,7 @@
 import { SLOPE, SURFACE, NORMAL, BARS } from './station-mat.js'
 
 // How the plate of a closed room is drawn whose light is worked out in the shader:
-// BIG STAR's (chamber-mat.js) and CORNER's (metro-mat.js). Each says for itself what
+// BIG STAR's (chamber-mat.js), CORNER's (metro-mat.js) and LANE's (barrel-mat.js). Each says for itself what
 // lights a place; what they share is here. The cubes between it and a lamp (past). What is
 // let into a wall (Face.trench, Face.well): it is one flat quad, for nothing may be cut
 // into the walls or stand off them further than a stride, and what is inside it is
@@ -19,11 +19,11 @@ vec3 eye;                // the way to the camera
 float far_, px;          // m from here to the light; and to a pixel, a little more
 vec3 at_; vec2 rim;      // inside a trench or a well: the point the eye's ray met, and half its opening (or its radius, -1)
 /**
- * How much of a light a cube lets by: 1 all, 0 none. p from its middle, in its own frame, d the way to the light, r how big that is.
+ * How much of a light a cube lets by, or a box: 1 all, 0 none. p from its middle, in its own frame, d the way to the light, h half its sides, r how big the light is.
  * Seen along the ray a cube is six-sided: how far inside that is the least of how far inside each edge, and an edge is
  * where one pair of faces is left just as another is come in by. Outside it goes below nothing without a step.
  */
-float past(vec3 p, vec3 d, float h, float r) {
+float past(vec3 p, vec3 d, vec3 h, float r) {
   float n = -dot(p, d);
   if (n < 0.0) return 1.0;
   vec3 e = max(abs(d), 1e-4), q = p * mix(vec3(-1.0), vec3(1.0), step(0.0, d)), lo = (-h - q) / e, hi = (h - q) / e;
@@ -31,6 +31,7 @@ float past(vec3 p, vec3 d, float h, float r) {
   float w = n * r / far_ + px;
   return 1.0 - smoothstep(-w, w, min(a.x, min(a.y, a.z)));
 }
+float past(vec3 p, vec3 d, float h, float r) { return past(p, d, vec3(h), r); }
 ${BARS}vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
 /** Which cubes: n of eight, four to a number. */
 int cube(int n) { return int(uint(n < 4 ? vSec.x : vSec.y) >> uint((n & 3) * 6) & 63u) - 1; }
