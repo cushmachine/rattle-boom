@@ -17,6 +17,7 @@ const AMBIENT = 0.64, SUNLIT = 0.65                  // of the dark, and of the 
 const WASH = [0.9, 0.62]                             // of a gate's light: amber thin over grey is brown
 const RAYS = [[0.62, 0.2], [-0.2, 0.62], [-0.62, -0.2], [0.2, -0.62]] // across the sun
 
+const STEEL = [1.5, 1.52, 1.56], WIRE = [1.25, 1.28, 1.32] // the coils, as paler plate than the rest
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** Under the bloom, and lit plate well under a suit, as the shader has it (barrel-mat.js). */
@@ -114,10 +115,10 @@ export function* dressLow(world) {
   // What is wound round a coil, on a wall, from x0 to x1 along it.
   const wound = (c, x0, s) => {
     const x1 = x0 + s * WOUND
-    for (let i = 0; i < 4; i++) box(on, c, x0 + s * (i + 0.18) * WOUND / 4, -W, x0 + s * (i + 0.82) * WOUND / 4, W, i % 2 ? RAIL : PALE), box(on, c, x0 + s * (i + 0.82) * WOUND / 4, -W, x0 + s * (i + 1.18) * WOUND / 4, W, DARKER)
+    for (let i = 0; i < 4; i++) box(on, c, x0 + s * (i + 0.18) * WOUND / 4, -W, x0 + s * (i + 0.82) * WOUND / 4, W, i % 2 ? WIRE : STEEL), box(on, c, x0 + s * (i + 0.82) * WOUND / 4, -W, x0 + s * (i + 1.18) * WOUND / 4, W, DARKER)
     const step = 2 * (W - ENDS) / 7
-    for (let i = 0; i <= 7; i++) box(on, c, x0, -(W - ENDS) + i * step - 0.85, x1, -(W - ENDS) + i * step + 0.85, PALE)
-    box(on, c, x1, -W, x1 + s * HOOP, W, PALE)
+    for (let i = 0; i <= 7; i++) box(on, c, x0, -(W - ENDS) + i * step - 0.85, x1, -(W - ENDS) + i * step + 0.85, STEEL)
+    box(on, c, x1, -W, x1 + s * HOOP, W, STEEL)
   }
   const bays = (c, f) => { for (const [d0, d1, in_, out] of BAYS) { if (in_) wound(c, f(d0), Math.sign(f(d1) - f(d0))); if (out) wound(c, f(d1), Math.sign(f(d0) - f(d1))) } }
   const sign = (c, [u0, v0, u1, v1], pts, tone) => paint.poly(c, pts.map(w => { w.sub(c.o); return [w.dot(c.u), w.dot(c.v)] }), tone, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
@@ -166,12 +167,12 @@ export function* dressLow(world) {
   for (const [no, r] of RIBS.entries()) both((t, side) => { for (let k = 0; k < 4; k++) {
     const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k], n = V(-c, -s, 0), along = V(-s, c, 0), I = W - RIB.deep
     put(t(n.clone().multiplyScalar(-I).setZ(-r)), t(along), t(Z), t(n), I, RIB.half, 3, f => {
-      all(f, PALE); on.box(f, 0, 0, I, 0.42, DARKER)
+      all(f, STEEL); on.box(f, 0, 0, I, 0.42, DARKER)
       for (const [x0, x1] of no ? [[-13.5, -6.5], [6.5, 13.5]] : [[-4.5, 4.5]]) for (let i = 0, m = Math.round((x1 - x0) / 1.75), w = (x1 - x0) / m; i < m; i++) glow[side].box(f, x0 + (i + 0.5) * w, 0, w * 0.42, 0.15, [0.8, 0.8, 0.8])
     })
     for (const e of [-1, 1]) put(t(n.clone().multiplyScalar(-(W - RIB.deep / 2)).setZ(-r + e * RIB.half)), t(along), t(n), t(V(0, 0, e)), W, RIB.deep / 2, 3, f => {
       const ring = (l, b0, b1, tone) => { const at = b => W - RIB.deep / 2 - b; l.poly(f, [[-at(b0), b0], [at(b0), b0], [at(b1), b1], [-at(b1), b1]], tone) }
-      ring(base, -1.5, 1.5, RAIL); ring(on, 0.95, 1.5, PALE); for (let i = 0; i < 4; i++) ring(on, -0.95 + i * 0.475, -0.95 + i * 0.475 + 0.13, DARKER)
+      ring(base, -1.5, 1.5, WIRE); ring(on, 0.95, 1.5, STEEL); for (let i = 0; i < 4; i++) ring(on, -0.95 + i * 0.475, -0.95 + i * 0.475 + 0.13, DARKER)
     })
   } })
   // The stones, as Barrel._stone has them.

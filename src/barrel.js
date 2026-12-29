@@ -149,13 +149,13 @@ export class Barrel extends Station {
     const [a, b] = s > 0 ? [d, d + WOUND] : [d - WOUND, d], n = 7, step = 2 * (W - ENDS) / n, held = 1.7
     for (let i = 0; i <= n; i++) {
       const y = -(W - ENDS) + i * step
-      if (i < n) f.part('coil', [[a, y + held / 2], [b, y + held / 2], [b, y + step - held / 2], [a, y + step - held / 2]], { turn: 1, tone: 1.0, rough: 0 })
+      if (i < n) f.part('coil', [[a, y + held / 2], [b, y + held / 2], [b, y + step - held / 2], [a, y + step - held / 2]], { turn: 1, tone: 2.0 })
       const [y0, y1] = [Math.max(y - held / 2, -W), Math.min(y + held / 2, W)]
-      f.part('clamp', [[a, y0], [b, y0], [b, y1], [a, y1]], { tone: 1.0, cut: 1 })
+      f.part('clamp', [[a, y0], [b, y0], [b, y1], [a, y1]], { tone: 1.7, cut: 1 })
     }
     f.fill(Math.min(a, b), -W, Math.max(a, b), W)
     const e = s > 0 ? b : a - HOOP
-    f.run('band', [e, W], [e, -W], 0, HOOP, { tone: 1.2, h: 0 })
+    f.run('band', [e, W], [e, -W], 0, HOOP, { tone: 1.7, h: 0 })
   }
 
   /** The wall opposite the slots: the bars lie on this one, so there is nothing much on it but the metres. */
@@ -238,13 +238,13 @@ export class Barrel extends Station {
         const f = face(n.clone().multiplyScalar(-I).setZ(z), along, V(0, 0, 1), n), w = 0.42, on = no ? [[-13.5, -6.5], [6.5, 13.5]] : [[-4.5, 4.5]]
         const stops = [-I, ...on.flat(), I]
         for (let i = 0; i + 1 < stops.length; i++) f.trench([stops[i], 0], [stops[i + 1], 0], w, w, { deep: i % 2 ? 0.25 : 0.6, pitch: i % 2 ? 1.75 : 1.5, glow: i % 2 ? 0.75 : 0, h: 0 })
-        for (const e of [-1, 1]) f.run('band', [-I, 0], [I, 0], e < 0 ? -H : w, H - w, { tone: 1.25, h: 0 })
+        for (const e of [-1, 1]) f.run('band', [-I, 0], [I, 0], e < 0 ? -H : w, H - w, { tone: 2.0, h: 0 })
       }
       for (const e of [-1, 1]) { // and its two faces, mitred where they meet
         const f = face(V(0, 0, z + e * H), along, n, V(0, 0, e)), y = d => -W + d, at = (x, d) => [x, y(d)], turns = 1.9, m = 6
         const ring = (name, d0, d1, o) => { for (let i = 0; i < m; i++) { const q = (i_, d) => (W - d) * (2 * i_ / m - 1); f.part(name, [at(q(i, d0), d0), at(q(i + 1, d0), d0), at(q(i + 1, d1), d1), at(q(i, d1), d1)], { cut: 1, ...o }) } }
-        ring('band', RIB.deep - 0.55, RIB.deep, { tone: 1.25 })
-        ring('coil', RIB.deep - 0.55 - turns, RIB.deep - 0.55, { tone: 1.0, turn: 0 })
+        ring('band', RIB.deep - 0.55, RIB.deep, { tone: 2.0 })
+        ring('coil', RIB.deep - 0.55 - turns, RIB.deep - 0.55, { tone: 2.0, turn: 0 })
         ring('keel', 0, RIB.deep - 0.55 - turns, { tone: 0.9 })
       }
     }
