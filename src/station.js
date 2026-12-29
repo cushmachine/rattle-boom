@@ -184,9 +184,9 @@ export class Station {
    * step, and a sheet of light at the bottom. The wall you land on still runs
    * straight across the top of it. G(d, x, y) is the point d into the wall and
    * x, y from its middle; r points into the wall and t along it. All of it is in
-   * units of k metres, but for how far its frame stands `proud`. Gives back the sheet of light.
+   * units of k metres, but for how far its frame stands `proud`; `still`: fieldMaterial's. Gives back the sheet of light.
    */
-  _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06) {
+  _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06, still = false) {
     const back = r.clone().negate()
     // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
     const ring = (a, i, b, j, glow, flat) => {
@@ -220,7 +220,7 @@ export class Station {
     for (const x of [-0.5, 0, 0.5]) for (const s of [-1, 1]) sheet.block(G(0.4, x * hw, s * (hh - 0.85)), [t, V(0, 1, 0), r], [0.16 * k, 0.46 * k, 0.1 * k], at, 1.2)
     for (const y of [-0.33, 0.33]) for (const s of [-1, 1]) sheet.block(G(0.4, s * (hw - 0.85), y * hh), [t, V(0, 1, 0), r], [0.46 * k, 0.16 * k, 0.1 * k], at, 1.2)
 
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5) * k, 2 * (hh - 1.5) * k), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5)))
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5) * k, 2 * (hh - 1.5) * k), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5), still))
     field.position.copy(G(1.45, 0, 0))
     field.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0).cross(back), V(0, 1, 0), back))
     this.scene.add(field)
@@ -700,8 +700,8 @@ export class Flat {
   }
 }
 
-/** The sheet of light in a gate: slow bands through a hex mesh, brighter at the rim. */
-export function fieldMaterial(color, w, h) {
+/** The sheet of light in a gate: slow bands through a hex mesh, brighter at the rim. `still` (AIRLOCK, on both looks): dark but for its rim, and nothing on it moves, for whoever stands before it in its own colour. */
+export function fieldMaterial(color, w, h, still = false) {
   return new THREE.ShaderMaterial({
     uniforms: { uTime: shared.uTime, uColor: { value: new THREE.Color(color) }, uBox: { value: new THREE.Vector2(w, h) } },
     vertexShader: 'varying vec2 vP; uniform vec2 uBox; void main() { vP = (uv - 0.5) * uBox; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -716,9 +716,11 @@ export function fieldMaterial(color, w, h) {
         float px = fwidth(q.x) + 1e-4;
         float cell = smoothstep(0.5 - 0.05 - px, 0.5 - 0.02, hex(g)) * clamp(0.12 / px, 0.0, 1.0);
         float rim = max(min(uBox.x * 0.5 - abs(vP.x), uBox.y * 0.5 - abs(vP.y)), 0.0); // vP runs on past the edge (MSAA)
-        float wave = 0.5 + 0.5 * sin(vP.y * 1.3 + sin(vP.x * 0.6 + uTime * 0.35) * 1.4 - uTime * 0.8);
-        float v = 0.12 + 0.13 * wave * wave + 0.30 * exp(-rim * 1.7) + cell * (0.05 + 0.10 * wave);
+        ${still ? `float v = 0.020 + 0.30 * exp(-rim * 1.9) + cell * (0.012 + 0.11 * exp(-rim * 0.75));
         gl_FragColor = vec4(uColor * v, 1.0);
+        #include <tonemapping_fragment>` : `float wave = 0.5 + 0.5 * sin(vP.y * 1.3 + sin(vP.x * 0.6 + uTime * 0.35) * 1.4 - uTime * 0.8);
+        float v = 0.12 + 0.13 * wave * wave + 0.30 * exp(-rim * 1.7) + cell * (0.05 + 0.10 * wave);
+        gl_FragColor = vec4(uColor * v, 1.0);`}
         #include <colorspace_fragment>
       }`,
   })

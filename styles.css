@@ -50,16 +50,14 @@ canvas { display: block; }
    you. SPACE would launch you into it: the dot lights red. */
 #reticle.void .dot { opacity: 1; background: #ff5478; }
 /* The round would stop short of what is under the crosshair — your own rock,
-   mostly — so the arms go grey and see-through: the trigger will do nothing
-   useful. Quiet on purpose; you pass through it every time you look down. */
-#reticle.blocked { --xh: #8b97ab; }
-#reticle.blocked .arm { opacity: .55; }
+   mostly — so the green goes out of it: the trigger will do nothing useful.
+   As light a grey as the green is, or it is lost on metal. */
+#reticle.blocked { --xh: #dde3ee; }
 #reticle.hit { --xh: #fff; }
 #reticle.hit .arm { box-shadow: 0 0 6px #ff3d6e; }
 /* A connecting round and a kill are two results. Listed after .hit
    because it only ever rides on top of it. */
 #reticle.killed .arm { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
-#reticle.blocked .ring { opacity: .55; }
 #reticle.hit .ring { box-shadow: 0 0 6px #ff3d6e; }
 #reticle.killed .ring { box-shadow: 0 0 9px #ff3d6e, 0 0 20px #ff3d6e; }
 

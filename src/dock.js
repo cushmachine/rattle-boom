@@ -21,6 +21,7 @@ import { AIRY, ARMOUR, BORE, CARGO, FACE, HULL, INSIDE, L, LAMP, LOCKS, OFF, RIN
 
 const RIM = 0.6                                   // m the fillets take of a wall's edge
 const LONG = L - FACE
+export const RIB = 39.3                            // how far out amber's slanting ribs run on its gate's wall: their corners just clear of the fillets
 const HUB = 0.42                                  // half as wide as the slot round it, m
 export const DOOR = { hub: 11.56, rod: 13.8, bolt: 20.5, lip: 22.4, ring: 28.6, out: 31.6 } // m from the axis: what is on the great door, from its middle out
 export const STEP = 2 * Math.PI / 72               // its rings are of so many sides (face.js ROUND)
@@ -84,8 +85,10 @@ export class Dock extends Closed {
     }.bind(this))
     yield* this.both(600, -2, V(0, 0, -L), HULL, function* (face, side) { this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side) }.bind(this))
     const fillets = new Frame(V(0, 0, 0))
-    yield* this._coves(fillets); this._show(fillets, this.mat, -2)
-    this.scene.add(new THREE.Mesh(lamps.geometry(), Object.assign(neonMaterial(LAMP, 0.80), { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })), ...gateLines(W, L))
+    yield* this._coves(fillets); this._show(fillets, this.laid, -2) // half a metre off the corner, and from the far end no nearer than the wall is: as what lies over the plates they are in front of it, and the gates' lines in front of them
+    const lines = gateLines(W, L)
+    for (const { material } of lines) Object.assign(material, { polygonOffsetFactor: -4, polygonOffsetUnits: -6 })
+    this.scene.add(new THREE.Mesh(lamps.geometry(), Object.assign(neonMaterial(LAMP, 0.80), { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })), ...lines)
     yield
     this.scene.add(new THREE.Mesh(this.stencils.geometry(), this.make('STENCIL', true)))
     this.stencils = null
@@ -211,14 +214,14 @@ export class Dock extends Closed {
     const { normal, color, w, h } = this.doors[side], K = 2, r = normal.clone().negate(), t = V(1, 0, 0), c = r.clone().multiplyScalar(L), [hw, hh] = [w / 2, h / 2], [a, b] = [hw + 0.5 * K, hh + 0.5 * K]
     for (const s of [-1, 1]) {
       f.run('band', [-a, s * b], [a, s * b], s < 0 ? -2.2 : 0, 2.2, { tone: 1.25 }); f.run('band', [s * a, -b - 2.2], [s * a, b + 2.2], s < 0 ? 0 : -2.2, 2.2, { tone: 1.25 })
-      if (side) for (const e of [-1, 1]) f.rib([s * (a + 2.6), e * (b + 2.6)], [s * 40.4, e * 40.4], 0.8, 1.5, { deep: 0.9 })
+      if (side) for (const e of [-1, 1]) f.rib([s * (a + 2.6), e * (b + 2.6)], [s * RIB, e * RIB], 0.8, 1.5, { deep: 0.9 })
     }
     if (!side) { f.hoop('band', [0, 0], 27.6, 1.8, 12, { tone: 1.2 }); f.moat([0, 0], 30.1, 0.7, 0, 2 * Math.PI, { deep: 0.9, pitch: 2.1, fin: 0.3 }); f.hoop('band', [0, 0], 30.8, 1.8, 12, { tone: 1.2 }) }
     for (const s of [-1, 1]) {
       f.plates([-W, s < 0 ? -W : b], [6, 2], [2 * W / 6, (W - b) / 2], undefined, true)
       f.plates([s < 0 ? -W : a, -b], [2, 2], [(W - a) / 2, b], undefined, true)
     }
-    const pane = this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05)
+    const pane = this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05, true)
     Object.assign(pane.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })
   }
 
@@ -251,13 +254,19 @@ export class Dock extends Closed {
   *_coves(sheet) {
     const { who } = this, put = (a, b, x, y) => { for (const side of [0, 1]) { const t = side ? turned : v => v; cove(sheet, t(a), t(b), t(x), t(y), PARTS, who) } }
     for (const x of [-1, 1]) for (const y of [-1, 1]) { put(V(x * W, y * W, 0), V(x * W, y * W, -L), V(-x, 0, 0), V(0, -y, 0)); yield }
-    // The corridors' own edges, but for the one of each that is the dock's.
-    const I = OFF - BORE
+    // The corridors' own edges, but for the one of each that is the dock's; at a mouth you see the end of one, so it is stopped, flush with the lock's face.
+    const I = OFF - BORE, edge = (x, y, X, Y) => {
+      put(V(x, y, 0), V(x, y, -FACE), X, Y)
+      for (const side of [0, 1]) {
+        const t = side ? turned : v => v, n = X.clone().add(Y).normalize(), w = X.clone().sub(Y).normalize(), p = (k, d) => t(V(x, y, -FACE).addScaledVector(w, k).addScaledVector(n, d)), pts = [p(0, 0), p(0.52, 0.5), p(0, 0.5), p(-0.52, 0.5)]
+        sheet.plain(pts, t(V(0, 0, -1)), () => ({ sec: [0, 0, 0, -1 - ARMOUR], loc: [0, 0, 0, 0] }))
+      }
+    }
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
-      put(V(x * BORE, y * BORE, 0), V(x * BORE, y * BORE, -FACE), V(-x, 0, 0), V(0, -y, 0))
-      put(V(x * I, y * I, 0), V(x * I, y * I, -FACE), V(x, 0, 0), V(0, y, 0))
-      put(V(x * I, y * W, 0), V(x * I, y * W, -FACE), V(x, 0, 0), V(0, -y, 0))
-      put(V(x * W, y * I, 0), V(x * W, y * I, -FACE), V(-x, 0, 0), V(0, y, 0))
+      edge(x * BORE, y * BORE, V(-x, 0, 0), V(0, -y, 0))
+      edge(x * I, y * I, V(x, 0, 0), V(0, y, 0))
+      edge(x * I, y * W, V(x, 0, 0), V(0, -y, 0))
+      edge(x * W, y * I, V(-x, 0, 0), V(0, y, 0))
       yield
     }
     for (const s of [-1, 1]) {

@@ -3,7 +3,7 @@ import { VERT } from './yard-mat.js'
 import { roomFrag } from './room-mat.js'
 import { MILLED, byMatter, v3 } from './barrel-mat.js'
 import { CYAN, AMBER } from './world.js'
-import { AIR, AIRY, BACK, BORE, CHAMFER, DARK, DEEP, EDGE, FACE, FADE, GUARD, HALO, L, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICK, THICKER, WASH, WITHIN } from './locks.js'
+import { AIR, AIRY, BACK, BORE, CHAMFER, DARK, DEEP, EDGE, FACE, GUARD, HALO, HOLD, HOT, L, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, STRONG, THICK, THICKER, WASH, WITHIN } from './locks.js'
 
 // How AIRLOCK's docks are lit (src/dock.js): by the lock between them (src/locks.js), five square
 // beams to a bay and what shines on its own armour, and next to nothing else. It is worked out here,
@@ -15,7 +15,8 @@ const n2 = x => x.toFixed(2), n4 = x => x.toFixed(4), of = byMatter(MATTER)
 /**
  * The five beams of a bay as the eye sees them in the air: how far a look from c to p goes in each, by how thick it is there. A
  * beam has flat sides that all run to one point, so it is where a look comes in by the last of them and goes out by the first. What
- * the great block before the gate keeps dark is a beam from the same point, and is taken off.
+ * the great block before the gate keeps dark is a beam from the same point, and is taken off. How thick it is at a depth h from that point goes as the light on
+ * a wall there does, h to the power -1.5 (locks.js), and all of that from a depth a to a depth b has an answer: 2 / (sqrt(ab) (sqrt(a) + sqrt(b))) a metre.
  */
 export const HAZE = /* glsl */ `
 float cut(vec4 a, vec4 b, vec2 h, float from) { // of the way from one to the other, how much has all four over 0 and is past the start of it, by how thin it is there
@@ -25,8 +26,8 @@ float cut(vec4 a, vec4 b, vec2 h, float from) { // of the way from one to the ot
   float d = h.y - h.x, m = (from - h.x) / (abs(d) < 1e-4 ? 1e-4 : d), s = max(max(lo.x, lo.y), max(lo.z, lo.w)), e = min(min(hi.x, hi.y), min(hi.z, hi.w));
   if (h.x < from) { if (h.y < from) return 0.0; s = max(s, m); } else if (h.y < from) e = min(e, m);
   if (e <= s) return 0.0;
-  float at = (h.x + d * 0.5 * (s + e)) * ${n4(1 / DEEP)};
-  return (e - s) / (at * at);
+  vec2 at = sqrt(max(h.x + d * vec2(s, e), 1.0) * ${n4(1 / DEEP)});
+  return (e - s) * 2.0 / (at.x * at.y * (at.x + at.y));
 }
 float beams(vec3 c, vec3 p, float side) {
   const float WIDE = ${n2(BORE * (1 + (L - FACE) / DEEP))}; // half of one at the far wall
@@ -52,7 +53,7 @@ float haze(vec3 c, vec3 p) {
 
 const frag = cubes => roomFrag({
   light: HAZE + /* glsl */ `
-uniform vec4 uCube[${cubes}], uCarry; uniform vec3 uLit, uEdge, uSteel, uNeon[2], uAir; uniform vec2 uGate; uniform float uZoom;
+uniform vec4 uCube[${cubes}], uCarry; uniform vec3 uLit, uHot, uEdge, uSteel, uNeon[2], uAir; uniform vec2 uGate; uniform float uZoom;
 // The dark as what this is made of takes it, and how it takes the light.
 #ifdef ST_STENCIL
 vec3 dark() { return vec3(${n4(DARK.reduce((a, b) => a + b) / 3)}); }
@@ -61,17 +62,16 @@ vec3 sunned() { return vec3(1.0); }
 vec3 dark() { return ${of(([dim]) => dim.map((x, i) => x * DARK[i]))}; }
 vec3 sunned() { return ${of(m => m[1])}; }
 #endif
-float S, K, open_, halo_, in_; vec3 Q; // how much of a beam gets here, its strength, the first again out of what is let in; what the lock puts on its own face; whether it is in a corridor; and the way to the light
+float S, K, open_, halo_, in_, hot_; vec3 Q; // how much of a beam gets here, its strength, the first again out of what is let in; what the lock puts on its own face; whether it is in a corridor; how near the mouth it came from, 1 at it; and the way to the light
 
 /** locks.js shows(), gain(), inside() and halo(), and the cargo. */
 void lock(vec3 p, vec3 g) {
   float side = p.z < 0.0 ? -1.0 : 1.0, t = abs(p.z) - ${n2(FACE)}; vec2 q = abs(p.xy), c = min(q.x, q.y) > ${n2(OFF / 2)} ? (step(0.0, p.xy) * 2.0 - 1.0) * ${n2(OFF)} : vec2(0.0);
-  S = K = open_ = halo_ = in_ = 0.0; far_ = 1.0;
+  S = K = open_ = halo_ = in_ = hot_ = 0.0; far_ = 1.0;
   if (t < -0.05) { // in a corridor: its rings
-    float z = clamp(floor(p.z * ${n4(1 / RINGS[2])} + 0.5), -1.0, 1.0) * ${n2(RINGS[2])};
     in_ = S = open_ = 1.0; K = 0.42;
     for (int i = -1; i < 2; i++) { float d = (p.z - float(i) * ${n2(RINGS[2])}) * ${n4(1 / 1.7)}; K += 0.62 / (1.0 + d * d); }
-    Q = vec3(c - p.xy, (z - p.z) * 1.6); Q /= max(length(Q), 0.5);
+    Q = vec3(c - p.xy, ${n2(-RINGS[2] * 0.42)} * sin(p.z * ${n4(2 * Math.PI / RINGS[2])})); Q /= max(length(Q), 0.5); // to the nearest of them, and half way between two to neither: no line where one takes over
     return;
   }
   if (t < 0.35 && g.z * side > 0.5) { // on its own face
@@ -94,7 +94,7 @@ void lock(vec3 p, vec3 g) {
     if (dot(v, v) - by * by < ball * ball) S *= past(v, Q, uCube[j].w, ${n4(SIZE)});
     if (S < 0.004) { S = 0.0; return; }
   }
-  t *= ${n4(1 / FADE)}; K = 1.0 / (1.0 + t * t); open_ = S;
+  t = ${n2(DEEP)} / (${n2(DEEP)} + max(t, 0.0)); hot_ = t * sqrt(t); K = ${n2(STRONG)} * hot_; open_ = S;
 }
 /** Out of what is let in again, up to its bars. */
 float back() { S = open_; return 1.0; }
@@ -107,15 +107,15 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   F += (1.0 - F) * 0.35 * away3 * away * away * (1.0 - rough);
   if (S > 0.003) {
     float face = max(dot(g, Q), 0.0), cos_ = mix(face, clamp(dot(n, Q), 0.0, 1.0), 0.25 + 0.75 * smoothstep(0.0, 0.5, face)); // along a wall every scratch would throw a streak
-    vec3 light = mix(uEdge, uLit, smoothstep(0.10, 0.95, S)) * S * K * sunned();
+    vec3 light = mix(uEdge, mix(uLit, uHot, hot_), smoothstep(0.10, 0.95, S)) * S * K * sunned();
     if (in_ > 0.5) light *= ${n2(WITHIN)} * ao; else light *= pow(max(face, 0.02), ${n2(RAKE - 1)}) * smoothstep(0.0, 0.05, face); // raked as it is, but a beam on a wall is a beam
 #ifdef ST_STENCIL
     light = vec3(dot(light, vec3(0.4, 0.5, 0.1))); // paint keeps its own colour: under this light cyan would be green
 #endif
     e = light * cos_;
-    spec = light * F * glint(n, Q, rough) * 0.05 * smoothstep(0.0, 0.06, face);
+    spec = mix(light, vec3(dot(light, vec3(0.3, 0.6, 0.1))), 0.25) * F * glint(n, Q, rough) * mix(0.07, 0.035, in_) * smoothstep(0.0, 0.06, face);
   }
-  e += mix(uEdge, uLit, smoothstep(0.02, 0.4, halo_)) * halo_ * ao * (0.55 + 0.45 * dot(n, g));
+  e += mix(uEdge, uHot, smoothstep(0.02, 0.4, halo_)) * halo_ * ao * (0.55 + 0.45 * dot(n, g));
   // What the far wall sends back up the bay, on what looks that way: it is how the lock's own armour has a shape.
   e += ao * (dark() * (0.62 + 0.30 * max(n.z * side, 0.0) + 0.16 * n.y * n.y + 0.22 * nv) + ${v3(BACK)} * max(n.z * side, 0.0));
   spec += dark() * F * (0.30 + 0.75 * away3) * (1.0 - 0.5 * rough);
@@ -135,7 +135,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   vec3 neon = vVar.w > 1.5 ? uLit * 0.40 : uNeon[vW.z < 0.0 ? 0 : 1]; // the lock's own, or by where it is, as a gate's frame is told of no colour`,
   lip: 'S *= lip(vec3(dot(Q, T), dot(Q, B), dot(Q, g))); halo_ *= 0.4;',
   near: 'max(dist * uZoom * 1.4, min(dist, 3.6))',
-  grain: 'mix(1.0, 0.35, S)', // as clean as it is bright: mottled, green light is moss
+  grain: 'mix(uZoom < 0.8 ? 0.4 : 1.0, 0.35, max(S, min(halo_ * 2.4, 1.0)))', // as clean as it is bright: mottled, green light is moss, and through a scope it is cloth
   over: 'back(), vec3(0.0)',
   paint: `#ifdef ST_WALL
     c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.98, 1.0, 1.04), smoothstep(0.004, 0.035, c.r - c.b)); // no ochre, the gates' amber apart
@@ -147,6 +147,10 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     if (lit > 0.01) { // what has run along it, in patches: in the dark there is nothing to see it by
       const vec2 k = vec2(0.013, 0.23);
       float run = textureGrad(uGrain, vLoc.xy * k + vVar.w, wx * k, wy * k).a;
+      // No patches, then, but one plate is duller than the next, and more polished; and what stands up from it is worn bright at its edges.
+      float worn = smoothstep(0.10, 0.42, length(slope)) * smoothstep(0.30, 0.62, gN.a), deal = fract(vVar.w * 7.31), one_ = fract(vVar.w * 3.77);
+      rough = mix(rough, clamp(kA.b + vVar.y - 0.10 + 0.26 * (deal - 0.5) - 0.20 * worn, 0.16, 1.0), 0.85 * lit);
+      c = mix(c, c * (0.86 + 0.28 * one_) * (0.45 + 0.55 * stAo) * (1.0 + 0.9 * worn) + 0.018 * worn, lit);
       c *= mix(1.0, (1.0 - 0.08 * smoothstep(0.52, 0.80, run) * smoothstep(0.46, 0.66, gF.a)) / ((0.62 + 0.76 * gF.a) * (0.86 + 0.28 * gN.a)), lit);
     }
     float rim_ = 0.0;
@@ -162,7 +166,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     `,
   air: `${MILLED}
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.085, 0.0) * 4.0; // plate well under a suit
+  if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - ${n4(HOLD[0])}, 0.0) * ${n2(HOLD[1])}; // plate well under a suit
   col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER})) + uLit * haze(cameraPosition, vW) * ${n4(AIR)};`,
 })
 
@@ -181,6 +185,6 @@ export function dockUniforms(gate, blocks) {
   const v = value => ({ value }), rgb = c => v(new THREE.Color(...c))
   return {
     uCube: v(blocks.map(({ c, h }) => new THREE.Vector4(c.x, c.y, c.z, h))),
-    uLit: rgb(LIT), uEdge: rgb(EDGE), uZoom: v(1), uSteel: rgb([0.76, 0.76, 0.76]), uAir: rgb(AIRY), uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))), uGate: v(new THREE.Vector2(gate.w / 2, gate.h / 2)),
+    uLit: rgb(LIT), uHot: rgb(HOT), uEdge: rgb(EDGE), uZoom: v(1), uSteel: rgb([0.76, 0.76, 0.76]), uAir: rgb(AIRY), uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))), uGate: v(new THREE.Vector2(gate.w / 2, gate.h / 2)),
   }
 }

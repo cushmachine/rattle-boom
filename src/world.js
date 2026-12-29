@@ -3,7 +3,7 @@ import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
 import { Shade } from './shade.js'
-import { Wheel } from './station.js'
+import { Wheel, fieldMaterial } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
@@ -172,7 +172,7 @@ export class World {
   /** AIRLOCK's: the beams out of the lock's five corridors (locks.js), past the cargo. */
   _dockShade() {
     const [{ w, h }] = this.gates
-    return new Shade({ lights: BEAMS, blocks: this.blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.48, 1.58, 1.32] })
+    return new Shade({ lights: BEAMS, blocks: this.blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.68, 1.78, 1.50] })
   }
   /** All that throws a shadow on LANE, as boxes: the stones' (addStone), the cubes, and the coils. */
   casters() {
@@ -366,7 +366,7 @@ export class World {
       const B = CFG.barrel ? 1.04 : CFG.dock ? 1.6 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : CFG.dock ? [W / 2 - 1.7, T / 2 - 1.7] : [W / 2, T / 2]
       g.add(new THREE.Mesh(
         new THREE.PlaneGeometry(2 * X, 2 * Y),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false })
+        CFG.dock ? fieldMaterial(color, X, Y, true) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false }) // AIRLOCK's is the dressed one's, two metres to a unit
       ))
 
       // Four bars, so it reads as a doorway rather than a poster. The two along it

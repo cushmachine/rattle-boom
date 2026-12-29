@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { CYAN, AMBER, canvas2d, neonMaterial } from './world.js'
 import { DARKER, Laid, MIDDLE, RAIL, chartMaterial, piece, plates, signAt, srgb, worn } from './chart.js'
 import { gateLines } from './barrel.js'
+import { mulberry32 } from './rng.js'
 import { turned } from './closed.js'
 import { DOCK_ART, FIRST, NUMBERS, marksOn } from './dock-art.js'
-import { DOOR, STEP } from './dock.js'
+import { DOOR, RIB, STEP } from './dock.js'
 import { asked, facesOf, honest, pack, throwOn } from './thrown.js'
-import { AIRY, ARMOUR, BACK, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HULL, INSIDE, L, LAMP, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICKER, W, WASH, WITHIN, gain, halo, inside, lane, shows, source } from './locks.js'
+import { AIRY, ARMOUR, BACK, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HOLD, HOT, HULL, INSIDE, L, LAMP, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICKER, W, WASH, WITHIN, gain, halo, inside, lane, shows, source, tint } from './locks.js'
 
 // AIRLOCK on the low look: the same docks as src/dock.js, lit by the same lock, for next to nothing. Its
 // beams never move, so they are painted once on a chart (thrown.js); the shapes are flat pieces laid over that
@@ -15,23 +16,62 @@ import { AIRY, ARMOUR, BACK, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HULL,
 const CHART = 1024                                   // px of the chart, each way
 const PLATE = [0.150, 0.150, 0.153]                  // what the high look's plate comes to, a stride off
 const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
-const AMBIENT = 0.88, LIGHT = 1.14                   // of the dark, and of the light, for what the high look's grain and seams take from them
-const HEAVY = [1.42, 1.44, 1.48], ROD = [1.12, 1.13, 1.18], FRAME = [1.26, 1.28, 1.32]
+const AMBIENT = 0.88, LIGHT = 1.45                   // of the dark, and of the light, for what the high look's grain and seams take from them
+const HEAVY = [1.42, 1.44, 1.48], RING = [0.98, 1.00, 1.04], ROD = [1.12, 1.13, 1.18], FRAME = [1.26, 1.28, 1.32]
+
+// What it is like close by, for chart.js worn: scored, in strokes with an end to each (one line right across a wall is a smear along it), as fine as the screen shows, in two sizes.
+const SCORED = { name: 'laid-dock', pars: /* glsl */ `
+float deal(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float stroke(float row, float y) { y = y * 0.11 + deal(vec2(row, 7.0)) * 31.0; float i = floor(y), f = fract(y); return mix(deal(vec2(row, i)), deal(vec2(row, i + 1.0)), f * f * (3.0 - 2.0 * f)); }
+float strokes(vec2 p) { float i = floor(p.x), f = fract(p.x); return mix(stroke(i, p.y), stroke(i + 1.0, p.y), f * f * (3.0 - 2.0 * f)); }
+`, main: /* glsl */ `
+      {
+        vec2 s = vec2(dot(vAt, vec3(0.31, 0.87, 0.39)), dot(vAt, vec3(-0.50, -0.45, 0.74))); float f = max(fwidth(s.x), 1e-5), near_ = smoothstep(0.012, 0.004, f);
+        vec3 out_ = cross(dFdx(vAt), dFdy(vAt)), to = cameraPosition - vAt; near_ *= smoothstep(0.12, 0.55, abs(dot(out_, to)) / max(length(out_) * length(to), 1e-12)); // along a wall any mark at all is a streak
+        if (near_ > 0.0) { float size = log2(0.4 / f), k = exp2(floor(size)); outgoingLight *= 1.0 + (mix(strokes(s * k), strokes(s * k * 2.0), fract(size)) - 0.5) * 0.30 * near_; }
+      }` }
+// And for the walls, their plates: 7 m each, one slab, two or four, drawn here, so a joint is as sharp through a scope as off one.
+const PLATED = { name: 'laid-dock-plates', pars: SCORED.pars + /* glsl */ `
+float joint(float d, float w, float f) { return clamp((min(d + 0.5 * f, w) - max(d - 0.5 * f, -w)) / f, 0.0, 1.0); }
+`, main: /* glsl */ `
+      {
+        vec2 q = vMapUv * 14.0, w = max(fwidth(q), vec2(1e-5)), c = floor(q / 7.0), g = q - (c + 0.5) * 7.0, e = 3.5 - abs(g); float h = deal(c + 3.0), f = max(w.x, w.y);
+        vec2 cut = vec2(step(h, 0.62), step(0.38, h)) * step(h, 0.86), mid = mix(vec2(9.0), abs(g), cut), n = min(e, mid);
+        float dark = max(max(joint(e.x, 0.045, w.x), joint(e.y, 0.045, w.y)), max(joint(mid.x, 0.028, w.x), joint(mid.y, 0.028, w.y))) * 0.86;
+        dark = max(dark, smoothstep(0.34 + f, 0.34 - f, e.x + e.y) * 0.9);
+        float lip = max(joint(n.x - 0.085, 0.022, w.x), joint(n.y - 0.085, 0.022, w.y));
+        vec2 at = vec2(n.x - 0.42, abs(fract(q.y / 1.75) - 0.5) * 1.75); // and down the sides of some, a few studs
+        float stud = step(0.55, deal(c * 1.7 + 11.0)) * smoothstep(0.10 + f, 0.10 - f, length(at)) * min(1.0, 0.10 / f);
+        outgoingLight *= (0.90 + 0.20 * deal(c * 2.0 + step(0.0, g) * cut + 5.0)) * (1.0 - dark) * (1.0 + 0.30 * lip * (1.0 - dark)) * (1.0 + 0.32 * stud);
+      }` + SCORED.main }
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** Under the bloom, and lit plate well under a suit, as the shader has it (dock-mat.js). */
-const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] - 0.085, 0) * 4; return c.map(x => x / k) }
+const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] - HOLD[0], 0) * HOLD[1]; return c.map(x => x / k) }
+
+/** What is on a plate but its edges: next to nothing, or it is seen to repeat. */
+let _skin = null
+function skin() {
+  if (_skin) return _skin
+  const n = 256, [c, g] = canvas2d(n), rng = mulberry32(12)
+  g.fillStyle = '#d3d3d3'; g.fillRect(0, 0, n, n)
+  for (let k = 0; k < 70; k++) { const r = 10 + rng() * 40, x = rng() * n, y = rng() * n, s = rng() < 0.5 ? '0,0,0' : '255,255,255'; for (const a of [-n, 0, n]) for (const b of [-n, 0, n]) { const f = g.createRadialGradient(x + a, y + b, 0, x + a, y + b, r); f.addColorStop(0, `rgba(${s},.05)`); f.addColorStop(1, `rgba(${s},0)`); g.fillStyle = f; g.fillRect(x + a - r, y + b - r, 2 * r, 2 * r) } }
+  _skin = new THREE.CanvasTexture(c)
+  Object.assign(_skin, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace, anisotropy: 4 })
+  _skin.userData.shared = true
+  return _skin
+}
 
 /** The light on plate at p facing n, with s of a beam, by the same sums as the shader's; `what` it is of. */
 function lit(gate, ends, p, n, s, what) {
   const [dim, sunned] = MATTER[what], side = p.z < 0 ? -1 : 1, back = Math.max(n.z * side, 0), k = AMBIENT * (0.76 + 0.30 * back + 0.16 * n.y * n.y), e = DARK.map((x, i) => x * k * dim[i] + BACK[i] * back * AMBIENT)
-  if (what === INSIDE) { const f = LIGHT * WITHIN * 0.8 * inside(p.z); LIT.forEach((x, i) => { e[i] += x * sunned[i] * f }); return e }
+  if (what === INSIDE) { const f = LIGHT * WITHIN * 0.51 * inside(p.z); LIT.forEach((x, i) => { e[i] += x * sunned[i] * f }); return e }
   if (s > 0) {
     const [x, y, z] = source(lane(p.x, p.y), p.z), a = x - p.x, b = y - p.y, c = z - p.z, cos = (a * n.x + b * n.y + c * n.z) / Math.hypot(a, b, c)
-    if (cos > 0) { const m = ease(0.1, 0.95, s), f = s * LIGHT * gain(p.z) * Math.max(cos, 0.02) ** RAKE; for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * f * sunned[i] }
+    if (cos > 0) { const m = ease(0.1, 0.95, s), on = tint(p.z), f = s * (what === CARGO ? 0.88 : 1) * LIGHT * gain(p.z) * Math.max(cos, 0.02) ** (RAKE + 0.1); for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (on[i] - EDGE[i]) * m) * f * sunned[i] }
   }
-  if (what === ARMOUR) { const h = halo(p.x, p.y), m = ease(0.02, 0.4, h); if (h) for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * h * LIGHT }
+  if (what === ARMOUR) { const h = halo(p.x, p.y), m = ease(0.02, 0.4, h); if (h) for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (HOT[i] - EDGE[i]) * m) * h * LIGHT }
   const near = Math.abs(p.z) - (L - 52)
   if (near > 0) {
     const i = p.z < 0 ? 0 : 1, x = Math.max(-gate.w / 2, Math.min(gate.w / 2, p.x)) - p.x, y = Math.max(-gate.h / 2, Math.min(gate.h / 2, p.y)) - p.y, z = side * (L + 1.5) - p.z, d2 = x * x + y * y + z * z
@@ -85,7 +125,7 @@ export function* dressLow(world) {
   const base = new Laid(), on = new Laid(), glow = [new Laid(), new Laid()], lamp = new Laid(), paint = new Laid(), numbers = new Laid(), edge = new Laid(), carry = { value: new THREE.Vector4() }, list = [], todo = []
   let what = HULL // what is being laid is made of (locks.js MATTER)
   const put = (o, u, v, n, hu, hv, px, lay) => { const c = piece({ o, u, v, n, hu, hv, px, what }, CHART); list.push(c); todo.push(() => lay(c)) }
-  const tiled = (c, pts, tone = [1, 1, 1]) => base.poly(c, pts, tone, pts.map(([a, b]) => [a / 14, b / 14])), rect = (c, x0, y0, x1, y1, tone) => tiled(c, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], tone)
+  const tiled = (c, pts, tone = [1, 1, 1]) => { const no = list.indexOf(c); base.poly(c, pts, tone, pts.map(([a, b]) => [a / 14 + no % 7, b / 14 + no % 5])) }, rect = (c, x0, y0, x1, y1, tone) => tiled(c, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], tone)
   const box = (l, c, x0, y0, x1, y1, tone) => l.box(c, (x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, tone)
   const both = make => [0, 1].forEach(side => make(side ? turned : v => v.clone(), side))
   const sign = (to, c, [u0, v0, u1, v1], pts, tone) => to.poly(c, pts.map(w => { w.sub(c.o); return [w.dot(c.u), w.dot(c.v)] }), tone, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
@@ -126,8 +166,8 @@ export function* dressLow(world) {
     const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k]
     put(V(x + c * BORE, y + s * BORE, 0), neg(Z), V(-s, c, 0), V(-c, -s, 0), FACE, BORE, 3, f => {
       rect(f, -FACE, -BORE, FACE, BORE)
-      for (const u of RINGS) { box(on, f, u - 1.15, -BORE, u + 1.15, BORE, HEAVY); box(on, f, u - 0.5, -BORE, u + 0.5, BORE, DARKER); for (const v of [-1, 1]) for (const q of [-0.23, 0.23]) box(lamp, f, u + q - 0.16, v * 0.25, u + q + 0.16, v * 5.1, [1, 1, 1]) }
-      for (const q of [-1, 1]) { box(on, f, q * FACE, -BORE, q * (FACE - 1.1), BORE, HEAVY); for (let i = 0; i < 4; i++) box(on, f, q * (10.85 + i * 0.5), -BORE, q * (11.1 + i * 0.5), BORE, MIDDLE) }
+      for (const u of RINGS) { box(on, f, u - 1.15, -BORE, u + 1.15, BORE, RING); box(on, f, u - 0.5, -BORE, u + 0.5, BORE, DARKER); for (const v of [-1, 1]) for (const q of [-0.23, 0.23]) box(lamp, f, u + q - 0.16, v * 0.25, u + q + 0.16, v * 5.1, [1, 1, 1]) }
+      for (const q of [-1, 1]) { box(on, f, q * FACE, -BORE, q * (FACE - 1.1), BORE, FRAME); for (let i = 0; i < 4; i++) box(on, f, q * (10.85 + i * 0.5), -BORE, q * (11.1 + i * 0.5), BORE, MIDDLE) }
       marks(f, marksOn('inside', 0, no, k))
     })
   }
@@ -158,7 +198,7 @@ export function* dressLow(world) {
     put(t(V(0, 0, -L)), t(X), t(Y), t(Z), W, W, 3, c => {
       rect(c, -W, -W, W, W)
       const [a, b] = [gate.w / 2 + 3.2, gate.h / 2 + 3.2]
-      if (side) for (const s of [-1, 1]) for (const e of [-1, 1]) rib(c, [s * a, e * b], [s * 40.4, e * 40.4], 0.8, 1.5)
+      if (side) for (const s of [-1, 1]) for (const e of [-1, 1]) rib(c, [s * a, e * b], [s * RIB, e * RIB], 0.8, 1.5)
       else { on.ring(c, 0, 0, 30.1, 2.5, FRAME); on.ring(c, 0, 0, 30.1, 0.7, DARKER) }
       on.box(c, 0, 0, a, b, FRAME); on.box(c, 0, 0, a - 2.2, b - 2.2, DARKER); on.box(c, 0, 0, a - 4.9, b - 4.9, [0.10, 0.10, 0.12])
     })
@@ -209,7 +249,7 @@ export function* dressLow(world) {
   }
   sun.canvas.width = big.canvas.width = 1 // done with
 
-  const air = [AIRY, THICKER], mat = worn(chartMaterial(chart, SEEN, plates()), carry, 0, air), { lightMap } = mat
+  const air = [AIRY, THICKER, SCORED], mat = worn(chartMaterial(chart, SEEN, skin()), carry, 0, [AIRY, THICKER, PLATED]), { lightMap } = mat
   Object.assign(lightMap, { generateMipmaps: false, minFilter: THREE.LinearFilter })
   mat.worn = world.envMap // the bodies' reflection: nothing here shows it, but this is where main.js looks for what to free
   const hidden = new THREE.MeshBasicMaterial({ visible: false }), old = new Set()

@@ -23,22 +23,24 @@ export const SEAM = { r: 25, w: 0.5, bolts: 12 }
 /** The great block before each gate, that stands in the middle beam: maps.js's guard. How far off the middle, and half its side. */
 export const GUARD = { at: 52, h: 5.5 }
 
-// What it gives, linear. LIT in it, EDGE where it gives out, DARK out of it, LAMP the tubes themselves.
-export const LIT = [1.17, 1.90, 0.42], EDGE = [0.40, 1.75, 0.02], DARK = [0.176, 0.126, 0.250], LAMP = 0xc4ff48
+// What it gives, linear. HOT at its mouth, LIT far down it, EDGE where it gives out, DARK out of it, LAMP the tubes themselves.
+export const HOT = [1.42, 2.28, 0.42], LIT = [0.76, 1.94, 0.22], EDGE = [0.40, 1.75, 0.02], DARK = [0.176, 0.126, 0.250], LAMP = 0xc4ff48
+/** What holds lit plate well under a suit: from where, and how hard. */
+export const HOLD = [0.085, 3.6]
 /** What the lit far wall sends back up a dock: on what looks that way, the lock's own face before all, it takes the plum out of the dark and leaves gunmetal. */
 export const BACK = [0.022, 0.062, 0.015]
 /** What things are made of, as [how it takes the dark, how it takes the light]: the bays' plate, the bulkhead's armour, the cargo, the inside of the corridors. */
 export const HULL = 0, ARMOUR = 1, CARGO = 2, INSIDE = 3
-export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.12, 1.16, 1.02], [1, 1, 1]], [[1.28, 1.34, 1.12], [0.66, 0.64, 0.70]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
+export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.12, 1.16, 1.02], [1, 1, 1]], [[1.28, 1.34, 1.12], [0.70, 0.68, 0.74]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
 /** Of a gate's light, cyan's and amber's, on its own bay: amber thin over grey is brown. */
 export const WASH = [0.74, 0.40]
 /** It glances along the four long walls, and there it would be faint: this much of a cosine, for plate. */
 export const RAKE = 0.45
 
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
-/** How strong a beam is, t m from its mouth: for plate, and for a pilot. */
-export const FADE = 80
-const strong = t => 1 / (1 + (t / FADE) ** 2)
+/** How strong a beam is on plate, t m from its mouth: at it, STRONG, and from there by how far it is from its point, to the power 1.5, which has an exact answer in the air too (dock-mat.js cut). */
+export const STRONG = 1.9
+const spread = t => (DEEP / (DEEP + t)) ** 1.5
 
 /** Which beam a place in a bay could be in: the middle of its corridor. Between the squares runs |x| or |y| = OFF / 2, however far on. */
 export const lane = (x, y) => Math.min(Math.abs(x), Math.abs(y)) > OFF / 2 ? [x < 0 ? -OFF : OFF, y < 0 ? -OFF : OFF] : [0, 0]
@@ -52,20 +54,25 @@ export function shows(x, y, z, blur = 0) {
   const k = 1 + t / DEEP, a = BORE * k - Math.abs(x - cx), b = BORE * k - Math.abs(y - cy)
   return ease(-w, w, a) * ease(-w, w, b) * ease(-w, w, (a + b - CHAMFER * k) * Math.SQRT1_2)
 }
-/** Its strength there. */
-export const gain = z => strong(Math.max(Math.abs(z) - FACE, 0))
+const out = z => Math.max(Math.abs(z) - FACE, 0)
+/** Its strength there, on plate and on a pilot, who is held to less, or by the gate they would be hidden in it. And its colour. */
+export const gain = z => STRONG * spread(out(z))
+export const onPilot = z => 0.80 + 0.20 * spread(out(z))
+export const tint = z => { const k = spread(out(z)); return LIT.map((x, i) => x + (HOT[i] - x) * k) }
 /** Is a place in a corridor? */
 export const within = (x, y, z) => Math.abs(z) < FACE
 
 /** What the pilots are lit by (shade.js `lights`): a beam each way out of each corridor; and inside one, all of it. */
 export const BEAMS = LOCKS.flatMap(at => [-1, 1].map(s => ({
   c: { x: at[0], y: at[1], z: -s * (DEEP - FACE) },
+  /** In a corridor its light comes from both ways, and at the middle from neither: past that it is another beam's, and nothing jumps. */
+  even: (x, y, z) => within(x, y, z) ? ease(0, 6, Math.abs(z)) : 1,
   out(x, y, z) {
     if (Math.max(Math.abs(x - at[0]), Math.abs(y - at[1])) > BORE * (1 + (L - FACE) / DEEP) + 1.5) return 0
     if (within(x, y, z)) return s * z >= 0 ? 1 : 0
     if (s * z < 0) return 0
     const [cx, cy] = lane(x, y)
-    return cx === at[0] && cy === at[1] ? shows(x, y, z) * (0.72 + 0.28 * gain(z)) : 0
+    return cx === at[0] && cy === at[1] ? shows(x, y, z) * onPilot(z) : 0
   },
 })))
 
@@ -80,6 +87,6 @@ export function halo(x, y) {
   return HALO.power * Math.max(k, r < HALO.seam ? 0.7 * (1 - r / HALO.seam) ** 2 : 0)
 }
 /** The same as plate has it. */
-export const WITHIN = 0.46
+export const WITHIN = 0.41
 /** What a metre of a beam sends you, and how many metres of it there are to be seen at the most; and the air out of them, and how fast a metre of it takes a thing's place. */
 export const AIR = 0.0009, THICK = 22, AIRY = [0.0085, 0.0070, 0.0165], THICKER = 0.0026
