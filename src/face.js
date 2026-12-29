@@ -56,13 +56,14 @@ export class Face {
   /**
    * A part of the sheet over four corners, [a, b] each, `h` up. `span`: how much of its length, from and to.
    * `near`: it is a bare plate, and up close the shader has seams and rivets for it, on a grid of so many metres by so many.
-   * `rim`: how far each corner is from an edge that catches a little light (LANE).
+   * `rim`: how far each corner is from an edge that catches a little light (LANE). It goes where `near` does, under nothing, and past a sliver's
+   * edge it may be anything (MSAA) and be taken for that: hence a 1 and not a 0 for the other side of the grid, which is divided by.
    */
   part(name, c, { turn = 0, flip = false, cut = 1, tone = 1, rough = 0, h = 0, over = h > 0, span: [s0, s1] = [0, 1], id = this.room.rng(), near = 0, rim = null } = {}) {
     const [cx, cy] = near || [0, 0]
     const [A, B, C, D] = sheetUv(this.parts[name], turn, flip, cut), mix = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
     const uv = [mix(A, B, s0), mix(A, B, s1), mix(D, C, s1), mix(D, C, s0)]
-    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), uv, 0, c.map(([a, b], i) => [a, b, rim ? -rim[i] - 1e-3 : cx, cy]), [tone, rough, 0, id])
+    this._put(over ? this.over : this.sheet, c.map(([a, b]) => this.at(a, b, h)), uv, 0, c.map(([a, b], i) => rim ? [a, b, -rim[i] - 1e-3, 1] : [a, b, cx, cy]), [tone, rough, 0, id])
   }
   /** One of a fitting's own, `w` by `h` round (x, y), if there is nothing there. */
   fit(name, x, y, w, h, o) {

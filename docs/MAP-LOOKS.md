@@ -44,6 +44,11 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] The wall behind where snipers stand is calm: light broken up by what stands before it is dazzle paint. (LANE)
 - [ ] A lit pilot on lit plate is 2.5 at every range the map has, and one in a keep's gap is looked at through the scope at the screen's own pixels, on both looks. (LANE)
 - [ ] An opening is looked at from the side as well: what is out there must not be plain black. (LANE)
+- [ ] Out of the light, two things one behind the other are told apart in a still: by hue and tone of what they are made of, and by an edge. (LANE)
+- [ ] The map's shade is laid beside every other map's on one sheet, and is not the same hue as any. (LANE)
+- [ ] Look the whole length of the map at 8x, slowly panning: nothing sparkles, no thin line breaks. (LANE)
+- [ ] Every number is looked at from close by for bits of its neighbour on the sheet, and has nothing within 24 px of it there. (LANE)
+- [ ] A wall is looked at through the scope at 5, 20 and 100 m, on low too: crisp at each. (LANE)
 
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
@@ -54,6 +59,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] `normalize` of a sum of two directions has a floor under it. (BIG STAR)
 - [ ] What is see-through and `DoubleSide` has `forceSinglePass`, or three draws it twice and makes its key again every frame. (BIG STAR)
 - [ ] An integer packed into a float is under 2^23 if anything is added to it. (LATTICE)
+- [ ] A number at a corner that means one thing below 0 and another above it can come out as the other past a sliver's edge: neither may divide by nothing. (LANE)
+- [ ] `nan-check` is run through the scope too (its `scope` cameras), as shaders draw more there. (LANE)
 
 **How it is tested:** `tools/playtest.mjs` and a tester who has read no code and no docs: a match against bots from each side, a second pilot staged at 10, 20 and 40 m, low as well as high, and a look at a finished map to compare. Open the frames they name before acting on what they say.
 
@@ -114,6 +121,11 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - `past()` was made for cubes: of a long box, whose middle may be behind you while an end is in the way, it says nothing is there. `long: true` to `roomFrag` puts that right. Boxes that run into one another are taken by the least and not multiplied. (LANE)
 - Check the hull against the light too: rays shot at the triangles that are drawn found a sill in the light that the wall did not have. (LANE)
 - Light through holes and past boxes, from a point onto something flat, is polygons: a canvas paints a low look's chart of it, and all of LANE's low is built in 0.3 s. Copying a big canvas is what costs, so draw small pieces on a small one. (LANE)
+- A material is a tint for the dark and a tint for the sun, per piece, and not a paint: paint grey enough to part things in shade is too pale in the sun. (LANE)
+- Set letters on a sheet by the box they cover (`measureText`) and clip them to their cell: `textBaseline: 'middle'` is another height in every font. A thin mark samples the middle of its colour. (LANE)
+- Something 2 cm before something else is at the same depth from 240 m: near plane 0.1, 24 bits. Shoot with near at 0.1 and at 1 and count the pixels that differ. A polygon offset puts it right, but not on what has other things standing before it. (LANE)
+- A line thinner than a pixel is drawn a pixel and a half wide and fainter, in the vertex shader. (LANE)
+- Polygons that share an edge go into a canvas as one path wound one way. (LANE)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
 - Shoot before and after from the same fixed cameras, on three seeds, and look at full-size frames as well as the sheet.

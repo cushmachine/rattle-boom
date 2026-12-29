@@ -115,7 +115,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     }
     // An edge that ends against what is behind it catches a little of the dark's own light: never under a px wide, only fainter.
     float rim_ = 0.0;
-    if (vLoc.z < -5e-4) { float f = max(fine.x, fine.y) * 0.75, w = max(0.05, f); rim_ = (1.0 - smoothstep(w - f, w + f, -vLoc.z)) * min(1.0, 0.05 / w) * still; }
+    if (vLoc.z < -5e-4) { float f = clamp(max(fine.x, fine.y) * 0.75, 1e-5, 10.0), w = max(0.05, f); rim_ = (1.0 - smoothstep(w - f, w + f, -vLoc.z)) * min(1.0, 0.05 / w) * still; }
 #endif`,
   calm: 'still * mix(0.35, 1.0, smoothstep(3.0, 10.0, dist))', // nobody is seen against what is this near you
   glow: `
@@ -130,7 +130,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
     // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
     // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
-    float size = log2(1.0 / max(max(fine.x, fine.y) * 360.0, 1e-5)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
+    float size = log2(1.0 / clamp(max(fine.x, fine.y) * 360.0, 1e-4, 1e4)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
     float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
     col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
   }
