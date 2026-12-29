@@ -152,7 +152,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - On CORNER a pilot in the dark against a wall in the light is 1.2 to 1.4, the worst there is: raising the wall takes it from the lit ones.
 - On LANE a pilot in shadow against plate in the light is 1.2 to 1.7, darker than it, and on low a lit pilot is about a tenth less bright than on high.
 - On AIRLOCK a pilot in shadow against a lit wall or a lit corridor is 1.2 to 1.5 by brightness, told from it by hue: blue-grey on green. And its beams in the air run on through the shadows of the cargo, all but the block before each gate: there is no time left in the frame for more.
-- A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
+- A camera backed into a corner came out through the wall behind it, and showed black beyond (`src/camera.js`, fixed 2026-12-29: the boom is now swept along its own line too). What is left, by `tools/camera-check.mjs`: for a few frames (up to 0.3 s) after a landing or a fast swing beside a corner, the camera's position easing still carries it through a wall, in under 0.3% of frames near creases; standing still, none.
 
 ## To carry back
 

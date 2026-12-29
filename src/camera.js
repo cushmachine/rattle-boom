@@ -4,6 +4,26 @@ import { CFG } from './config.js'
 export const MIN_REACH = 1.1   // never end up inside the player's own head
 const SKIN = 0.45       // stand-off so the near plane doesn't clip the rock
 const FOCUS = 140       // far enough that the boom's own swing barely turns the view
+// How far the lens keeps square off a wall its own line meets: the near
+// plane's corners are 0.18 m from it at the plain fov.
+const NEAR_CLEAR = 0.2
+// But never more than this far back along the line: met at a graze, the wall
+// can end long before it would be that near, and holding off its plane pulled
+// a crawl's camera in by 6 m for a wall it was nowhere near. Also how far past
+// the lens lensRoom looks, so a wall coming into the sweep starts at no pull.
+const NEAR_PAD = 1.5
+
+/**
+ * How much of a line from the body the lens can have: up to `len`, but kept
+ * NEAR_CLEAR square off the first thing the line meets. Square, not along the
+ * line: a wall met at a slant is a long way down the line from being clear.
+ */
+function lensRoom(world, from, dir, len) {
+  const hit = world.sweep(from, dir, len + NEAR_PAD)
+  if (!hit) return len
+  const back = Math.min(NEAR_PAD, NEAR_CLEAR / Math.max(1e-3, -hit.normal.dot(dir)))
+  return Math.min(len, Math.max(0, hit.point.distanceTo(from) - back))
+}
 
 // The boom refuses to point into the surface you are gripping: it rotates up
 // until the camera clears the FACE by MIN_CLEAR — the face, not the body, which
@@ -339,6 +359,16 @@ export function updateCamera(camera, player, world, dt, zoom = null) {
   if (blocked) {
     free = Math.min(nominal, Math.max(MIN_REACH, blocked.point.distanceTo(_anchor) - SKIN))
   }
+  // That line is not the camera's, though: it runs 0.4 m off it, and in a
+  // crease, where bodyUp leans away from the next wall, it passes that wall by
+  // while the camera's own line goes through. Met at a slant, as a wall beside
+  // you is, SKIN along the boom is next to nothing square to it, and the camera
+  // stood behind the wall with half the frame black (tools/camera-check.mjs:
+  // 3-7% of frames near creases on every closed map). So the camera's own line
+  // is held clear too (lensRoom). That only ever shortens the boom, and only
+  // where the line above left the lens through a wall or within NEAR_CLEAR of
+  // one. Not held to MIN_REACH: the body fades below it, and a wall can't.
+  free = lensRoom(world, player.pos, _off, free)
 
   // Pull IN quickly, ease back OUT slowly. Instant pull-in avoided clipping
   // but popped the view every time new geometry entered the boom; 40 ms is
