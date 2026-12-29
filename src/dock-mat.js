@@ -161,7 +161,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     `,
   air: `
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.09, 0.0) * 3.0; // plate well under a suit
+  if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.085, 0.0) * 4.0; // plate well under a suit
   col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER})) + uLit * haze(cameraPosition, vW) * ${n4(AIR)};`,
 })
 

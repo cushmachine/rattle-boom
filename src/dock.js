@@ -69,7 +69,9 @@ export class Dock extends Closed {
     const { world } = this
     this._begin((u, paint) => dockMaterial(u, world.blocks.length, paint), dockUniforms(this.doors[0], world.blocks))
     // What hides something goes first, so that a card which shades in order works nothing out twice: before all, the lock's face, behind which is the whole of the other dock.
+    const were = this.scene.children.length
     for (const [i, { c, h }] of this.cubes.filter((_, i) => i % 2 === 0).entries()) yield* this.both(200 + i, -6, c, CARGO, function* (face, side) { this._cargo(face, c, h, i, side) }.bind(this))
+    this.moving.push(...this.scene.children.slice(were)) // it lies otherwise on every seed, and a suit's reflection need not
     yield* this.both(300, -8, V(0, 0, -FACE), ARMOUR, function* (face, side) { yield* this._lock(face(V(0, 0, -FACE), V(1, 0, 0), V(0, 1, 0), V(0, 0, -1)), side) }.bind(this))
     const lamps = new Flat()
     for (const [no, at] of LOCKS.entries()) yield* this.sheets(400 + no, V(...at, 0), -4, INSIDE, function* (face) { for (let k = 0; k < 4; k++) { this._corridor(face, no, at, k, lamps); yield } }.bind(this))

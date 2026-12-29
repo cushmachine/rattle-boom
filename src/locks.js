@@ -29,7 +29,7 @@ export const LIT = [1.17, 1.90, 0.42], EDGE = [0.40, 1.75, 0.02], DARK = [0.176,
 export const BACK = [0.022, 0.062, 0.015]
 /** What things are made of, as [how it takes the dark, how it takes the light]: the bays' plate, the bulkhead's armour, the cargo, the inside of the corridors. */
 export const HULL = 0, ARMOUR = 1, CARGO = 2, INSIDE = 3
-export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.12, 1.16, 1.02], [1, 1, 1]], [[1.28, 1.34, 1.12], [0.80, 0.78, 0.84]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
+export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.12, 1.16, 1.02], [1, 1, 1]], [[1.28, 1.34, 1.12], [0.66, 0.64, 0.70]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
 /** Of a gate's light, cyan's and amber's, on its own bay: amber thin over grey is brown. */
 export const WASH = [0.74, 0.40]
 /** It glances along the four long walls, and there it would be faint: this much of a cosine, for plate. */

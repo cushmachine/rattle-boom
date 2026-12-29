@@ -21,7 +21,7 @@ const HEAVY = [1.42, 1.44, 1.48], ROD = [1.12, 1.13, 1.18], FRAME = [1.26, 1.28,
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
 const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** Under the bloom, and lit plate well under a suit, as the shader has it (dock-mat.js). */
-const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] - 0.09, 0) * 3; return c.map(x => x / k) }
+const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] - 0.085, 0) * 4; return c.map(x => x / k) }
 
 /** The light on plate at p facing n, with s of a beam, by the same sums as the shader's; `what` it is of. */
 function lit(gate, ends, p, n, s, what) {
@@ -160,7 +160,7 @@ export function* dressLow(world) {
       const [a, b] = [gate.w / 2 + 3.2, gate.h / 2 + 3.2]
       if (side) for (const s of [-1, 1]) for (const e of [-1, 1]) rib(c, [s * a, e * b], [s * 40.4, e * 40.4], 0.8, 1.5)
       else { on.ring(c, 0, 0, 30.1, 2.5, FRAME); on.ring(c, 0, 0, 30.1, 0.7, DARKER) }
-      on.box(c, 0, 0, a, b, FRAME); on.box(c, 0, 0, a - 2.2, b - 2.2, DARKER)
+      on.box(c, 0, 0, a, b, FRAME); on.box(c, 0, 0, a - 2.2, b - 2.2, DARKER); on.box(c, 0, 0, a - 4.9, b - 4.9, [0.10, 0.10, 0.12])
     })
   })
   // And the cargo.
