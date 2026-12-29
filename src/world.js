@@ -19,6 +19,7 @@ import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
 import { BEAMS } from './locks.js'
+import { shows, strung } from './bars.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -84,9 +85,10 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
-    this.blocks = []         // DEEP, LATTICE, BIG STAR, CORNER, LANE and AIRLOCK: { c, h, q }, the rocks as boxes: middle, half side, how each lies
+    this.blocks = []         // every map but BLOCKS: { c, h, q }, the rocks as boxes: middle, half side, how each lies
     this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides. LANE: { c, h, q, lean }, what its stones are, for their shadows
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
+    this.strips = null       // TORUS: its bars, its gates and its bands, for the shade (bars.js)
     this.shade = null        // the same maps': what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
@@ -137,6 +139,7 @@ export class World {
       this.shade = this._dockShade()
       if (!this.station) yield* dressDock(this)
     }
+    else if (this.strips) this.shade = new Shade({ strips: this.strips, level: shows, blocks: this.blocks, plate: 1, ...GFX_HIGH ? { day: [1.95, 1.95, 1.98], dusk: 1.85, lift: -0.45 } : { day: [1.65, 1.65, 1.69], dusk: 1.1, lift: 0.12 } }) // the dressed plate is far paler than the bare; that much dusk, and lifted as well up close, your own suit would not look hidden
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
       this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
@@ -724,6 +727,7 @@ export class World {
     }))
     if (st) yield* st.gates(this.gates)
     else this._gates(this.gates)
+    this.strips = strung({ Ri, Ro, W, Y }, edges, this.gates.map(({ normal, color, w, h }) => ({ normal, color: new THREE.Color(color), w, h })))
     this._starfield()
     this.backdrop = NEBULA.clone()
   }
@@ -858,7 +862,7 @@ export class World {
         mesh.add(wire)
       }
 
-      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro || CFG.barrel || CFG.dock) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
+      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.room === 'torus' || CFG.chamber || CFG.metro || CFG.barrel || CFG.dock) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

@@ -100,6 +100,10 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **Aim for contrast, and measure it.** Luminance against what is behind, at 20 and 40 m: 3 or more in the light, 1.4 to 2 in shadow. Always clear under 8 m.
 - **Both graphics levels must hide a pilot alike.** Otherwise `?gfx=low` is a cheat. Whatever changes how visible a player is ships on low and high together.
 - **Dim everything they carry.** A suit in shadow with a shining gun is not hidden.
+- **A room that is already lit has its light in it:** TORUS's walls had said for weeks where it was light, and the pilots only had to be told. Take the numbers and the lamps' places from the walls, and change no wall. (TORUS)
+- **Light by many lamps: the mean way to them, and a share of the line.** Nearest-lamp flips; a bar in 24 lengths is brighter at each joint unless each gives what it takes up of the view. (TORUS)
+- **How dark is dark depends on the plate:** the same hidden suit was 1.2 on high's plating and 1.7 on low's black. Set `dusk` for each look, and then look at your own suit close by. (TORUS)
+- **Measure before deciding that a map has shade:** sum its lamps at a thousand places first. (BLOCKS)
 - **Pale backdrops lose pilots.** The hardest spots were sunlit rock and bright bands of planet, so keep big surfaces well under a suit's white.
 - **Calm the surface before touching the suit.** Clutter hides a pilot more than darkness does. Then a step of hue parts a shaded suit from plate without making it brighter. If a sunlit suit burns out, look at its reflection before its paint, and when low's surfaces get paler, look again at every lamp near them.
 - **A lit pilot is easy, a dark one on a sunlit surface is not.** Their brightness is the same by design, so past 20 m that one stays near 1.3 on LATTICE. Up close it must not: `lift` in `src/shade.js` is there for a map with paler surfaces. Not too much of it, or your own suit no longer goes dark enough to tell you that you are hidden: `tools/suits-check.mjs` has the limit.
@@ -147,7 +151,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 ## Not solved
 
 - On DEEP and LATTICE a pilot in shadow can vanish against sunlit rock, nebula or planet (contrast near 1 in the worst spots), and one beside a neon tube is lit on high and dark on low.
-- `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on TORUS and BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
+- `player.glb` has no normals: no sunlit side and dark side on a suit, and no thin rim. The room's reflections on BLOCKS do nothing on a suit for the same reason. Adding normals would help every map.
 - On BIG STAR a pilot in shadow against a wall full in the light is 1.7 to 1.9, darker than it (1.3 to 1.4 before its light was made whiter), but a lit one against a lit cube is only 1.7 to 1.9. One in a gap right in front of a lit band is about 1.4 at 10 m.
 - On CORNER a pilot in the dark against a wall in the light is 1.2 to 1.4, the worst there is: raising the wall takes it from the lit ones.
 - On LANE a pilot in shadow against plate in the light is 1.2 to 1.7, darker than it, and on low a lit pilot is about a tenth less bright than on high.
@@ -156,6 +160,6 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 ## To carry back
 
-- **A pilot in shadow before the gate of their own colour is all but lost** on DEEP, LATTICE, BIG STAR (high), CORNER and LANE: mostly 1.1 to 1.4 at 20 to 80 m, as it was on AIRLOCK. A lit one is 1.5 to 2 in cyan on low on BIG STAR, CORNER, BLOCKS and TORUS, and on CORNER's high look. AIRLOCK's cure is `still` in `fieldMaterial` (`src/station.js`): a dark pane that does not move, in the same bright frame. Whether the rest get it is not decided.
-- **TORUS and BLOCKS still treat a suit as a mark to find:** `SHINE` in `src/model.js` brightens it by up to half beyond 20 m. TORUS has dark stretches between its bars and windows, and is where lighting the pilot by the room would add most. BLOCKS is white and evenly lit, so there is little to hide in; there it would be the shadow side of the cubes only.
+- **A pilot in shadow before the gate of their own colour is all but lost** on DEEP, LATTICE, BIG STAR (high), CORNER, LANE and TORUS: mostly 1.1 to 1.4 at 20 to 80 m, as it was on AIRLOCK. A lit one is 1.5 to 2 in cyan on low on BIG STAR, CORNER, BLOCKS and TORUS, and on CORNER's and TORUS's high look. AIRLOCK's cure is `still` in `fieldMaterial` (`src/station.js`): a dark pane that does not move, in the same bright frame. Whether the rest get it is not decided.
+- **BLOCKS still treats a suit as a mark to find** (`SHINE` in `src/model.js`), and was left so on purpose. Its light map summed at 1,500 places a seed: nine in ten have within 2.3 to 6.3 of a median of 3.8, and none is dark. A pilot lit by it is 4 to 6 against the wall in the darkest seventh of the room, so nobody is hidden and far ones are a little harder to see. Made darker than the room they do hide (1.4 to 2), but nothing in the room says where. Its lamps are not mirrored either (31 floodlights in cyan's half, 21 in amber's), and low has none.
 - **DEEP on low** still has the old sky, a tan planet and black rock, as LATTICE's low had before its playtest.
