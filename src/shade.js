@@ -1,4 +1,4 @@
-// What falls on a body on DEEP, LATTICE, BIG STAR, CORNER and LANE (World.shade), on either look, worked out here and
+// What falls on a body on DEEP, LATTICE, BIG STAR, CORNER, LANE and AIRLOCK (World.shade), on either look, worked out here and
 // not on the GPU: how much of the sun, or of the core or the lamps, gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is

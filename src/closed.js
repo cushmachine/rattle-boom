@@ -39,12 +39,12 @@ export class Closed extends Station {
   /** The same for both teams: `put(face, side)`, where a face is given as cyan has it. */
   *both(key, order, at, what, put) { for (const side of [0, 1]) { const t = side ? turned : v_ => v_; yield* this.sheets(key, t(at), order, what, face => put((o, u, v_, n) => face(t(o), t(u), t(v_), t(n)), side)) } }
 
-  /** The paint on a wall. It is faintly bright: it has to be read in the dark. A long one is cut up, so that each part knows what is in its light. */
-  _marks(f, list) {
+  /** The paint on a wall. It is faintly bright, by `self`: it has to be read in the dark. A long one is cut up, so that each part knows what is in its light. */
+  _marks(f, list, self = 0.13) {
     for (const [[u0, v0, u1, v1], x, y, w, h, way] of list) {
       const [a, b] = way?.[1] ? [h, w] : [w, h], n = w > 2 ? 4 : 1
       f.fill(x - a, y - b, x + a, y + b)
-      for (let i = 0; i < n; i++) { const [p, q] = [i, i + 1].map(k => u0 + (u1 - u0) * k / n); this.stencils.quad(signAt(f, x, y, w, h, way, [i / n, (i + 1) / n]), f.n, [[p, v0], [q, v0], [q, v1], [p, v1]], null, [1, 0, 0.13, 0]) }
+      for (let i = 0; i < n; i++) { const [p, q] = [i, i + 1].map(k => u0 + (u1 - u0) * k / n); this.stencils.quad(signAt(f, x, y, w, h, way, [i / n, (i + 1) / n]), f.n, [[p, v0], [q, v0], [q, v1], [p, v1]], null, [1, 0, self, 0]) }
     }
   }
 

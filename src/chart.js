@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import { canvas2d } from './world.js'
 import { mulberry32 } from './rng.js'
 
-// What the low looks of BIG STAR (chamber-low.js), CORNER (metro-low.js) and LANE (barrel-low.js) are painted with:
+// What the low looks of BIG STAR (chamber-low.js), CORNER (metro-low.js), LANE (barrel-low.js) and AIRLOCK (dock-low.js) are painted with:
 // their light never moves, so it is painted once on a chart, and drawn unlit, with one
-// small tile of plate over it. CORNER's and LANE's shapes are flat pieces laid over that (Laid),
+// small tile of plate over it. The last three's shapes are flat pieces laid over that (Laid),
 // so their edges are as sharp as the screen is.
 
 export const srgb = x => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.min(x, 1) ** (1 / 2.4) - 0.055)

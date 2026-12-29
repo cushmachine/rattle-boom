@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. TORUS, BLOCKS, DEEP, LATTICE, BIG STAR, CORNER and LANE are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. All eight maps are done.
 
 ## Checklist
 
@@ -49,6 +49,10 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] Look the whole length of the map at 8x, slowly panning: nothing sparkles, no thin line breaks. (LANE)
 - [ ] Every number is looked at from close by for bits of its neighbour on the sheet, and has nothing within 24 px of it there. (LANE)
 - [ ] A wall is looked at through the scope at 5, 20 and 100 m, on low too: crisp at each. (LANE)
+- [ ] A surface lit in a strong colour is clean: mottled, green light is moss. Look at it at 2 m, and at 5 m through the scope. (AIRLOCK)
+- [ ] What two ends share as a landmark says which end it is seen from. (AIRLOCK)
+- [ ] Paint is looked at in the dark and in the light: under a violet dark amber paint is red, and hatching on pale yellow is amber. (AIRLOCK)
+- [ ] Neon let into a trench is looked at square on and close by for bloom, and at a slant, where a deep one hides its lamp. (AIRLOCK)
 
 **The code**
 - [ ] Shadow worked out in the shader: a piece does not shade itself (cut corners), and what hangs off a face does not take its answer with another normal (channel walls, ribs). Check the triangles, not a view. (LATTICE)
@@ -84,6 +88,8 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **A wall is known by its one great shape.** A ring, stripes, dots, a cross: told apart from across the room, past a 40 m cube, on a phone. Numbers and hatches do not do that.
 - **A light can be a place to be fair.** Where one half of a map is the other turned about an axis, a far sun is fair only along that axis. A light on the axis and close by is fair too, and it fans out: bars rake the floor, and slant away from the middle on both sides. (LANE)
 - **Work the light out first and look at nothing else.** On LANE plain plate under the right bars was the map, in the first picture. Every round after was taking away: haze, a pink nebula, slots that broke up the gates' walls, half the light. (LANE)
+- **Colour on the light, and none on the metal, can be strong.** A pale acid light on grey plate was khaki; a saturated one on the same plate was the map. White suits stand out by hue as well as by level, so the plate may be brighter than elsewhere. (AIRLOCK)
+- **A dark of its own hue, and a second one.** Seven maps are navy in the shade. Plum was this one's, but plum all over was one colour: what faces the lit wall gets a little of it back and goes to gunmetal. (AIRLOCK)
 - **Long is made by what repeats and shrinks:** the same bar, coil and rail five times over, and numbers that are true. (LANE)
 - **Metal goes pale faster than rock.** Turning the sun up on plating lost the gunmetal before it bought any contrast. Set the fill low first, then as much sun as still looks like dark steel.
 
@@ -125,6 +131,11 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - Set letters on a sheet by the box they cover (`measureText`) and clip them to their cell: `textBaseline: 'middle'` is another height in every font. A thin mark samples the middle of its colour. (LANE)
 - Something 2 cm before something else is at the same depth from 240 m: near plane 0.1, 24 bits. Shoot with near at 0.1 and at 1 and count the pixels that differ. A polygon offset puts it right, but not on what has other things standing before it. (LANE)
 - A line thinner than a pixel is drawn a pixel and a half wide and fainter, in the vertex shader. (LANE)
+- A beam from a point through a square hole is four planes: how far a look goes in it has an exact answer, with an edge and no sheets, for about half a millisecond at DPR 2. (AIRLOCK)
+- A loop over eight cubes unpacked from two numbers cost 2 to 3 ms, and over four from one number next to nothing: count how many there ever are before giving it slots. (AIRLOCK)
+- Whatever wall hides half the map is drawn first. (AIRLOCK)
+- Fillets stand in the light as well: they cut the corners off what comes through a hole. (AIRLOCK)
+- Leave what a seed deals out of the reflection, or a suit is another shade on every seed. (AIRLOCK)
 - Polygons that share an edge go into a canvas as one path wound one way. (LANE)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
 - An identity check that puts a pilot in the shot needs the pose frozen, and a control: shoot the old build against itself. The dressed rooms differ from themselves by 1/255 in a few hundred values.
@@ -138,6 +149,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - On BIG STAR a pilot in shadow against a wall full in the light is 1.7 to 1.9, darker than it (1.3 to 1.4 before its light was made whiter), but a lit one against a lit cube is only 1.7 to 1.9. One in a gap right in front of a lit band is about 1.4 at 10 m.
 - On CORNER a pilot in the dark against a wall in the light is 1.2 to 1.4, the worst there is: raising the wall takes it from the lit ones.
 - On LANE a pilot in shadow against plate in the light is 1.2 to 1.7, darker than it, and on low a lit pilot is about a tenth less bright than on high.
+- On AIRLOCK a pilot in shadow against a lit wall or a lit corridor is 1.2 to 1.6 by brightness, told from it by hue: blue-grey on green.
 - A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
 
 ## To carry back

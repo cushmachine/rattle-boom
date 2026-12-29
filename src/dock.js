@@ -171,7 +171,7 @@ export class Dock extends Closed {
       f.run('band', [u0 - 2.2, s * h], [u1 + 2.2, s * h], s < 0 ? -2.2 : 0, 2.2, { tone: 1.3 })
       f.run('band', [s < 0 ? u0 : u1, -h], [s < 0 ? u0 : u1, h], s < 0 ? 0 : -2.2, 2.2, { tone: 1.3 })
     }
-    this._marks(f, marksOn('dock', side, W))
+    this._marks(f, marksOn('dock', side, W), 0.055) // so big that as bright as the rest it would be a lamp
     if (side) f.trench([30, -h], [30, h], 0.7, 0.7, { deep: 1.1, pitch: 2.0, fin: 0.3 })
     else for (const s of [-1, 1]) for (let i = 0; i < 6; i++) f.rect('shutter', u0 + (i % 2) * 21, s > 0 ? 13 + (i >> 1) * 11 / 3 : -h + (i >> 1) * 11 / 3, u0 + (i % 2 + 1) * 21, s > 0 ? 13 + ((i >> 1) + 1) * 11 / 3 : -h + ((i >> 1) + 1) * 11 / 3, { h: UP, tone: 0.95, turn: 0 })
     if (!side) for (const s of [-1, 1]) f.fill(u0, s > 0 ? 13 : -h, u1, s > 0 ? h : -13)

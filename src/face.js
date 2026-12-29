@@ -4,7 +4,7 @@ import { SHEET } from './station-art.js'
 
 // What lies on a flat piece of a closed room, or of a block in it: plates, strips,
 // rings, and trenches and wells that are one quad each and only look cut in
-// (room-mat.js). BIG STAR (chamber.js) and CORNER (metro.js) are built of these. A Face
+// (room-mat.js). BIG STAR (chamber.js), CORNER (metro.js), LANE (barrel.js) and AIRLOCK (dock.js) are built of these. A Face
 // keeps a list of what is on it, so nothing is laid across anything.
 
 export const UP = 0.03              // m that what is laid over the plates stands off them

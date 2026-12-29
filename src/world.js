@@ -84,14 +84,14 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
-    this.blocks = []         // DEEP, LATTICE, BIG STAR and CORNER: { c, h, q }, the rocks as boxes: middle, half side, how each lies
+    this.blocks = []         // DEEP, LATTICE, BIG STAR, CORNER, LANE and AIRLOCK: { c, h, q }, the rocks as boxes: middle, half side, how each lies
     this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides. LANE: { c, h, q, lean }, what its stones are, for their shadows
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
-    this.shade = null        // DEEP, LATTICE, BIG STAR and CORNER: what falls on a body there (shade.js), on either look
+    this.shade = null        // the same maps': what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js)
-    this.carry = null        // CORNER on low: told each frame of the lamp you carry (metro-low.js), which its unlit walls cannot see
+    this.station = null      // on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js, barrel.js, dock.js)
+    this.carry = null        // CORNER, LANE and AIRLOCK on low: told each frame of the lamp you carry (metro-low.js, barrel-low.js, dock-low.js), which their unlit walls cannot see
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()

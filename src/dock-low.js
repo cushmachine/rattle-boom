@@ -15,7 +15,7 @@ import { AIRY, ARMOUR, BACK, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HULL,
 const CHART = 1024                                   // px of the chart, each way
 const PLATE = [0.150, 0.150, 0.153]                  // what the high look's plate comes to, a stride off
 const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
-const AMBIENT = 0.88, LIGHT = 1.25                   // of the dark, and of the light, for what the high look's grain and seams take from them
+const AMBIENT = 0.88, LIGHT = 1.14                   // of the dark, and of the light, for what the high look's grain and seams take from them
 const HEAVY = [1.42, 1.44, 1.48], ROD = [1.12, 1.13, 1.18], FRAME = [1.26, 1.28, 1.32]
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -89,7 +89,7 @@ export function* dressLow(world) {
   const box = (l, c, x0, y0, x1, y1, tone) => l.box(c, (x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, tone)
   const both = make => [0, 1].forEach(side => make(side ? turned : v => v.clone(), side))
   const sign = (to, c, [u0, v0, u1, v1], pts, tone) => to.poly(c, pts.map(w => { w.sub(c.o); return [w.dot(c.u), w.dot(c.v)] }), tone, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
-  const BRIGHT = [1.5, 1.5, 1.5], marks = (c, l, from = 0) => { for (const [uv, x, y, w, h, way] of l) sign(paint, c, uv, signAt(c, x - from, y, w, h, way), BRIGHT) }
+  const BRIGHT = [1.5, 1.5, 1.5], marks = (c, l, from = 0, tone = BRIGHT) => { for (const [uv, x, y, w, h, way] of l) sign(paint, c, uv, signAt(c, x - from, y, w, h, way), tone) }
   const rib = (c, p, q, w, band) => { on.strip(c, [p, q], w + band, FRAME); on.strip(c, [p, q], w, DARKER) }
 
   // The lock's own face, as Dock._lock has it.
@@ -140,7 +140,7 @@ export function* dressLow(world) {
     wall(V(W, 0, M), Y, neg(X), c => {
       for (const s of [-1, 1]) { box(on, c, -23.2, s * 24, 23.2, s * 26.2, FRAME); box(on, c, s * 21, -24, s * 23.2, 24, FRAME) }
       if (side) { box(on, c, -0.7, -24, 0.7, 24, DARKER) } else for (const s of [-1, 1]) for (let i = 0; i < 9; i++) box(on, c, -21, s * (13 + i * 11 / 9), 21, s * (13 + (i + 0.72) * 11 / 9), MIDDLE)
-      marks(c, marksOn('dock', side, W), H)
+      marks(c, marksOn('dock', side, W), H, [1, 1, 1])
     })
     wall(V(-W, 0, M), Y, X, c => {
       for (const v of [-17, 17]) {

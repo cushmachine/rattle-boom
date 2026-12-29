@@ -139,6 +139,6 @@ export const noAt = (no, side) => LOCKS.findIndex(([x, y]) => x === LOCKS[no][0]
 export function marksOn(kind, side, no = 0, k = 0) {
   if (kind === 'lock') return LOCKS.flatMap(([x, y], i) => i < 4 ? [[number(noAt(i, side)), x - Math.sign(x) * 12.8, y, 2.9, 4.4]] : [-1, 1].map(s => [number(4), s * 17.2, 0, 1.8, 2.7]))
   if (kind === 'inside') return k % 2 ? [[number(no), -4.7, 0, 2.0, 3.0], [arrow(0), 4.7, 0, 2.5, 2.4, [1, 0]]] : [[number(no), 4.7, 0, 2.0, 3.0], [arrow(1), -4.7, 0, 2.5, 2.4, [-1, 0]]]
-  if (no !== W) return (no === 1 ? [side ? 17.5 : 22.5] : no ? [15, 45] : [30]).map(x => [arrow(side), x, 0, 3.4, 3.3, [1, 0]])
+  if (no !== W) return (no === 1 ? side ? [17.5, 50] : [22.5, 52.5] : no ? [8, 30, 52] : [6, 30, 54]).map(x => [arrow(side), x, 0, 3.4, 3.3, [1, 0]])
   return side ? [15, 45].map(x => [letter(1), x + 0, 0, 4.6, 7.2]) : [[letter(0), 30, 0, 6.6, 10.4]]
 }

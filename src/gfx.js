@@ -6,9 +6,11 @@ import { IS_MOBILE } from './mobile.js'
 //   high   TORUS dressed as a real station (src/station.js), BLOCKS as an
 //          industrial hall (src/hall.js), DEEP as a quarry in orbit
 //          (src/quarry.js), LATTICE as a shipyard's frame over the same
-//          planet (src/yard.js) and BIG STAR as the inside of a reactor
-//          (src/chamber.js, and on low src/chamber-low.js). The other maps are
-//          the same either way.
+//          planet (src/yard.js), BIG STAR as the inside of a reactor
+//          (src/chamber.js), CORNER as a metro (src/metro.js), LANE as a
+//          railgun's barrel (src/barrel.js) and AIRLOCK as two docks and the
+//          lock between them (src/dock.js). The last four have a low look of
+//          their own as well (src/*-low.js).
 //
 // High on a desktop, low on a phone, and ?gfx=low|high says otherwise.
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gfx')
