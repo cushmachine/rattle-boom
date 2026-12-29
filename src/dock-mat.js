@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { VERT } from './yard-mat.js'
 import { roomFrag } from './room-mat.js'
-import { byMatter, v3 } from './barrel-mat.js'
+import { MILLED, byMatter, v3 } from './barrel-mat.js'
 import { CYAN, AMBER } from './world.js'
 import { AIR, AIRY, BACK, BORE, CHAMFER, DARK, DEEP, EDGE, FACE, FADE, GUARD, HALO, L, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICK, THICKER, WASH, WITHIN } from './locks.js'
 
@@ -113,7 +113,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     light = vec3(dot(light, vec3(0.4, 0.5, 0.1))); // paint keeps its own colour: under this light cyan would be green
 #endif
     e = light * cos_;
-    spec = light * F * glint(n, Q, rough) * 0.10 * smoothstep(0.0, 0.06, face);
+    spec = light * F * glint(n, Q, rough) * 0.05 * smoothstep(0.0, 0.06, face);
   }
   e += mix(uEdge, uLit, smoothstep(0.02, 0.4, halo_)) * halo_ * ao * (0.55 + 0.45 * dot(n, g));
   // What the far wall sends back up the bay, on what looks that way: it is how the lock's own armour has a shape.
@@ -132,9 +132,10 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
 }
 `,
   begin: `lock(vW + g * 0.012, g); float s = 1.0;
-  vec3 neon = vVar.w > 1.5 ? uLit * 0.52 : uNeon[vW.z < 0.0 ? 0 : 1]; // the lock's own, or by where it is, as a gate's frame is told of no colour`,
+  vec3 neon = vVar.w > 1.5 ? uLit * 0.40 : uNeon[vW.z < 0.0 ? 0 : 1]; // the lock's own, or by where it is, as a gate's frame is told of no colour`,
   lip: 'S *= lip(vec3(dot(Q, T), dot(Q, B), dot(Q, g))); halo_ *= 0.4;',
-  near: 'dist * uZoom * 1.4',
+  near: 'max(dist * uZoom * 1.4, min(dist, 3.6))',
+  grain: 'mix(1.0, 0.35, S)', // as clean as it is bright: mottled, green light is moss
   over: 'back(), vec3(0.0)',
   paint: `#ifdef ST_WALL
     c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.98, 1.0, 1.04), smoothstep(0.004, 0.035, c.r - c.b)); // no ochre, the gates' amber apart
@@ -146,7 +147,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     if (lit > 0.01) { // what has run along it, in patches: in the dark there is nothing to see it by
       const vec2 k = vec2(0.013, 0.23);
       float run = textureGrad(uGrain, vLoc.xy * k + vVar.w, wx * k, wy * k).a;
-      c *= mix(1.0, (1.0 - 0.18 * smoothstep(0.52, 0.80, run) * smoothstep(0.46, 0.66, gF.a)) / (0.62 + 0.76 * gF.a), lit);
+      c *= mix(1.0, (1.0 - 0.08 * smoothstep(0.52, 0.80, run) * smoothstep(0.46, 0.66, gF.a)) / ((0.62 + 0.76 * gF.a) * (0.86 + 0.28 * gN.a)), lit);
     }
     float rim_ = 0.0;
     if (vLoc.z < -5e-4) { float f = clamp(max(fine.x, fine.y) * 0.75, 1e-5, 10.0), w = max(0.05, f); rim_ = (1.0 - smoothstep(w - f, w + f, -vLoc.z)) * min(1.0, 0.05 / w) * still; }
@@ -159,7 +160,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     neon * vVar.z + dark() * rim_ * 2.2
 #endif
     `,
-  air: `
+  air: `${MILLED}
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.085, 0.0) * 4.0; // plate well under a suit
   col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER})) + uLit * haze(cameraPosition, vW) * ${n4(AIR)};`,

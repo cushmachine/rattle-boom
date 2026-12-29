@@ -172,7 +172,7 @@ export class World {
   /** AIRLOCK's: the beams out of the lock's five corridors (locks.js), past the cargo. */
   _dockShade() {
     const [{ w, h }] = this.gates
-    return new Shade({ lights: BEAMS, blocks: this.blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.60, 1.71, 1.42] })
+    return new Shade({ lights: BEAMS, blocks: this.blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.48, 1.58, 1.32] })
   }
   /** All that throws a shadow on LANE, as boxes: the stones' (addStone), the cubes, and the coils. */
   casters() {

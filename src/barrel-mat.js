@@ -31,6 +31,19 @@ float through(vec3 p, float px) {
 }
 `
 
+/** Fine lines along each plate, for the last of a shader (room-mat.js `air`): AIRLOCK has it too. */
+export const MILLED = /* glsl */ `
+#ifdef ST_WALL
+  if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
+    // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
+    // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
+    float size = log2(1.0 / clamp(max(fine.x, fine.y) * 360.0, 1e-4, 1e4)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
+    float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
+    col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
+  }
+#endif
+`
+
 const FRAG = roomFrag({
   long: true,
   light: THROUGH + /* glsl */ `
@@ -127,17 +140,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     neon * vVar.z + dark() * rim_ * 2.2
 #endif
     `,
-  air: `
-#ifdef ST_WALL
-  if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
-    // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
-    // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
-    float size = log2(1.0 / clamp(max(fine.x, fine.y) * 360.0, 1e-4, 1e4)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
-    float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
-    col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
-  }
-#endif
-  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  air: `${MILLED}  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.0; // plate well under a suit
   col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER}));`,
 })
