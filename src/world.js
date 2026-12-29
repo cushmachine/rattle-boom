@@ -357,9 +357,10 @@ export class World {
 
       // Four bars, so it reads as a doorway rather than a poster. The two along it
       // have the corners, and the others stop at them.
-      const bar = neonMaterial(color)
-      for (const [w, h, x, y] of [[W + 2.4, 2.4, 0, T / 2], [W + 2.4, 2.4, 0, -T / 2],
-                                  [2.4, T - 2.4, W / 2, 0], [2.4, T - 2.4, -W / 2, 0]]) {
+      // LANE's are thinner and further in, where the dressed gate's light is: its back stones stand right beside it.
+      const bar = neonMaterial(color), B = CFG.barrel ? 1.04 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : [W / 2, T / 2]
+      for (const [w, h, x, y] of [[2 * X + B, B, 0, Y], [2 * X + B, B, 0, -Y],
+                                  [B, 2 * Y - B, X, 0], [B, 2 * Y - B, -X, 0]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bar)
         m.position.set(x, y, 0.4)
         g.add(m)

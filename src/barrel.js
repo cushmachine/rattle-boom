@@ -7,7 +7,7 @@ import { Frame } from './yard.js'
 import { axisOf } from './quarry.js'
 import { FITTINGS, Face, Lit, cove } from './face.js'
 import { BARREL_ART, FIRST, PARTS, marksOn } from './barrel-art.js'
-import { THROUGH, barrelMaterial, barrelUniforms, whoTexture } from './barrel-mat.js'
+import { MANY, THROUGH, barrelMaterial, barrelUniforms, whoTexture } from './barrel-mat.js'
 import { PAPER, signAt } from './chart.js'
 import { L, LEAN, LIT, PANE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICK, W, through } from './slots.js'
 
@@ -63,13 +63,13 @@ export class Barrel extends Station {
     for (const [i, x] of this.casters.entries()) {
       // Is it anywhere by the way there?
       way.copy(this.sun).sub(mid); const l2 = way.lengthSq(), k = Math.max(0, Math.min(1, V(0, 0, 0).copy(x.c).sub(mid).dot(way) / l2))
-      if (way.multiplyScalar(k).add(mid).distanceTo(x.c) > x.r + r + 0.6) continue
+      if (way.multiplyScalar(k).add(mid).distanceTo(x.c) > x.r + r + 0.5) continue
       const own = pts.map(x.into), sun = x.sun, h = x.h.toArray()
       if ([0, 1, 2].some(m => [-1, 1].some(s => s * sun[m] > h[m] && own.every(p => s * p[m] > h[m] - 0.07)))) continue
       let some = 0, all = 0
       for (const q of at) {
         const p = x.into(q)
-        for (const spare of [0.6, -0.25]) {
+        for (const spare of [0.48, -0.25]) {
           let lo = 0, hi = 1
           for (let m = 0; m < 3; m++) { const w = h[m] + spare, e = sun[m] - p[m] || 1e-9, s = (-w - p[m]) / e, t = (w - p[m]) / e; lo = Math.max(lo, Math.min(s, t)); hi = Math.min(hi, Math.max(s, t)) }
           if (hi > lo) { if (spare > 0) some++; else all++ }
@@ -80,9 +80,9 @@ export class Barrel extends Station {
     }
     if (!near.length) return [0, 0]
     // What hides the most of it is asked first. Many pieces have the same few in their way.
-    const list = near.sort((p, q) => q[0] - p[0]).map(([, i]) => i), key = list.join()
+    const list = near.sort((p, q) => q[0] - p[0]).slice(0, MANY).map(([, i]) => i), key = list.join()
     if (!this.lists.has(key)) { this.lists.set(key, this.list.length); this.list.push(...list) }
-    this.most = Math.max(this.most ?? 0, list.length)
+    this.most = Math.max(this.most ?? 0, near.length)
     return [this.lists.get(key), list.length]
   }
 
@@ -202,9 +202,10 @@ export class Barrel extends Station {
       const x = (b, e, k = s.half) => s.at + lean(b) + e * k, strip = (p, q, b0, b1, o) => f.part('band', [[p(b0), b0], [q(b0), b0], [q(b1), b1], [p(b1), b1]], { tone: 1.2, ...o })
       const n = 2 * Math.round(TALL / PANE)
       for (let i = 0; i < n; i++) {
-        const [b0, b1] = [(i - n / 2) * PANE, (i + 1 - n / 2) * PANE], in0 = b0 + (i ? SILL : 0), in1 = b1 - (i < n - 1 ? SILL : 0)
+        const [b0, b1] = [(i - n / 2) * PANE, (i + 1 - n / 2) * PANE], in0 = b0 + SILL, in1 = b1 - SILL
         for (const e of [-1, 1]) strip(b => x(b, e) + Math.min(e, 0) * FRAME, b => x(b, e) + Math.max(e, 0) * FRAME, b0, b1, { turn: 1, cut: 1 })
-        if (i) strip(b => x(b, -1), b => x(b, 1), b0 - SILL, b0 + SILL, { cut: 1 })
+        strip(b => x(b, -1), b => x(b, 1), i ? b0 - SILL : b0, in0, { cut: 1 })
+        if (i === n - 1) strip(b => x(b, -1), b => x(b, 1), in1, b1, { cut: 1 })
         this._reveal(f, [[x(in0, -1), in0], [x(in0, 1), in0], [x(in1, 1), in1], [x(in1, -1), in1]])
       }
       for (const e of [-1, 1]) strip(b => x(b, -1) - FRAME, b => x(b, 1) + FRAME, e < 0 ? -top : TALL, e < 0 ? -TALL : top, { cut: 1 })
@@ -254,6 +255,8 @@ export class Barrel extends Station {
     for (const s of [-1, 1]) {
       f.run('band', [-a, s * b], [a, s * b], s < 0 ? -1.4 : 0, 1.4, { tone: 1.25 }); f.run('band', [s * a, -b - 1.4], [s * a, b + 1.4], s < 0 ? 0 : -1.4, 1.4, { tone: 1.25 })
       for (const e of [-1, 1]) f.rib([s * (a + 1.8), e * (b + 1.8)], [s * 28.6, e * 28.6], 0.6, 1.1, { deep: 0.7 }) // braces, out to its corners
+    }
+    for (const s of [-1, 1]) {
       f.plates([-W, s < 0 ? -W : b], [7, 3], [2 * W / 7, (W - b) / 3])
       f.plates([s < 0 ? -W : a, -b], [3, 2], [(W - a) / 3, b])
     }
@@ -374,6 +377,7 @@ const WORLD = 'varying vec3 vW, vN; void main() { vN = normal; vec4 w = modelMat
 export function lightInAir() {
   const pos = [], nrm = [], sun = V(...SUN.at), n = V(0, 0, 0)
   for (const { at } of SLOTS) {
+    if (Math.abs(at) > 80) continue // these light a corner each
     const p = (y, x) => V(W, y, at + LEAN * y).sub(sun).multiplyScalar((SUN.at[0] - x) / (SUN.at[0] - W)).add(sun) // through the slot at that height, and on to x
     const wide = SUN.at[0] - (SUN.at[0] - W) * W / TALL, k = (SUN.at[0] - W) / (SUN.at[0] + W) * W
     const l = [p(-TALL, W), p(-TALL, wide), p(-k, -W), p(k, -W), p(TALL, wide), p(TALL, W)]
@@ -440,9 +444,9 @@ export function planet() {
         vec3 c = mix(vec3(0.0070, 0.0170, 0.0330), vec3(0.0150, 0.0280, 0.0430), land) + vec3(0.026, 0.042, 0.066) * cloud;
         // Its cities: roads between them on a warped grid, and a grain of lights that is thick where they are.
         float town = smoothstep(0.42, 0.66, fbm(q * 7.0 + 20.0)) * land * (1.0 - 0.6 * cloud);
-        vec2 w = q * 34.0 + 1.6 * vec2(noise(q * 13.0), noise(q * 13.0 + 9.0)), e = abs(fract(w) - 0.5), f = max(fwidth(w), vec2(1e-3));
-        float road = max(smoothstep(0.03 + f.x, 0.0, abs(e.x - 0.5)) , smoothstep(0.03 + f.y, 0.0, abs(e.y - 0.5))), dots = step(0.62, hash(floor(q * 260.0)));
-        c += vec3(0.62, 0.80, 0.90) * town * (0.03 + 0.30 * road + 0.30 * dots) * z;
+        vec2 w = q * 26.0 + 1.8 * vec2(noise(q * 11.0), noise(q * 11.0 + 9.0)), e = abs(fract(w) - 0.5), f = max(fwidth(w), vec2(1e-3)), g = q * 620.0;
+        float road = max(smoothstep(f.x * 1.2, 0.0, 0.5 - e.x), smoothstep(f.y * 1.2, 0.0, 0.5 - e.y)), dots = smoothstep(0.42, 0.10, length(fract(g) - 0.5)) * step(0.72, hash(floor(g)));
+        c += vec3(0.56, 0.78, 0.92) * town * town * (0.035 + 0.12 * road + 0.34 * mix(dots, 0.10, smoothstep(0.25, 0.8, max(fwidth(g.x), fwidth(g.y))))) * z;
         // Day, all the way round: the edge of its air.
         float ring = exp(-min(up * 85.0, 30.0)) * (1.0 - in_) + exp(-min((1.0 - min(r, 1.0)) * 26.0, 30.0)) * 0.55 * in_;
         c += (vec3(0.70, 0.90, 1.0) * ring * ring + vec3(0.36, 0.20, 0.55) * ring * 0.5 + vec3(0.05, 0.05, 0.12) * exp(-min(up * 9.0, 30.0)) * (1.0 - in_)) * 0.75;

@@ -24,9 +24,15 @@ vec3 at_; vec2 rim;      // inside a trench or a well: the point the eye's ray m
  * where one pair of faces is left just as another is come in by. Outside it goes below nothing without a step.
  */
 float past(vec3 p, vec3 d, vec3 h, float r) {
+#ifndef PAST_LONG
   float n = -dot(p, d);
   if (n < 0.0) return 1.0;
+#endif
   vec3 e = max(abs(d), 1e-4), q = p * mix(vec3(-1.0), vec3(1.0), step(0.0, d)), lo = (-h - q) / e, hi = (h - q) / e;
+#ifdef PAST_LONG
+  if (min(hi.x, min(hi.y, hi.z)) < 0.0) return 1.0; // a long one may be in the way with its middle behind you, or along you and not in it
+  float n = max(max(lo.x, max(lo.y, lo.z)), 0.0);
+#endif
   vec3 k = e * e.yzx / sqrt(e * e + e.yzx * e.yzx), a = min(hi - lo.yzx, hi.yzx - lo) * k;
   float w = n * r / far_ + px;
   return 1.0 - smoothstep(-w, w, min(a.x, min(a.y, a.z)));
@@ -72,6 +78,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, float s, vec3 more)
  * what metal at p, bumped to n, its surface facing g, sends to the eye; ao: how open it is; s: how
  * much light gets there; more: what else falls on it. And in main():
+ *   long    (not in main) true if what is in the way may be long, and not only cubes
  *   begin   s, and `neon`, the colour of what is let in here
  *   lip     s of a point inside something let in (at_, rim)
  *   over    the last two of metal's, for what is laid across that
@@ -83,7 +90,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   glow    the last of metal's, for plate
  *   air     col, once all is in
  */
-export const roomFrag = o => '#define ST_FINE vLoc.xy * 0.55\n' + SLOPE + HEAD + o.light + /* glsl */ `
+export const roomFrag = o => (o.long ? '#define PAST_LONG\n' : '') + '#define ST_FINE vLoc.xy * 0.55\n' + SLOPE + HEAD + o.light + /* glsl */ `
 void main() {
   vec3 g = normalize(vN), T = normalize(vT), B = normalize(vB), normal = g, col;
   eye = cameraPosition - vW; float dist = length(eye); eye /= dist;

@@ -19,13 +19,13 @@ function drawBarrel(p) {
   p.fill(cutBox(0, 0, 8 * U, 8 * U), GROOVE, { r: 0.75, m: 0.2, c: INK.black })
   const { plate, bolt, bolts, slats } = tools(p)
   const at = k => { const [x, y, w, h] = PARTS[k]; return [x * U + 6, y * U + 6, w * U - 12, h * U - 12] }
-  { // a machined slab: a step round it, and a key let in at each side
+  { // a machined slab: a step round it, and a key let in at two of its sides
     const [x, y, w, h] = at('slab')
     plate(x, y, w, h, { cut: 30, edge: 9, r: 0.5, m: 0.5, c: INK.cast })
     plate(x + 44, y + 44, w - 88, h - 88, { from: PLATE, to: PLATE + 14, cut: 60, edge: 10, r: 0.44, m: 0.45, c: INK.base })
-    for (const [a, b, q, k] of [[0.5, 0.075, 150, 34], [0.5, 0.925, 150, 34], [0.075, 0.5, 34, 150], [0.925, 0.5, 34, 150]]) {
+    for (const [a, b, q, k] of [[0.5, 0.075, 150, 30], [0.5, 0.925, 150, 30]]) {
       plate(x + w * a - q / 2, y + h * b - k / 2, q, k, { from: PLATE + 14, to: GROOVE - 8, cut: 6, edge: 5, r: 0.7, m: 0.3, c: INK.black })
-      plate(x + w * a - q * 0.36, y + h * b - k * 0.3, q * 0.72, k * 0.6, { from: GROOVE - 8, to: UP, cut: 4, edge: 4, r: 0.35, m: 0.9, c: INK.pale })
+      plate(x + w * a - q * 0.36, y + h * b - k * 0.3, q * 0.72, k * 0.6, { from: GROOVE - 8, to: UP, cut: 4, edge: 4, r: 0.4, m: 0.8, c: INK.dark })
     }
   }
   { // two of them lapped, and bolted down the lap
@@ -91,7 +91,7 @@ function drawBarrel(p) {
 // the stones' numbers; plain paint for the rule; tape. Rows of 128 px, as Station._number and _tape count them.
 const MARKS = { cols: 6, rows: 12, tape: 11, long: 12, wide: 1 }
 export const PAINT = ['#3cc4ea', '#ff8c22']
-export const METRES = [20, 60, 100]
+export const METRES = [20, 50, 100]
 /** Where one is on that sheet, [u0, v0, u1, v1]: which of METRES, and whose. */
 export const metres = (i, side) => [i / 3, 1 - (side + 1) / 4, (i + 1) / 3, 1 - side / 4]
 /** And plain paint: cyan, amber, bone. */

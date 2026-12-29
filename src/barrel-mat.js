@@ -10,6 +10,7 @@ import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, SILL, SLOTS, SUN, TALL, W } from 
 // goes by, for nothing that casts a shadow ever moves. A stone is a few boxes, one of them
 // leaning, as its floor does. How the plate is drawn, and what is let into it, is room-mat.js's.
 
+export const MANY = 10 // boxes a piece can be told of
 const n2 = x => x.toFixed(2), n4 = x => x.toFixed(4)
 const ats = [...new Set(SLOTS.map(l => Math.abs(l.at)))], half = at => SLOTS.find(l => l.at === at).half, WIDE = 256 // of the list of who is in whose way
 
@@ -27,21 +28,23 @@ float through(vec3 p, float px) {
 `
 
 const FRAG = roomFrag({
+  long: true,
   light: THROUGH + /* glsl */ `
-uniform sampler2D uBox, uWho; // three to a box: its middle and its lean, half its sides, how it is turned back; and the lists of them
+uniform sampler2D uBox, uWho; // three to a box: its middle and the square of its reach, half its sides and its lean, how it is turned back; and the lists of them
 uniform vec4 uCarry; uniform vec3 uLit, uEdge, uAmbient, uSteel, uNeon[2], uAir; uniform vec2 uGate; uniform float uZoom;
 float S, open_; vec3 Q; // how much of the sun gets here, the same out of what is let in, and the way to it
 
 /** Of the boxes this piece is told of (from where on the list, and how many), how much they leave. They run into one another, so it is the least of them and not all of them. */
 float boxes(vec3 p, vec3 d) {
-  float s = 1.0; int from = int(vSec.x + 0.5), to = from + int(vSec.y + 0.5);
-  for (int k = from; k < to; k++) {
-    int i = int(texelFetch(uWho, ivec2(k % ${WIDE}, k / ${WIDE}), 0).r + 0.5);
-    vec4 c = texelFetch(uBox, ivec2(0, i), 0), h = texelFetch(uBox, ivec2(1, i), 0), t = texelFetch(uBox, ivec2(2, i), 0);
-    vec3 q = turn(t, p - c.xyz), e = turn(t, d);
-    q.y -= c.w * q.z; e.y -= c.w * e.z;
-    vec3 out_ = (h.xyz * mix(vec3(-1.0), vec3(1.0), step(0.0, e)) - q) / (e + mix(vec3(-1e-5), vec3(1e-5), step(0.0, e)));
-    if (min(out_.x, min(out_.y, out_.z)) < 0.0) continue; // it is behind
+  float s = 1.0; int from = int(vSec.x + 0.5), many = int(vSec.y + 0.5);
+  for (int j = 0; j < ${MANY}; j++) { // to a number the compiler knows: up to how many there are it took a millisecond more
+    if (j >= many) break;
+    int k = from + j, i = int(texelFetch(uWho, ivec2(k % ${WIDE}, k / ${WIDE}), 0).r + 0.5);
+    vec4 c = texelFetch(uBox, ivec2(0, i), 0); vec3 v = p - c.xyz; float by = dot(v, d);
+    if (dot(v, v) - by * by > c.w) continue; // nowhere near
+    vec4 h = texelFetch(uBox, ivec2(1, i), 0), t = texelFetch(uBox, ivec2(2, i), 0);
+    vec3 q = turn(t, v), e = turn(t, d);
+    q.y -= h.w * q.z; e.y -= h.w * e.z;
     s = min(s, past(q, e, h.xyz, ${n4(SUN.size)}));
     if (s < 0.004) return 0.0;
   }
@@ -131,6 +134,6 @@ export const whoTexture = list => { const tall = Math.ceil(list.length / WIDE) |
 /** What it is lit by, as the shader reads it. `boxes`: [{ c, h, q, lean }], World's. */
 export function barrelUniforms(gate, boxes) {
   const v = value => ({ value }), rgb = c => v(new THREE.Color(...c)), at = new Float32Array(boxes.length * 12)
-  boxes.forEach(({ c, h, q, lean = 0 }, i) => at.set([c.x, c.y, c.z, lean, h.x ?? h, h.y ?? h, h.z ?? h, 0, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1])], i * 12))
+  boxes.forEach(({ c, h, q, lean = 0 }, i) => { const x = h.x ?? h, y = h.y ?? h, z = h.z ?? h; at.set([c.x, c.y, c.z, (Math.hypot(x, y + Math.abs(lean) * z, z) + 0.5) ** 2, x, y, z, lean, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1])], i * 12) })
   return { uBox: v(table(at, 3, boxes.length, THREE.RGBAFormat)), uWho: v(null), uLit: rgb(LIT), uEdge: rgb(EDGE), uAmbient: rgb(DARK), uZoom: v(1), uSteel: rgb([0.74, 0.75, 0.76]), uAir: rgb([0.0030, 0.0062, 0.0110]), uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))), uGate: v(new THREE.Vector2(gate.w / 2, gate.h / 2)) }
 }

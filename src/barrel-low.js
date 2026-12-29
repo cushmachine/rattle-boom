@@ -12,8 +12,8 @@ import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL
 
 const SIZE = 1024                                    // px of the chart, each way
 const PLATE = [0.150, 0.156, 0.166]                  // what the high look's plate comes to, a stride off
-const FULL = 3.1, SEEN = 0.476                       // how a chart is filled, and what a full one is worth under the plates
-const AMBIENT = 1.0                                  // of the dark, for what the high look's polish and seams add to it
+const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
+const AMBIENT = 0.80, SUNLIT = 0.65                  // of the dark, and of the sun, for what the high look's grain and seams take from them
 const WASH = [0.9, 0.62]                             // of a gate's light: amber thin over grey is brown
 const RAYS = [[0.62, 0.2], [-0.2, 0.62], [-0.62, -0.2], [0.2, -0.62]] // across the sun
 
@@ -42,8 +42,8 @@ function cut(pts, f) {
 
 /** The slots' panes and the boxes' faces, as polygons. */
 function shadows(casters) {
-  const panes = SLOTS.flatMap(({ at, half }) => Array.from({ length: 2 * Math.round(TALL / PANE) }, (_, i, l) => {
-    const n = 2 * Math.round(TALL / PANE), y0 = (i - n / 2) * PANE + (i ? SILL : 0), y1 = (i + 1 - n / 2) * PANE - (i < n - 1 ? SILL : 0)
+  const panes = SLOTS.flatMap(({ at, half }) => Array.from({ length: 2 * Math.round(TALL / PANE) }, (_, i) => {
+    const y0 = i * PANE - TALL + SILL, y1 = (i + 1) * PANE - TALL - SILL
     return [[y0, -1], [y0, 1], [y1, 1], [y1, -1]].map(([y, e]) => V(W, y, at + LEAN * y + e * half))
   }))
   const boxes = casters.map(({ c, h, q, lean = 0 }) => {
@@ -93,7 +93,7 @@ function lit(gate, ends, p, n, s) {
   const k = AMBIENT * (0.76 + 0.38 * Math.max(-n.x, 0) + 0.16 * n.y * n.y), e = DARK.map(x => x * k)
   if (s > 0) {
     const x = SUN.at[0] - p.x, y = SUN.at[1] - p.y, z = SUN.at[2] - p.z, cos = (x * n.x + y * n.y + z * n.z) / Math.hypot(x, y, z)
-    if (cos > 0) { const m = ease(0.1, 0.9, s), f = s * Math.max(cos, 0.02) ** RAKE; for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * f }
+    if (cos > 0) { const m = ease(0.1, 0.9, s), f = s * SUNLIT * Math.max(cos, 0.02) ** RAKE; for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * f }
   }
   const in_ = Math.abs(p.z) - (L - 60)
   if (in_ > 0) {
@@ -150,8 +150,8 @@ export function* dressLow(world) {
         on.poly(c, [[x(s, e * TALL, -1) - FRAME, e * TALL], [x(s, e * TALL, 1) + FRAME, e * TALL], [x(s, e * top, 1) + FRAME, e * top], [x(s, e * top, -1) - FRAME, e * top]], PALE)
       }
       for (let i = 0; i < n; i++) {
-        const y = (i - n / 2) * PANE, y0 = y + (i ? SILL : 0), y1 = y + PANE - (i < n - 1 ? SILL : 0)
-        if (i) tiled(c, [[x(s, y - SILL, -1), y - SILL], [x(s, y - SILL, 1), y - SILL], [x(s, y + SILL, 1), y + SILL], [x(s, y + SILL, -1), y + SILL]], PALE)
+        const y = (i - n / 2) * PANE, y0 = y + SILL, y1 = y + PANE - SILL
+        for (const [a, b] of [[i ? y - SILL : y, y0], ...i === n - 1 ? [[y1, y + PANE]] : []]) tiled(c, [[x(s, a, -1), a], [x(s, a, 1), a], [x(s, b, 1), b], [x(s, b, -1), b]], PALE)
         for (const [pts, m] of reveal([[x(s, y0, -1), y0], [x(s, y0, 1), y0], [x(s, y1, 1), y1], [x(s, y1, -1), y1]].map(p => c.at(...p)))) {
           const u = pts[1].clone().sub(pts[0]).normalize(), v = m.clone().cross(u), side = { o: pts[0], u, v, n: m, at: (a, b) => pts[0].clone().addScaledVector(u, a).addScaledVector(v, b), on: () => c.on(s.at, 0) }
           base.poly(side, pts.map(p => { const q = p.clone().sub(pts[0]); return [q.dot(u), q.dot(v)] }), m.y > 0.5 || m.y < -0.5 ? MIDDLE : DARKER)

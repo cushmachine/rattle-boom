@@ -16,14 +16,14 @@ export const SUN = { at: [92, 0, 0], size: 0.42 }
 
 /**
  * The slots, in the wall at x = W: each |s - at| < half, |y| < TALL, where s = z - LEAN * y, so they lean all one
- * way and half a turn about x puts every one on another. A sill crosses them every PANE m. The hull is THICK there, and cut along
+ * way and half a turn about x puts every one on another. A sill crosses them every PANE m, half of one at each end. The hull is THICK there, and cut along
  * the light, so it is the inside edge alone that throws the shadow.
  */
 export const LEAN = 0.16, TALL = 24.6, PANE = 8.2, SILL = 0.42, THICK = 1.9
-export const SLOTS = [[6.2, 2.9], [19, 2.9], [48.2, 2.6], [56.8, 2.6], [83.4, 2.6], [107, 2.6]].flatMap(([at, half]) => [-1, 1].map(e => ({ at: e * at, half })))
+export const SLOTS = [[6.2, 2.9], [19, 2.9], [48.4, 2.6], [56.6, 2.6], [83.4, 2.6], [107, 2.6]].flatMap(([at, half]) => [-1, 1].map(e => ({ at: e * at, half })))
 
 // What it gives, linear. LIT in it, EDGE where it gives out, DARK out of it.
-export const LIT = [2.05, 2.18, 2.13], EDGE = [1.35, 0.72, 1.75], DARK = [0.085, 0.205, 0.345]
+export const LIT = [1.86, 1.98, 1.93], EDGE = [1.25, 0.66, 1.6], DARK = [0.085, 0.205, 0.345]
 /** The light glances along floor and roof, and there a bar would be faint: this much of a cosine, for plate. */
 export const RAKE = 0.6
 
