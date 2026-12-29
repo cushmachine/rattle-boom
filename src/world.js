@@ -350,15 +350,16 @@ export class World {
       g.position.copy(pos)
       g.quaternion.setFromUnitVectors(Z, normal)
 
+      // LANE's bars are thinner and further in, where the dressed gate's light is: its back stones stand right beside it.
+      const B = CFG.barrel ? 1.04 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : [W / 2, T / 2]
       g.add(new THREE.Mesh(
-        new THREE.PlaneGeometry(W, T),
+        new THREE.PlaneGeometry(2 * X, 2 * Y),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false })
       ))
 
       // Four bars, so it reads as a doorway rather than a poster. The two along it
       // have the corners, and the others stop at them.
-      // LANE's are thinner and further in, where the dressed gate's light is: its back stones stand right beside it.
-      const bar = neonMaterial(color), B = CFG.barrel ? 1.04 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : [W / 2, T / 2]
+      const bar = neonMaterial(color)
       for (const [w, h, x, y] of [[2 * X + B, B, 0, Y], [2 * X + B, B, 0, -Y],
                                   [B, 2 * Y - B, X, 0], [B, 2 * Y - B, -X, 0]]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bar)

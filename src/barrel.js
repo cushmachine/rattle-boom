@@ -128,12 +128,14 @@ export class Barrel extends Station {
     }
     both(500, -2, -L, (face, side) => this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side)); yield
     const fillets = new Frame(V(0, 0, 0)), lit = [new Flat(), new Flat()]
-    this._coves(fillets, lit); show(fillets, mat, -2)
+    yield* this._coves(fillets, lit); show(fillets, mat, -2)
     lit.forEach((f, i) => this.scene.add(new THREE.Mesh(f.geometry(), neonMaterial([CYAN, AMBER][i], 0.8))))
+    yield
     yield
     const seen = [lightInAir(), planet(), ...mirror()]
     this.moving.push(...seen)
     this.scene.add(...seen, net())
+    yield
     this.scene.add(new THREE.Mesh(this.stencils.geometry(), make('STENCIL', true)))
     this.light.uWho.value = whoTexture(this.list)
     this.targets.push(this.light.uBox.value, this.light.uWho.value) // to be freed with them
@@ -336,12 +338,13 @@ export class Barrel extends Station {
   }
 
   /** The inside corners, filled as far as a body cannot get; round each gate's wall they are lit in its colour. */
-  _coves(sheet, lit) {
+  *_coves(sheet, lit) {
     const who = p => this._who(p), put = (a, b, x, y, on) => { for (const side of [0, 1]) { const t = side ? turned : v => v; cove(sheet, t(a), t(b), t(x), t(y), PARTS, who, on ? lit[side] : null) } }
-    for (const [d0, d1] of BAYS) for (const x of [-1, 1]) for (const y of [-1, 1]) put(V(x * W, y * W, -d0), V(x * W, y * W, -d1), V(-x, 0, 0), V(0, -y, 0))
+    for (const [d0, d1] of BAYS) for (const x of [-1, 1]) for (const y of [-1, 1]) { put(V(x * W, y * W, -d0), V(x * W, y * W, -d1), V(-x, 0, 0), V(0, -y, 0)); yield }
     for (const s of [-1, 1]) {
       put(V(s * W, -W, -L), V(s * W, W, -L), V(-s, 0, 0), V(0, 0, 1), true)
       put(V(-W, s * W, -L), V(W, s * W, -L), V(0, -s, 0), V(0, 0, 1), true)
+      yield
     }
   }
 

@@ -13,7 +13,7 @@ import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL
 const SIZE = 1024                                    // px of the chart, each way
 const PLATE = [0.150, 0.156, 0.166]                  // what the high look's plate comes to, a stride off
 const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
-const AMBIENT = 0.80, SUNLIT = 0.65                  // of the dark, and of the sun, for what the high look's grain and seams take from them
+const AMBIENT = 0.64, SUNLIT = 0.65                  // of the dark, and of the sun, for what the high look's grain and seams take from them
 const WASH = [0.9, 0.62]                             // of a gate's light: amber thin over grey is brown
 const RAYS = [[0.62, 0.2], [-0.2, 0.62], [-0.62, -0.2], [0.2, -0.62]] // across the sun
 
@@ -54,37 +54,33 @@ function shadows(casters) {
   return { panes, boxes }
 }
 
-/** How much of the sun gets to each px of piece `c`, white on black, on canvas g: the slots thrown on it, and over them what is in the way. */
-function throwOn(g, c, { panes, boxes }) {
-  const { o, n, u, v } = c, mid = V(...SUN.at)
-  if (mid.clone().sub(o).dot(n) <= 0.01) return false
-  const r = Math.hypot(c.hu, c.hv), way = mid.clone().sub(o), l2 = way.lengthSq(), near = boxes.filter(b => { const k = Math.max(0, Math.min(1, b.c.clone().sub(o).dot(way) / l2)); return way.clone().multiplyScalar(k).add(o).distanceTo(b.c) < b.r + r + 1 })
-  g.save(); g.beginPath(); g.rect(c.x, c.y, c.w, c.h); g.clip()
+/**
+ * How much of the sun gets to each px of piece `c`, white on black, on `to`: the slots thrown on it, and over them what is in the way.
+ * Each ray's is drawn alone, on `one`, and a share of it goes on: a copy of all of `one` is made each time, so it is no bigger than it need be.
+ */
+function throwOn(to, one, c, { panes, boxes }) {
+  const { o, n, u, v } = c, mid = V(...SUN.at), way = mid.clone().sub(o)
+  if (way.dot(n) <= 0.01) return false
+  const r = Math.hypot(c.hu, c.hv), l2 = way.lengthSq(), near = boxes.filter(b => { const k = Math.max(0, Math.min(1, b.c.clone().sub(o).dot(way) / l2)); return way.clone().multiplyScalar(k).add(o).distanceTo(b.c) < b.r + r + 1 })
   RAYS.forEach(([a, b], i) => {
     const sun = mid.clone().add(V(0, a * SUN.size, b * SUN.size)), D = sun.clone().sub(o).dot(n), P = V(0, 0, 0)
     const fill = pts => {
       if (pts.length < 3) return
-      g.beginPath()
+      one.beginPath()
       pts.forEach((p, j) => {
         P.copy(p).sub(sun); P.multiplyScalar(-D / P.dot(n)).add(sun).sub(o)
-        const x = c.x + 0.5 + (P.dot(u) / c.hu + 1) / 2 * (c.w - 1), y = c.y + 0.5 + (1 - P.dot(v) / c.hv) / 2 * (c.h - 1)
-        if (j) g.lineTo(x, y); else g.moveTo(x, y)
+        const x = 0.5 + (P.dot(u) / c.hu + 1) / 2 * (c.w - 1), y = 0.5 + (1 - P.dot(v) / c.hv) / 2 * (c.h - 1)
+        if (j) one.lineTo(x, y); else one.moveTo(x, y)
       })
-      g.fill()
+      one.fill()
     }
     const toward = p => D - 0.05 - p.clone().sub(o).dot(n), before = p => p.clone().sub(o).dot(n) - 0.02 // nearer it than the sun is; and not behind it
-    g.globalAlpha = 1 / (i + 1)
-    c.pass.fillStyle = '#000'; c.pass.globalAlpha = 1
-    // A pass of its own each time, then a share of it.
-    const k = c.pass, was = g
-    k.fillRect(c.x, c.y, c.w, c.h)
-    g = k; g.save(); g.beginPath(); g.rect(c.x, c.y, c.w, c.h); g.clip()
-    g.fillStyle = '#fff'; for (const p of panes) fill(cut(p, toward))
-    g.fillStyle = '#000'; for (const b_ of near) for (const f of b_.faces) fill(cut(cut(f, toward), before))
-    g.restore(); g = was
-    g.drawImage(k.canvas, c.x, c.y, c.w, c.h, c.x, c.y, c.w, c.h)
+    one.fillStyle = '#000'; one.fillRect(0, 0, c.w, c.h)
+    one.fillStyle = '#fff'; for (const p of panes) fill(cut(p, toward))
+    one.fillStyle = '#000'; for (const b_ of near) for (const f of b_.faces) fill(cut(cut(f, toward), before))
+    to.globalAlpha = 1 / (i + 1)
+    to.drawImage(one.canvas, 0, 0, c.w, c.h, c.x, c.y, c.w, c.h)
   })
-  g.restore()
   return true
 }
 
@@ -106,10 +102,10 @@ function lit(gate, ends, p, n, s) {
 
 /** Lay the room World has built, and what is in it: all of it is drawn here, and what World made is only stood on. */
 export function* dressLow(world) {
-  const [chart, g] = canvas2d(SIZE), [sun, pass] = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c.getContext('2d', { willReadFrequently: true }) }), [gate] = world.gates, ends = world.gates.map(d => new THREE.Color(d.color).toArray())
+  const [chart, g] = canvas2d(SIZE), [sun, big, small] = [SIZE, SIZE, 100].map(n => { const c = document.createElement('canvas'); c.width = c.height = n; return c.getContext('2d', { willReadFrequently: true }) }), [gate] = world.gates, ends = world.gates.map(d => new THREE.Color(d.color).toArray())
   const base = new Laid(), on = new Laid(), glow = [new Laid(), new Laid()], paint = new Laid(), carry = { value: new THREE.Vector4() }, list = [], todo = []
   /** A flat piece, its middle, two sides, which way it looks, half as long and wide, px to a metre; and what lies on it, once it has its place. */
-  const put = (o, u, v, n, hu, hv, px, lay) => { const c = piece({ o, u, v, n, hu, hv, px, pass }, SIZE); list.push(c); todo.push(() => lay(c)) }
+  const put = (o, u, v, n, hu, hv, px, lay) => { const c = piece({ o, u, v, n, hu, hv, px }, SIZE); list.push(c); todo.push(() => lay(c)) }
   const all = (c, tone = [1, 1, 1]) => tiled(c, [[-c.hu, -c.hv], [c.hu, -c.hv], [c.hu, c.hv], [-c.hu, c.hv]], tone)
   const tiled = (c, pts, tone = [1, 1, 1]) => base.poly(c, pts, tone, pts.map(([a, b]) => [a / 10, b / 9.333]))
   const box = (l, c, x0, y0, x1, y1, tone) => l.box(c, (x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, tone)
@@ -239,8 +235,9 @@ export function* dressLow(world) {
   // The light: a px at a time, once it is known how much of the sun each has.
   const thrown = shadows(world.casters()), p = V(0, 0, 0)
   sun.fillStyle = '#000'; sun.fillRect(0, 0, SIZE, SIZE)
+  let since = 0
   for (const c of list) {
-    const some = throwOn(sun, c, thrown), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : null
+    const some = throwOn(sun, c.w > 100 || c.h > 100 ? big : small, c, thrown), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : null
     if (c.w * c.h > 2e4) yield
     for (let j = 0; j < c.h; j++) {
       for (let i = 0; i < c.w; i++) {
@@ -251,9 +248,9 @@ export function* dressLow(world) {
       if (c.w > 400 && j % 16 === 15) yield
     }
     g.putImageData(im, c.x, c.y)
-    if (c.w * c.h > 3000) yield
+    if ((since += c.w * c.h) > 5000) { since = 0; yield }
   }
-  sun.canvas.width = pass.canvas.width = 1 // done with
+  sun.canvas.width = big.canvas.width = 1 // done with
 
   const mat = worn(chartMaterial(chart, SEEN, plates()), carry), { lightMap } = mat
   Object.assign(lightMap, { generateMipmaps: false, minFilter: THREE.LinearFilter })
@@ -261,14 +258,19 @@ export function* dressLow(world) {
   const hidden = new THREE.MeshBasicMaterial({ visible: false }), old = new Set()
   for (const o of world.surfaces) { if (o.material !== world._rockMat) old.add(o.material); o.material = hidden; for (const line of [...o.children]) { line.geometry.dispose(); o.remove(line) } }
   for (const m of old) m.dispose()
+  yield
   const flat = k => ({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k }), sheet = new THREE.CanvasTexture(BARREL_ART.stencils(SIZE))
   Object.assign(sheet, { colorSpace: THREE.SRGBColorSpace, anisotropy: 8 })
-  world.scene.add(
-    base.mesh(mat, 0),
+  yield
+  const meshes = [base.mesh(mat, 0)]
+  yield
+  meshes.push(
     on.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: plates(), lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true }), carry), flat(2)), 1),
     paint.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: sheet, lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true, transparent: true }), carry, 0.075), flat(4)), 0),
     ...glow.map((l, i) => l.mesh(Object.assign(neonMaterial(0xffffff), { color: new THREE.Color([CYAN, AMBER][i]), vertexColors: true }, flat(3)), 2)),
     lightInAir(), planet(), ...mirror(), net(),
   )
+  yield
+  world.scene.add(...meshes)
   world.carry = lamp => carry.value.set(lamp.position.x, lamp.position.y, lamp.position.z, lamp.intensity * 0.03)
 }

@@ -23,7 +23,7 @@ export const LEAN = 0.16, TALL = 24.6, PANE = 8.2, SILL = 0.42, THICK = 1.9
 export const SLOTS = [[6.2, 2.9], [19, 2.9], [48.4, 2.6], [56.6, 2.6], [83.4, 2.6], [107, 2.6]].flatMap(([at, half]) => [-1, 1].map(e => ({ at: e * at, half })))
 
 // What it gives, linear. LIT in it, EDGE where it gives out, DARK out of it.
-export const LIT = [1.86, 1.98, 1.93], EDGE = [1.25, 0.66, 1.6], DARK = [0.085, 0.205, 0.345]
+export const LIT = [1.86, 1.98, 1.93], EDGE = [1.25, 0.66, 1.6], DARK = [0.094, 0.226, 0.378]
 /** The light glances along floor and roof, and there a bar would be faint: this much of a cosine, for plate. */
 export const RAKE = 0.6
 
