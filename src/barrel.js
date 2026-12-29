@@ -431,8 +431,8 @@ export function net() {
  * day is a thin ring; that is why there has to be a mirror. Cities on it. Like the light it is the same to both ends of the barrel.
  */
 export function planet() {
-  const far = 3200, size = far * 1.6
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(2 * size, 2 * size), new THREE.ShaderMaterial({
+  const far = 1100 // m: it goes with you, so it might be any, but for how far a camera sees
+  const m = new THREE.Mesh(new THREE.CircleGeometry(4 * far, 48), new THREE.ShaderMaterial({
     depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: `varying vec2 vP; void main() { vP = position.xy / ${(far * Math.tan(37 * Math.PI / 180)).toFixed(1)}; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
@@ -453,14 +453,16 @@ export function planet() {
         // Day, all the way round: the edge of its air.
         float ring = exp(-min(up * 85.0, 30.0)) * (1.0 - in_) + exp(-min((1.0 - min(r, 1.0)) * 26.0, 30.0)) * 0.55 * in_;
         c += (vec3(0.70, 0.90, 1.0) * ring * ring + vec3(0.36, 0.20, 0.55) * ring * 0.5 + vec3(0.05, 0.05, 0.12) * exp(-min(up * 9.0, 30.0)) * (1.0 - in_)) * 0.75;
+        c += (1.0 - in_) * vec3(0.0050, 0.0088, 0.0185) * (0.35 + 1.1 * fbm(vP * 1.7 + 11.0)); // and space is not quite black, or a slot from the side is a hole
         gl_FragColor = vec4(c, in_);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   }))
-  m.position.set(far, 0, 0)
   m.rotation.y = -Math.PI / 2
   m.renderOrder = -5
+  m.frustumCulled = false
+  m.onBeforeRender = (_, __, camera) => { m.position.setFromMatrixPosition(camera.matrixWorld).x += far; m.updateMatrixWorld() }
   return m
 }
 
