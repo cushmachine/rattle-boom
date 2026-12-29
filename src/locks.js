@@ -55,7 +55,7 @@ export function shows(x, y, z, blur = 0) {
   return ease(-w, w, a) * ease(-w, w, b) * ease(-w, w, (a + b - CHAMFER * k) * Math.SQRT1_2)
 }
 const out = z => Math.max(Math.abs(z) - FACE, 0)
-/** Its strength there, on plate and on a pilot, who is held to less, or by the gate they would be hidden in it. And its colour. */
+/** Its strength there, on plate; on a pilot, who loses less of it, or far down the dock one in the light would be one in the dark; and its colour. */
 export const gain = z => STRONG * spread(out(z))
 export const onPilot = z => 0.80 + 0.20 * spread(out(z))
 export const tint = z => { const k = spread(out(z)); return LIT.map((x, i) => x + (HOT[i] - x) * k) }
