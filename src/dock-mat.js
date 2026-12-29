@@ -144,14 +144,12 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
 #ifdef ST_STENCIL
     still *= step(vVar.z, 0.0);
 #else
-    if (lit > 0.01) { // what has run along it, in patches: in the dark there is nothing to see it by
-      const vec2 k = vec2(0.013, 0.23);
-      float run = textureGrad(uGrain, vLoc.xy * k + vVar.w, wx * k, wy * k).a;
-      // No patches, then, but one plate is duller than the next, and more polished; and what stands up from it is worn bright at its edges.
+    if (lit > 0.01) {
+      // No patches on it, or green light is moss; but one plate is duller than the next, and more polished; and what stands up from it is worn bright at its edges.
       float worn = smoothstep(0.10, 0.42, length(slope)) * smoothstep(0.30, 0.62, gN.a), deal = fract(vVar.w * 7.31), one_ = fract(vVar.w * 3.77);
       rough = mix(rough, clamp(kA.b + vVar.y - 0.10 + 0.26 * (deal - 0.5) - 0.20 * worn, 0.16, 1.0), 0.85 * lit);
       c = mix(c, c * (0.86 + 0.28 * one_) * (0.45 + 0.55 * stAo) * (1.0 + 0.9 * worn) + 0.018 * worn, lit);
-      c *= mix(1.0, (1.0 - 0.08 * smoothstep(0.52, 0.80, run) * smoothstep(0.46, 0.66, gF.a)) / ((0.62 + 0.76 * gF.a) * (0.86 + 0.28 * gN.a)), lit);
+      c *= mix(1.0, 0.985 / ((0.62 + 0.76 * gF.a) * (0.86 + 0.28 * gN.a)), lit);
     }
     float rim_ = 0.0;
     if (vLoc.z < -5e-4) { float f = clamp(max(fine.x, fine.y) * 0.75, 1e-5, 10.0), w = max(0.05, f); rim_ = (1.0 - smoothstep(w - f, w + f, -vLoc.z)) * min(1.0, 0.05 / w) * still; }
