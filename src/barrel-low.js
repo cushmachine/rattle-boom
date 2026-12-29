@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { CYAN, AMBER, canvas2d, neonMaterial } from './world.js'
 import { DARKER, Laid, MIDDLE, PALE, PAPER, RAIL, chartMaterial, piece, plates, signAt, srgb, worn } from './chart.js'
 import { BARREL_ART, FIRST, marksOn } from './barrel-art.js'
-import { BAYS, BED, ENDS, FRAME, HELD, HOOP, RAIL as TRACK, WOUND, lightInAir, mirror, net, planet, reveal, turned } from './barrel.js'
-import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL, W } from './slots.js'
+import { BAYS, BED, ENDS, FRAME, HELD, HOOP, RAIL as TRACK, WOUND, gateLines, lightInAir, mirror, net, planet, reveal, turned } from './barrel.js'
+import { AIR, COIL, DARK, EDGE, GUN, HULL, L, LEAN, LIT, MATTER, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICKER, W, WASH, through } from './slots.js'
 
 // LANE on the low look: the same barrel as src/barrel.js, under the same sun, for next to nothing. The
 // bars it throws never move, so they are painted once on a chart: a slot is a polygon and what stands
@@ -13,8 +13,7 @@ import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, RIB, RIBS, SILL, SLOTS, SUN, TALL
 const SIZE = 1024                                    // px of the chart, each way
 const PLATE = [0.150, 0.156, 0.166]                  // what the high look's plate comes to, a stride off
 const FULL = 4.2, SEEN = 0.352                       // how a chart is filled, and what a full one is worth under the plates
-const AMBIENT = 0.64, SUNLIT = 0.65                  // of the dark, and of the sun, for what the high look's grain and seams take from them
-const WASH = [0.9, 0.62]                             // of a gate's light: amber thin over grey is brown
+const AMBIENT = 0.64, SUNLIT = 0.78                  // of the dark, and of the sun, for what the high look's grain and seams take from them
 const RAYS = [[0.62, 0.2], [-0.2, 0.62], [-0.62, -0.2], [0.2, -0.62]] // across the sun
 
 const STEEL = [1.5, 1.52, 1.56], WIRE = [1.25, 1.28, 1.32] // the coils, as paler plate than the rest
@@ -65,32 +64,56 @@ function throwOn(to, one, c, { panes, boxes }) {
   const r = Math.hypot(c.hu, c.hv), l2 = way.lengthSq(), near = boxes.filter(b => { const k = Math.max(0, Math.min(1, b.c.clone().sub(o).dot(way) / l2)); return way.clone().multiplyScalar(k).add(o).distanceTo(b.c) < b.r + r + 1 })
   RAYS.forEach(([a, b], i) => {
     const sun = mid.clone().add(V(0, a * SUN.size, b * SUN.size)), D = sun.clone().sub(o).dot(n), P = V(0, 0, 0)
-    const fill = pts => {
-      if (pts.length < 3) return
+    /** All of them in one path and wound one way, or a line of light is left where two sides of a box meet. */
+    const fill = (colour, polygons) => {
       one.beginPath()
-      pts.forEach((p, j) => {
-        P.copy(p).sub(sun); P.multiplyScalar(-D / P.dot(n)).add(sun).sub(o)
-        const x = 0.5 + (P.dot(u) / c.hu + 1) / 2 * (c.w - 1), y = 0.5 + (1 - P.dot(v) / c.hv) / 2 * (c.h - 1)
-        if (j) one.lineTo(x, y); else one.moveTo(x, y)
-      })
-      one.fill()
+      for (const pts of polygons) {
+        if (pts.length < 3) continue
+        const at = pts.map(p => { P.copy(p).sub(sun); P.multiplyScalar(-D / P.dot(n)).add(sun).sub(o); return [0.5 + (P.dot(u) / c.hu + 1) / 2 * (c.w - 1), 0.5 + (1 - P.dot(v) / c.hv) / 2 * (c.h - 1)] })
+        if (at.reduce((s, [x, y], j) => { const [p, q] = at[(j + 1) % at.length]; return s + x * q - p * y }, 0) < 0) at.reverse()
+        at.forEach(([x, y], j) => { if (j) one.lineTo(x, y); else one.moveTo(x, y) })
+        one.closePath()
+      }
+      one.fillStyle = colour; one.fill()
     }
     const toward = p => D - 0.05 - p.clone().sub(o).dot(n), before = p => p.clone().sub(o).dot(n) - 0.02 // nearer it than the sun is; and not behind it
     one.fillStyle = '#000'; one.fillRect(0, 0, c.w, c.h)
-    one.fillStyle = '#fff'; for (const p of panes) fill(cut(p, toward))
-    one.fillStyle = '#000'; for (const b_ of near) for (const f of b_.faces) fill(cut(cut(f, toward), before))
+    fill('#fff', panes.map(p => cut(p, toward)))
+    fill('#000', near.flatMap(b_ => b_.faces.map(f => cut(cut(f, toward), before))))
     to.globalAlpha = 1 / (i + 1)
     to.drawImage(one.canvas, 0, 0, c.w, c.h, c.x, c.y, c.w, c.h)
   })
   return true
 }
 
-/** The light on plate at p facing n, with s of the sun, by the same sums as the shader's. */
-function lit(gate, ends, p, n, s) {
-  const k = AMBIENT * (0.76 + 0.38 * Math.max(-n.x, 0) + 0.16 * n.y * n.y), e = DARK.map(x => x * k)
+/** Does a canvas give back what was painted on it? Firefox can be set to answer all white, or with noise. */
+function honest() {
+  const c = document.createElement('canvas'), g = (c.width = 16, c.height = 8, c.getContext('2d', { willReadFrequently: true }))
+  g.fillStyle = '#000'; g.fillRect(0, 0, 16, 8); g.fillStyle = '#fff'; g.fillRect(8, 0, 8, 8)
+  try { return g.getImageData(0, 0, 16, 8).data.every((x, i) => i % 4 === 3 ? x === 255 : Math.abs(x - (i / 4 % 16 < 8 ? 0 : 255)) < 3) } catch { return false }
+}
+/** The same a px at a time and without one: slower, and the same light. As getImageData has it, but for one number a px. */
+function* asked(shade, c) {
+  const got = new Uint8ClampedArray(c.w * c.h), p = V(0, 0, 0), [x, y, z] = SUN.at
+  if ((x - c.o.x) * c.n.x + (y - c.o.y) * c.n.y + (z - c.o.z) * c.n.z <= 0.01) return got
+  for (let j = 0, since = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) {
+    p.copy(c.o).addScaledVector(c.u, (i / (c.w - 1) * 2 - 1) * c.hu).addScaledVector(c.v, (1 - j / (c.h - 1) * 2) * c.hv).addScaledVector(c.n, 0.03)
+    const k = through(p.x, p.y, p.z)
+    if (k < 0.004) continue
+    let n = 0
+    for (const [a, b] of RAYS) if (shade.clear(p.x, p.y, p.z, x - p.x, y + a * SUN.size - p.y, z + b * SUN.size - p.z)) n++
+    got[j * c.w + i] = 255 * k * n / RAYS.length
+    if (++since % 4000 === 0) yield
+  }
+  return got
+}
+
+/** The light on plate at p facing n, with s of the sun, by the same sums as the shader's; `what` it is of. */
+function lit(gate, ends, p, n, s, [dim, sunned]) {
+  const k = AMBIENT * (0.76 + 0.38 * Math.max(-n.x, 0) + 0.16 * n.y * n.y), e = DARK.map((x, i) => x * k * dim[i])
   if (s > 0) {
     const x = SUN.at[0] - p.x, y = SUN.at[1] - p.y, z = SUN.at[2] - p.z, cos = (x * n.x + y * n.y + z * n.z) / Math.hypot(x, y, z)
-    if (cos > 0) { const m = ease(0.1, 0.9, s), f = s * SUNLIT * Math.max(cos, 0.02) ** RAKE; for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * f }
+    if (cos > 0) { const m = ease(0.1, 0.9, s), f = s * SUNLIT * Math.max(cos, 0.02) ** RAKE; for (let i = 0; i < 3; i++) e[i] += (EDGE[i] + (LIT[i] - EDGE[i]) * m) * f * sunned[i] }
   }
   const in_ = Math.abs(p.z) - (L - 60)
   if (in_ > 0) {
@@ -104,12 +127,16 @@ function lit(gate, ends, p, n, s) {
 /** Lay the room World has built, and what is in it: all of it is drawn here, and what World made is only stood on. */
 export function* dressLow(world) {
   const [chart, g] = canvas2d(SIZE), [sun, big, small] = [SIZE, SIZE, 100].map(n => { const c = document.createElement('canvas'); c.width = c.height = n; return c.getContext('2d', { willReadFrequently: true }) }), [gate] = world.gates, ends = world.gates.map(d => new THREE.Color(d.color).toArray())
-  const base = new Laid(), on = new Laid(), glow = [new Laid(), new Laid()], paint = new Laid(), carry = { value: new THREE.Vector4() }, list = [], todo = []
+  const base = new Laid(), on = new Laid(), glow = [new Laid(), new Laid()], paint = new Laid(), edge = new Laid(), carry = { value: new THREE.Vector4() }, list = [], todo = []
   /** A flat piece, its middle, two sides, which way it looks, half as long and wide, px to a metre; and what lies on it, once it has its place. */
-  const put = (o, u, v, n, hu, hv, px, lay) => { const c = piece({ o, u, v, n, hu, hv, px }, SIZE); list.push(c); todo.push(() => lay(c)) }
+  let what = HULL // what is being laid is made of (slots.js MATTER)
+  const put = (o, u, v, n, hu, hv, px, lay) => { const c = piece({ o, u, v, n, hu, hv, px, what }, SIZE); list.push(c); todo.push(() => lay(c)) }
   const all = (c, tone = [1, 1, 1]) => tiled(c, [[-c.hu, -c.hv], [c.hu, -c.hv], [c.hu, c.hv], [-c.hu, c.hv]], tone)
   const tiled = (c, pts, tone = [1, 1, 1]) => base.poly(c, pts, tone, pts.map(([a, b]) => [a / 10, b / 9.333]))
   const box = (l, c, x0, y0, x1, y1, tone) => l.box(c, (x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, tone)
+  /** A line where a slab ends, that catches a little of the dark's own light: from p to q, `w` wide on its side of it. */
+  const brim = (c, [x0, y0], [x1, y1], w = 0.07) => { const l = Math.hypot(x1 - x0, y1 - y0), a = -(y1 - y0) / l * w, b = (x1 - x0) / l * w; edge.poly(c, [[x0, y0], [x1, y1], [x1 + a, y1 + b], [x0 + a, y0 + b]], [1, 1, 1]) }
+  const round = (c, pts) => pts.forEach((p, i) => brim(c, p, pts[(i + 1) % pts.length]))
   const both = make => [0, 1].forEach(side => make(side ? turned : v => v.clone(), side))
 
   // What is wound round a coil, on a wall, from x0 to x1 along it.
@@ -161,8 +188,8 @@ export function* dressLow(world) {
     const [a, b] = [gate.w / 2 + 2.2, gate.h / 2 + 2.2]
     for (const s of [-1, 1]) for (const e of [-1, 1]) for (const [w, tone] of [[1.7, PALE], [0.6, DARKER]]) on.strip(c, [[s * a, e * b], [s * 28.6, e * 28.6]], w, tone)
     on.box(c, 0, 0, a, b, PALE); on.box(c, 0, 0, a - 1.2, b - 1.2, DARKER)
-    for (const s of [-1, 1]) { glow[side].box(c, 0, s * 29.55, 29.4, 0.1, [0.8, 0.8, 0.8]); glow[side].box(c, s * 29.55, 0, 0.1, 29.4, [0.8, 0.8, 0.8]) }
   }))
+  what = COIL
   // The coils: the inside of each, lit in its side's colour, and its two faces.
   for (const [no, r] of RIBS.entries()) both((t, side) => { for (let k = 0; k < 4; k++) {
     const c = [1, 0, -1, 0][k], s = [0, 1, 0, -1][k], n = V(-c, -s, 0), along = V(-s, c, 0), I = W - RIB.deep
@@ -175,16 +202,23 @@ export function* dressLow(world) {
       ring(base, -1.5, 1.5, WIRE); ring(on, 0.95, 1.5, STEEL); for (let i = 0; i < 4; i++) ring(on, -0.95 + i * 0.475, -0.95 + i * 0.475 + 0.13, DARKER)
     })
   } })
+  what = GUN
   // The stones, as Barrel._stone has them.
+  /** What a wall to shoot from has on it, from y0 to y1 of the piece it stands on and up to its sill: a seam under each merlon, and a dark strip let into it. */
+  const parapet = (c, a, b, y0, sill, y1) => {
+    if (y1 > sill + 0.1) { box(on, c, a, sill - 0.05, b, sill + 0.05, DARKER); box(on, c, a + 0.35, (sill + y1) / 2 - 0.16, b - 0.35, (sill + y1) / 2 + 0.16, MIDDLE) }
+    if (sill - y0 > 0.9) box(on, c, a + 0.12, y0 + 0.3, b - 0.12, y0 + 0.42, DARKER)
+  }
   for (const [no, slab] of world.stones.entries()) {
     const { u, n, f, at, d, t, W: w, wallW, rise, two, wallT, floors } = slab.userData.frame, hw = w / 2, hd = d / 2, P = (a, b, c) => at.clone().addScaledVector(u, a).addScaledVector(n, b).addScaledVector(f, c), slope = x => rise * (x + hd) / d, back = hd - wallT
-    const edged = (c, e) => { all(c, [0.86, 0.86, 0.86]); for (const s of [-1, 1]) { box(on, c, -c.hu, s * c.hv, c.hu, s * (c.hv - e), PALE); box(on, c, s * c.hu, -c.hv + e, s * (c.hu - e), c.hv - e, PALE) } }
+    const edged = (c, e) => { all(c, [0.86, 0.86, 0.86]); for (const s of [-1, 1]) { box(on, c, -c.hu, s * c.hv, c.hu, s * (c.hv - e), PALE); box(on, c, s * c.hu, -c.hv + e, s * (c.hu - e), c.hv - e, PALE) } round(c, [[-c.hu, -c.hv], [c.hu, -c.hv], [c.hu, c.hv], [-c.hu, c.hv]]) }
     for (const s of [-1, 1]) {
       const lo = x => two ? slope(x) - t - rise : -t, m = (rise + lo(-hd)) / 2, tall = (rise - lo(-hd)) / 2
       put(P(s * hw, m, 0), f.clone(), n.clone(), u.clone().multiplyScalar(s), hd, tall, 3.6, c => {
         const q = x => [x, slope(x) - m], p = x => [x, lo(x) - m], in_ = ([x, y], e) => [x, y + e]
         tiled(c, [p(-hd), p(hd), q(hd), q(-hd)], [0.86, 0.86, 0.86])
         on.poly(c, [in_(q(-hd), -0.6), in_(q(hd), -0.6), q(hd), q(-hd)], PALE); on.poly(c, [p(-hd), p(hd), in_(p(hd), 0.6), in_(p(-hd), 0.6)], RAIL)
+        round(c, [p(-hd), p(hd), q(hd), q(-hd)])
         const [x0, x1] = [-hd + d / 3, hd - d / 3]
         for (let i = 0; i < 5; i++) { const k = (i + 0.5) / 5, y = x => lo(x) + 0.9 + k * (slope(x) - lo(x) - 1.8) - m; on.poly(c, [[x0, y(x0) - 0.13], [x1, y(x1) - 0.13], [x1, y(x1) + 0.13], [x0, y(x0) + 0.13]], DARKER) }
       })
@@ -206,14 +240,15 @@ export function* dressLow(world) {
         tiled(c, [[-hw, low - m], [hw, low - m], [hw, high - m], [-hw, high - m]], [0.86, 0.86, 0.86])
         for (const [y0, y1] of [[low, low + 0.6], [high - 0.6, high]]) box(on, c, -hw, y0 - m, hw, y1 - m, PALE)
         for (const s of [-1, 1]) box(on, c, s * hw, low + 0.6 - m, s * (hw - 0.6), high - 0.6 - m, PALE)
-        for (const [a, b, h] of spans) box(base, c, a, high - m, b, h - m, RAIL)
+        for (const [a, b, h] of spans) { box(base, c, a, high - m, b, h - m, RAIL); brim(c, [b, h - m], [a, h - m]); parapet(c, a, b, high - m, sill - m, h - m) }
+        round(c, [[-hw, low - m], [hw, low - m], [hw, high - m], [-hw, high - m]])
       })
       const fl = off + slope(back), mb = (fl + top) / 2
-      put(Q(0, mb, back), fu.clone(), fn.clone(), neg(ff), wallW / 2, (top - fl) / 2, 3.6, c => { for (const [a, b, h] of spans) box(base, c, a, fl - mb, b, h - mb, RAIL) })
-      for (const h of [sill, top]) put(Q(0, h, hd - wallT / 2), fu.clone(), ff.clone(), fn.clone(), wallW / 2, wallT / 2, 3.6, c => { for (const [a, b, k] of spans) if (k === h) box(base, c, a, -wallT / 2, b, wallT / 2, PALE) })
+      put(Q(0, mb, back), fu.clone(), fn.clone(), neg(ff), wallW / 2, (top - fl) / 2, 3.6, c => { for (const [a, b, h] of spans) { box(base, c, a, fl - mb, b, h - mb, RAIL); brim(c, [b, h - mb], [a, h - mb]); parapet(c, a, b, fl - mb, sill - mb, h - mb) } })
+      for (const h of [sill, top]) put(Q(0, h, hd - wallT / 2), fu.clone(), ff.clone(), fn.clone(), wallW / 2, wallT / 2, 3.6, c => { for (const [a, b, k] of spans) if (k === h) { box(base, c, a, -wallT / 2, b, wallT / 2, WIRE); round(c, [[a, -wallT / 2], [b, -wallT / 2], [b, wallT / 2], [a, wallT / 2]]) } })
       for (const [a, b, h] of spans) if (h === top) for (const [x, s] of [[a, -1], [b, 1]]) {
         const y0 = Math.abs(x) > wallW / 2 - 0.01 ? fl : sill, k = (y0 + top) / 2
-        put(Q(x, k, hd - wallT / 2), ff.clone(), fn.clone(), fu.clone().multiplyScalar(s), wallT / 2, (top - y0) / 2, 3.6, c => all(c, RAIL))
+        put(Q(x, k, hd - wallT / 2), ff.clone(), fn.clone(), fu.clone().multiplyScalar(s), wallT / 2, (top - y0) / 2, 3.6, c => { all(c, RAIL); brim(c, [c.hu, c.hv], [-c.hu, c.hv]) })
       }
     }
   }
@@ -224,6 +259,7 @@ export function* dressLow(world) {
       const i = h - 0.8
       all(c, [0.86, 0.86, 0.86])
       for (const q of [-1, 1]) { on.poly(c, [[-h, q * h], [h, q * h], [i, q * i], [-i, q * i]], PALE); on.poly(c, [[q * h, -h], [q * h, h], [q * i, i], [q * i, -i]], RAIL) }
+      round(c, [[-h, -h], [h, -h], [h, h], [-h, h]])
       if (axis === 0) for (let j = 0; j < 12; j++) on.box(c, 0, (j - 5.5) * i / 6, i * 0.94, i * 0.035, DARKER)
       else if (axis === 1) { on.box(c, 0, 0, i * 0.42, i * 0.42, MIDDLE); on.disc(c, 0, 0, i * 0.34, PALE); on.disc(c, 0, 0, i * 0.23, DARKER) }
       else { on.box(c, 0, 0, 1.2, i, PALE); on.box(c, 0, 0, 0.5, i, DARKER) }
@@ -236,13 +272,14 @@ export function* dressLow(world) {
   // The light: a px at a time, once it is known how much of the sun each has.
   const thrown = shadows(world.casters()), p = V(0, 0, 0)
   sun.fillStyle = '#000'; sun.fillRect(0, 0, SIZE, SIZE)
+  const read = honest()
   let since = 0
   for (const c of list) {
-    const some = throwOn(sun, c.w > 100 || c.h > 100 ? big : small, c, thrown), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : null
+    const some = read && throwOn(sun, c.w > 100 || c.h > 100 ? big : small, c, thrown), im = g.createImageData(c.w, c.h), s = some ? sun.getImageData(c.x, c.y, c.w, c.h).data : read ? null : yield* asked(world.shade, c), step = read ? 4 : 1
     if (c.w * c.h > 2e4) yield
     for (let j = 0; j < c.h; j++) {
       for (let i = 0; i < c.w; i++) {
-        const k = (j * c.w + i) * 4, e = held(lit(gate, ends, p.copy(c.o).addScaledVector(c.u, (i / (c.w - 1) * 2 - 1) * c.hu).addScaledVector(c.v, (1 - j / (c.h - 1) * 2) * c.hv), c.n, s ? s[k] / 255 : 0).map((x, m) => x * PLATE[m]))
+        const k = (j * c.w + i) * 4, e = held(lit(gate, ends, p.copy(c.o).addScaledVector(c.u, (i / (c.w - 1) * 2 - 1) * c.hu).addScaledVector(c.v, (1 - j / (c.h - 1) * 2) * c.hv), c.n, s ? s[k / 4 * step] / 255 : 0, MATTER[c.what === HULL && Math.abs(c.n.z) < 0.5 && RIBS.some(r => Math.abs(Math.abs(p.z) - r) < HELD) ? COIL : c.what]).map((x, m) => x * PLATE[m]))
         for (let m = 0; m < 3; m++) im.data[k + m] = srgb(e[m] * FULL)
         im.data[k + 3] = 255
       }
@@ -253,7 +290,7 @@ export function* dressLow(world) {
   }
   sun.canvas.width = big.canvas.width = 1 // done with
 
-  const mat = worn(chartMaterial(chart, SEEN, plates()), carry), { lightMap } = mat
+  const air = [AIR, THICKER], mat = worn(chartMaterial(chart, SEEN, plates()), carry, 0, air), { lightMap } = mat
   Object.assign(lightMap, { generateMipmaps: false, minFilter: THREE.LinearFilter })
   mat.worn = world.envMap // the bodies' reflection: nothing here shows it, but this is where main.js looks for what to free
   const hidden = new THREE.MeshBasicMaterial({ visible: false }), old = new Set()
@@ -266,10 +303,11 @@ export function* dressLow(world) {
   const meshes = [base.mesh(mat, 0)]
   yield
   meshes.push(
-    on.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: plates(), lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true }), carry), flat(2)), 1),
-    paint.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: sheet, lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true, transparent: true }), carry, 0.075), flat(4)), 0),
+    on.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: plates(), lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true }), carry, 0, air), flat(2)), 1),
+    edge.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: plates(), lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true }), carry, 0.016, air), flat(3)), 1),
+    paint.mesh(Object.assign(worn(new THREE.MeshBasicMaterial({ map: sheet, lightMap, lightMapIntensity: Math.PI * SEEN, vertexColors: true, transparent: true }), carry, 0.075, air), flat(4)), 0),
     ...glow.map((l, i) => l.mesh(Object.assign(neonMaterial(0xffffff), { color: new THREE.Color([CYAN, AMBER][i]), vertexColors: true }, flat(3)), 2)),
-    lightInAir(), planet(), ...mirror(), net(),
+    lightInAir(), planet(), ...mirror(), net(), ...gateLines(),
   )
   yield
   world.scene.add(...meshes)

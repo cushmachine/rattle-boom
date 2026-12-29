@@ -111,15 +111,17 @@ export function plates() {
   return _plates
 }
 
-/** Off the chart; by the lamp you carry, a little more; and `self` of its own, for paint that is read in the dark. One program for all of it. */
-export function worn(mat, carry, self = 0) {
+/** Off the chart; by the lamp you carry, a little more; and `self` of its own, for paint that is read in the dark. One program for all of it, and one for all that has `air`, [its colour, how fast a metre of it takes a thing's place], for three's fog. */
+export function worn(mat, carry, self = 0, air = null) {
+  if (air) mat.fog = false
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uCarry: carry, uSelf: { value: self } })
     sh.vertexShader = 'varying vec3 vAt;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     sh.fragmentShader = 'uniform vec4 uCarry; uniform float uSelf; varying vec3 vAt;\n' + sh.fragmentShader.replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', `vec3 outgoingLight = reflectedLight.indirectDiffuse, mine = uCarry.xyz - vAt; float m2 = dot(mine, mine);
       outgoingLight += diffuseColor.rgb * (vec3(0.72, 0.84, 1.0) * uCarry.w / (m2 + 4.0) + vec3(0.88, 1.0, 1.06) * uSelf);`)
+    if (air) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight = mix(outgoingLight, vec3(${air[0].join(', ')}), 1.0 - exp(-min(distance(cameraPosition, vAt), 400.0) * ${air[1]}));\n#include <opaque_fragment>`)
   }
-  mat.customProgramCacheKey = () => 'laid'
+  mat.customProgramCacheKey = () => air ? 'laid-air' : 'laid'
   return mat
 }
 

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { VERT } from './yard-mat.js'
 import { roomFrag } from './room-mat.js'
 import { CYAN, AMBER } from './world.js'
-import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, SILL, SLOTS, SUN, TALL, W } from './slots.js'
+import { AIR, DARK, EDGE, L, LEAN, LIT, MATTER, PANE, RAKE, SILL, SLOTS, SUN, TALL, THICKER, W, WASH } from './slots.js'
 
 // How LANE's barrel is lit (src/barrel.js): by one sun, off a mirror that stands beside the middle
 // of it, through the slots of src/slots.js. It is worked out here, at every pixel: where the way
@@ -12,6 +12,8 @@ import { DARK, EDGE, L, LEAN, LIT, PANE, RAKE, SILL, SLOTS, SUN, TALL, W } from 
 
 export const MANY = 10 // boxes a piece can be told of
 const n2 = x => x.toFixed(2), n4 = x => x.toFixed(4)
+/** slots.js MATTER, by which of it a piece says it is (Face `core`): -1, -2, -3. */
+const v3 = c => `vec3(${c.map(n4).join(', ')})`, of = f => MATTER.map(m => v3(f(m))).reduceRight((rest, c, i) => `(vSec.w > ${n2(-1.5 - i)} ? ${c} : ${rest})`)
 const ats = [...new Set(SLOTS.map(l => Math.abs(l.at)))], half = at => SLOTS.find(l => l.at === at).half, WIDE = 256 // of the list of who is in whose way
 
 /** slots.js through(), for a shader: how much of the sun the wall lets by to p, its edges px softer. The light in the air has it too. */
@@ -31,7 +33,15 @@ const FRAG = roomFrag({
   long: true,
   light: THROUGH + /* glsl */ `
 uniform sampler2D uBox, uWho; // three to a box: its middle and the square of its reach, half its sides and its lean, how it is turned back; and the lists of them
-uniform vec4 uCarry; uniform vec3 uLit, uEdge, uAmbient, uSteel, uNeon[2], uAir; uniform vec2 uGate; uniform float uZoom;
+uniform vec4 uCarry; uniform vec3 uLit, uEdge, uSteel, uNeon[2], uAir; uniform vec2 uGate; uniform float uZoom;
+// The dark as what this is made of takes it, and how it takes the sun.
+#ifdef ST_STENCIL
+vec3 dark() { return ${v3(DARK)}; }
+vec3 sunned() { return vec3(1.0); }
+#else
+vec3 dark() { return ${of(([dim]) => dim.map((x, i) => x * DARK[i]))}; }
+vec3 sunned() { return ${of(m => m[1])}; }
+#endif
 float S, open_; vec3 Q; // how much of the sun gets here, the same out of what is let in, and the way to it
 
 /** Of the boxes this piece is told of (from where on the list, and how many), how much they leave. They run into one another, so it is the least of them and not all of them. */
@@ -63,23 +73,23 @@ float back() { S = open_; return 1.0; }
 
 vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, float s, vec3 more) {
   vec3 e = vec3(0.0), spec = vec3(0.0), r = reflect(-eye, n), F = mix(vec3(0.04), c * 1.6, bare);
-  float nv = clamp(dot(n, eye), 0.0, 1.0), tight = mix(26.0, 5.0, rough);
-  F += (1.0 - F) * 0.35 * pow(1.0 - nv, 5.0) * (1.0 - rough);
+  float nv = clamp(dot(n, eye), 0.0, 1.0), away = 1.0 - nv, away3 = away * away * away;
+  F += (1.0 - F) * 0.35 * away3 * away * away * (1.0 - rough);
   if (S > 0.003) {
     float face = dot(g, Q), cos_ = clamp(dot(n, Q), 0.0, 1.0);
-    vec3 light = mix(uEdge, uLit, smoothstep(0.10, 0.90, S)) * S;
+    vec3 light = mix(uEdge, uLit, smoothstep(0.10, 0.90, S)) * S * sunned();
     e = light * cos_ * pow(max(face, 0.02), ${n2(RAKE - 1)}) * smoothstep(0.0, 0.06, face); // raked as it is, but a bar on the floor is a bar
     spec = light * F * glint(n, Q, rough) * 0.10 * smoothstep(0.0, 0.06, face);
   }
   // What the lit side sends back across the bore, on what looks that way: all there is on the wall the sun comes through.
-  e += uAmbient * ao * (0.62 + 0.38 * max(-n.x, 0.0) + 0.16 * n.y * n.y + 0.22 * nv);
-  spec += uAmbient * F * (0.30 + 0.75 * pow(1.0 - nv, 3.0)) * (1.0 - 0.5 * rough);
+  e += dark() * ao * (0.62 + 0.38 * max(-n.x, 0.0) + 0.16 * n.y * n.y + 0.22 * nv);
+  spec += dark() * F * (0.30 + 0.75 * away3) * (1.0 - 0.5 * rough);
   float in_ = abs(p.z) - ${n2(L - 60)};
   if (in_ > 0.0) { // a gate lights its own end
     int end = p.z < 0.0 ? 0 : 1; float z = end == 0 ? -1.0 : 1.0;
     vec3 at = vec3(clamp(p.xy, -uGate, uGate), z * ${n2(L + 1.5)}) - p; float d2 = max(dot(at, at), 1e-4), l = sqrt(d2), k = smoothstep(0.0, 24.0, in_) * ao;
-    e += uNeon[end] * (end == 0 ? 0.9 : 0.62) * max(dot(n, at) / l, 0.0) * step(0.0, dot(g, at)) * abs(at.z) / l * 95.0 / (d2 + 130.0) * k; // amber thin over grey is brown
-    spec += uNeon[end] * F * pow(clamp(dot(r, at) / l, 0.0, 1.0), tight) * 34.0 / (d2 + 110.0) * k;
+    e += uNeon[end] * (end == 0 ? ${n2(WASH[0])} : ${n2(WASH[1])}) * max(dot(n, at) / l, 0.0) * step(0.0, dot(g, at)) * abs(at.z) / l * 95.0 / (d2 + 130.0) * k;
+    spec += uNeon[end] * F * pow(clamp(dot(r, at) / l, 0.0, 1.0), mix(26.0, 5.0, rough)) * 34.0 / (d2 + 110.0) * k;
   }
   vec3 mine = uCarry.xyz - p; float m2 = max(dot(mine, mine), 1e-4);
   e += vec3(0.72, 0.84, 1.0) * max(dot(n, mine), 0.0) * uCarry.w / (sqrt(m2) * (m2 + 6.0));
@@ -89,7 +99,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   begin: `sun(vW + g * 0.012, g); float s = 1.0;
   vec3 neon = uNeon[vW.z < 0.0 ? 0 : 1]; // by where it is, as a gate's frame is told of no colour`,
   lip: 'S *= lip(vec3(dot(Q, T), dot(Q, B), dot(Q, g)));',
-  near: 'max(dist * uZoom, dist - 8.0) * 1.4', // as on CORNER: through a scope the floor before you is as near as it looks, and the wall behind a far pilot no nearer than it is
+  near: 'dist * uZoom * 1.4', // through a scope it is as near as it looks: here you look through one at 40 to 200 m, and a wall there was a blur
   over: 'back(), vec3(0.0)',
   paint: `#ifdef ST_WALL
     c = mix(c, vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.12), smoothstep(0.004, 0.035, c.r - c.b)); // no ochre, the gates' amber apart
@@ -103,18 +113,31 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
       float run = textureGrad(uGrain, vLoc.xy * k + vVar.w, wx * k, wy * k).a;
       c *= mix(1.0, (1.0 - 0.45 * smoothstep(0.46, 0.80, run) * smoothstep(0.42, 0.62, gF.a)) * (0.82 + 0.36 * gF.a), lit);
     }
+    // An edge that ends against what is behind it catches a little of the dark's own light: never under a px wide, only fainter.
+    float rim_ = 0.0;
+    if (vLoc.z < -5e-4) { float f = max(fine.x, fine.y) * 0.75, w = max(0.05, f); rim_ = (1.0 - smoothstep(w - f, w + f, -vLoc.z)) * min(1.0, 0.05 / w) * still; }
 #endif`,
   calm: 'still * mix(0.35, 1.0, smoothstep(3.0, 10.0, dist))', // nobody is seen against what is this near you
   glow: `
 #ifdef ST_STENCIL
     vec3(0.95, 1.0, 1.10) * vVar.z * (1.0 - lit) // the marks give back what light there is: in the dark they are still read
 #else
-    neon * vVar.z
+    neon * vVar.z + dark() * rim_ * 2.2
 #endif
     `,
-  air: `float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  air: `
+#ifdef ST_WALL
+  if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
+    // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
+    // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
+    float size = log2(1.0 / max(max(fine.x, fine.y) * 360.0, 1e-5)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
+    float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
+    col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
+  }
+#endif
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.0; // plate well under a suit
-  col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * 0.0022));`,
+  col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER}));`,
 })
 
 /** Everything the barrel is built of, or with `paint` the marks on it. */
@@ -135,5 +158,5 @@ export const whoTexture = list => { const tall = Math.ceil(list.length / WIDE) |
 export function barrelUniforms(gate, boxes) {
   const v = value => ({ value }), rgb = c => v(new THREE.Color(...c)), at = new Float32Array(boxes.length * 12)
   boxes.forEach(({ c, h, q, lean = 0 }, i) => { const x = h.x ?? h, y = h.y ?? h, z = h.z ?? h; at.set([c.x, c.y, c.z, (Math.hypot(x, y + Math.abs(lean) * z, z) + 0.5) ** 2, x, y, z, lean, ...(q ? [-q.x, -q.y, -q.z, q.w] : [0, 0, 0, 1])], i * 12) })
-  return { uBox: v(table(at, 3, boxes.length, THREE.RGBAFormat)), uWho: v(null), uLit: rgb(LIT), uEdge: rgb(EDGE), uAmbient: rgb(DARK), uZoom: v(1), uSteel: rgb([0.74, 0.75, 0.76]), uAir: rgb([0.0030, 0.0062, 0.0110]), uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))), uGate: v(new THREE.Vector2(gate.w / 2, gate.h / 2)) }
+  return { uBox: v(table(at, 3, boxes.length, THREE.RGBAFormat)), uWho: v(null), uLit: rgb(LIT), uEdge: rgb(EDGE), uZoom: v(1), uSteel: rgb([0.74, 0.75, 0.76]), uAir: rgb(AIR), uNeon: v([CYAN, AMBER].map(c => new THREE.Color(c))), uGate: v(new THREE.Vector2(gate.w / 2, gate.h / 2)) }
 }

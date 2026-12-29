@@ -316,6 +316,9 @@ try {
   // washed LATTICE white. Capped to 1x CSS res so 2x Retina displays skip ~75%
   // of the Gaussian blur fill-rate.
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.65, 0.82)
+  // As three has it each blur ends where it is still at 0.6 of its height, so what is small and bright, a glint on a gun, had a
+  // square of light round it. These come down to next to nothing at their ends: the same taps, and round.
+  for (const { uniforms: { gaussianCoefficients: g } } of bloomPass.separableBlurMaterials) { const n = g.value.length; g.value = g.value.map((_, i) => Math.exp(-0.5 * (i / n * 2.4) ** 2)) } // the shader divides by their sum
   composer.addPass(bloomPass)
   composer.addPass(new OutputPass())
   composer.setSize(innerWidth, innerHeight)

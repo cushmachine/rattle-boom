@@ -23,7 +23,17 @@ export const LEAN = 0.16, TALL = 24.6, PANE = 8.2, SILL = 0.42, THICK = 1.9
 export const SLOTS = [[6.2, 2.9], [19, 2.9], [48.4, 2.6], [56.6, 2.6], [83.4, 2.6], [107, 2.6]].flatMap(([at, half]) => [-1, 1].map(e => ({ at: e * at, half })))
 
 // What it gives, linear. LIT in it, EDGE where it gives out, DARK out of it.
-export const LIT = [1.70, 1.81, 1.77], EDGE = [1.15, 0.61, 1.5], DARK = [0.074, 0.242, 0.345]
+export const LIT = [1.70, 1.81, 1.77], EDGE = [1.15, 0.61, 1.5], DARK = [0.158, 0.200, 0.315]
+/**
+ * What things are made of, as [how it takes the dark, how it takes the sun]: the hull's plate, the gunmetal of what stands
+ * in the bore, the coils' windings. Out of the light it is all that tells one from another.
+ */
+export const HULL = 0, GUN = 1, COIL = 2
+export const MATTER = [[[0.96, 0.98, 1.16], [1, 1, 1]], [[1.34, 1.26, 1.10], [1, 1, 1]], [[0.96, 0.72, 0.76], [0.62, 0.62, 0.64]]]
+/** Of a gate's light, cyan's and amber's, on its own end: amber thin over grey is brown. */
+export const WASH = [0.74, 0.40]
+/** The air down the bore, and how fast a metre of it takes a thing's place. */
+export const AIR = [0.0098, 0.0118, 0.0205], THICKER = 0.0026
 /** The light glances along floor and roof, and there a bar would be faint: this much of a cosine, for plate. */
 export const RAKE = 0.6
 

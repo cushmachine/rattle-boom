@@ -9,7 +9,7 @@ import { FITTINGS, Face, Lit, cove } from './face.js'
 import { BARREL_ART, FIRST, PARTS, marksOn } from './barrel-art.js'
 import { MANY, THROUGH, barrelMaterial, barrelUniforms, whoTexture } from './barrel-mat.js'
 import { PAPER, signAt } from './chart.js'
-import { L, LEAN, LIT, PANE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICK, W, through } from './slots.js'
+import { AIR, COIL, GUN, HULL, L, LEAN, LIT, PANE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICK, W, through } from './slots.js'
 
 // LANE, dressed (the high look, src/gfx.js): the barrel of a railgun in orbit, a mass
 // driver as big as a street. World._room and World._stones still build what you land on, crawl, stand behind and
@@ -30,11 +30,16 @@ export const turned = v => V(v.x, -v.y, -v.z)
 /** The bays between the coils, from the middle to cyan's gate: metres off the middle, and whether each end is against a coil. */
 export const BAYS = [[0, RIBS[0] - RIB.half, false, true], [RIBS[0] + RIB.half, RIBS[1] - RIB.half, true, true], [RIBS[1] + RIB.half, L, true, false]]
 
+/** For what shines a few cm before something: at the far end, through a scope, the two are at one depth. */
+const NEARER = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }
+const UNLIT = { quad() {} } // the lines in those fillets are gateLines()
+
 export class Barrel extends Station {
   constructor(world) {
     const lit = new THREE.Color(0xf2f6f4)
-    super(world, BARREL_ART, { near: 60, far: 620, haze: [[0.004, 0.009, 0.016], [0.004, 0.009, 0.016]], hemi: new THREE.Color(0x35506a), key: lit, rim: lit, rimLight: 0.5 })
+    super(world, BARREL_ART, { near: 60, far: 620, haze: [AIR, AIR], hemi: new THREE.Color(0x35506a), key: lit, rim: lit, rimLight: 0.5 })
     this.parts = PARTS
+    this.rims = true      // the edges of slabs catch a little light (Face.edges)
     Object.assign(this.wears, { uPlanetAt: V(0, 0, 0), uNebulaAt: V(1, 0, 0) })
     for (const z of [-88, 0, 88]) this.probes.push({ pos: V(0, 6 * Math.sign(z), z), mats: [], env: null })
     this.cubes = []       // { c, h }
@@ -65,7 +70,7 @@ export class Barrel extends Station {
       way.copy(this.sun).sub(mid); const l2 = way.lengthSq(), k = Math.max(0, Math.min(1, V(0, 0, 0).copy(x.c).sub(mid).dot(way) / l2))
       if (way.multiplyScalar(k).add(mid).distanceTo(x.c) > x.r + r + 0.5) continue
       const own = pts.map(x.into), sun = x.sun, h = x.h.toArray()
-      if ([0, 1, 2].some(m => [-1, 1].some(s => s * sun[m] > h[m] && own.every(p => s * p[m] > h[m] - 0.07)))) continue
+      if ([0, 1, 2].some(m => [-1, 1].some(s => s * sun[m] > h[m] && own.every(p => s * p[m] > h[m] - 0.15)))) continue // and its cut corners are its faces too
       let some = 0, all = 0
       for (const q of at) {
         const p = x.into(q)
@@ -104,32 +109,33 @@ export class Barrel extends Station {
     const who = p => this._who(p)
     this.stencils = new Lit(V(0, 0, 0), who)
     /** Pieces of it, dealt the same each time off `key`: `put` is given a Face to lay for each it names. */
-    const sheets = (key, middle, order, put) => {
+    const sheets = function* (key, middle, order, what, put) {
       const sheet = new Lit(middle, who), over = new Frame(middle)
       this.rng = mulberry32(0x1a4e + key)
-      put((o, u, v_, n) => new Face(this, sheet, over, { o, u, v: v_, n, who }))
-      show(over, laid, order); show(sheet, mat, order + 1)
-    }
+      yield* put((o, u, v_, n) => new Face(this, sheet, over, { o, u, v: v_, n, who, core: -1 - what }))
+      show(over, laid, order); yield
+      show(sheet, mat, order + 1); yield
+    }.bind(this)
     /** The same for both teams: `put(face, side)`, where a face is given as cyan has it. */
-    const both = (key, order, z, put) => [0, 1].forEach(side => { const t = side ? turned : v_ => v_; sheets(key, t(V(0, 0, z)), order, face => put((o, u, v_, n) => face(t(o), t(u), t(v_), t(n)), side)) })
+    const both = function* (key, order, at, what, put) { for (const side of [0, 1]) { const t = side ? turned : v_ => v_; yield* sheets(key, t(at), order, what, face => put((o, u, v_, n) => face(t(o), t(u), t(v_), t(n)), side)) } }
 
     // What hides something goes first, so that a card which shades in order works nothing out twice.
-    for (const [i, slab] of world.stones.entries()) { sheets(100 + i % 8, slab.position.clone(), -6, face => this._stone(face, slab.userData.frame, i)); yield }
-    for (const [i, { c, h }] of this.cubes.entries()) { sheets(200 + i % 4, c.clone(), -6, face => this._cube(face, c, h, i)); yield }
-    for (const [i, r] of RIBS.entries()) { both(300 + i, -4, -r, face => this._coil(face, r, i)); yield }
-    for (const [i, bay] of BAYS.entries()) {
-      const mid = -(bay[0] + bay[1]) / 2, out = V(0, 0, -1)
-      both(400 + i, -2, mid, (face, side) => this._far(face(V(-W, 0, 0), out, V(0, 1, 0), V(1, 0, 0)), bay, side)); yield
-      for (const s of [-1, 1]) { both(410 + 10 * i + s, -2, mid, (face, side) => this._floor(face(V(0, s * W, 0), out, V(-s, 0, 0), V(0, -s, 0)), bay, side)); yield }
-      const slots = SLOTS.filter(l => -l.at > bay[0] - 8 && -l.at < bay[1])
-      if (i) both(440 + i, -2, mid, (face, side) => this._slotted(face(V(W, 0, 0), V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)), -bay[1], -bay[0], bay[3] ? HELD - RIB.half : ENDS, HELD - RIB.half, slots))
-      else sheets(440, V(0, 0, 0), -2, face => this._slotted(face(V(W, 0, 0), V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)), -bay[1], bay[1], HELD - RIB.half, HELD - RIB.half, SLOTS.filter(l => Math.abs(l.at) < bay[1])))
+    for (const [i, slab] of world.stones.entries()) yield* sheets(100 + i % 8, slab.position.clone(), -6, GUN, function* (face) { this._stone(face, slab.userData.frame, i) }.bind(this))
+    for (const [i, { c, h }] of this.cubes.slice(0, this.cubes.length / 2).entries()) yield* both(200 + i, -6, c, GUN, function* (face) { this._cube(face, c, h, i) }.bind(this)) // cyan's; amber's four are those, turned
+    for (const [i, r] of RIBS.entries()) yield* both(300 + i, -4, V(0, 0, -r), COIL, function* (face) { this._coil(face, r, i) }.bind(this))
+    const slotted = (face, ...how) => this._slotted(face(V(W, 0, 0), V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)), ...how), wide = HELD - RIB.half
+    for (const [i, bay] of BAYS.entries()) yield* both(400 + i, -2, V(0, 0, -(bay[0] + bay[1]) / 2), HULL, function* (face, side) { // its four walls
+      const out = V(0, 0, -1)
+      this._far(face(V(-W, 0, 0), out, V(0, 1, 0), V(1, 0, 0)), bay, side); yield
+      for (const s of [-1, 1]) { this._floor(face(V(0, s * W, 0), out, V(-s, 0, 0), V(0, -s, 0)), bay, side); yield }
+      if (i) slotted(face, -bay[1], -bay[0], bay[3] ? wide : ENDS, wide, SLOTS.filter(l => -l.at > bay[0] - 8 && -l.at < bay[1]))
       yield
-    }
-    both(500, -2, -L, (face, side) => this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side)); yield
-    const fillets = new Frame(V(0, 0, 0)), lit = [new Flat(), new Flat()]
-    yield* this._coves(fillets, lit); show(fillets, mat, -2)
-    lit.forEach((f, i) => this.scene.add(new THREE.Mesh(f.geometry(), neonMaterial([CYAN, AMBER][i], 0.8))))
+    }.bind(this))
+    yield* sheets(440, V(0, 0, 0), -2, HULL, function* (face) { slotted(face, -BAYS[0][1], BAYS[0][1], wide, wide, SLOTS.filter(l => Math.abs(l.at) < BAYS[0][1])) }) // the middle one is one wall
+    yield* both(500, -2, V(0, 0, -L), HULL, function* (face, side) { this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side) }.bind(this))
+    const fillets = new Frame(V(0, 0, 0))
+    yield* this._coves(fillets); show(fillets, mat, -2)
+    this.scene.add(...gateLines())
     yield
     yield
     const seen = [lightInAir(), planet(), ...mirror()]
@@ -146,7 +152,8 @@ export class Barrel extends Station {
 
   /** What is wound on a wall on one side of a coil, from `d` off its core, away along `s`: turns of conductor between clamps, and a band. */
   _wound(f, d, s) {
-    const [a, b] = s > 0 ? [d, d + WOUND] : [d - WOUND, d], n = 7, step = 2 * (W - ENDS) / n, held = 1.7
+    const [a, b] = s > 0 ? [d, d + WOUND] : [d - WOUND, d], n = 7, step = 2 * (W - ENDS) / n, held = 1.7, wall = f.core
+    f.core = -1 - COIL
     for (let i = 0; i <= n; i++) {
       const y = -(W - ENDS) + i * step
       if (i < n) f.part('coil', [[a, y + held / 2], [b, y + held / 2], [b, y + step - held / 2], [a, y + step - held / 2]], { turn: 1, tone: 2.0 })
@@ -156,14 +163,17 @@ export class Barrel extends Station {
     f.fill(Math.min(a, b), -W, Math.max(a, b), W)
     const e = s > 0 ? b : a - HOOP
     f.run('band', [e, W], [e, -W], 0, HOOP, { tone: 1.7, h: 0 })
+    f.core = wall
   }
+
+  // Nothing much is on what is round a gate (the bay with no coil at its far end): it is what whoever holds it is looked for against.
 
   /** The wall opposite the slots: the bars lie on this one, so there is nothing much on it but the metres. */
   _far(f, [d0, d1, in_, out], side) {
     const [a, b] = this._ends(f, d0, d1, in_, out)
     this._marks(f, marksOn('far', side).filter(m => m[1] > d0 && m[1] < d1))
     const n = Math.round((b - a) / 8.6)
-    f.plates([a, -W], [n, 7], [(b - a) / n, 2 * W / 7])
+    f.plates([a, -W], [n, 7], [(b - a) / n, 2 * W / 7], undefined, !out)
   }
   _ends(f, d0, d1, in_, out) {
     if (in_) this._wound(f, d0, 1)
@@ -177,7 +187,7 @@ export class Barrel extends Station {
     f.trench([a, 0], [b, 0], RAIL.slot, RAIL.slot, { deep: 1.0, pitch: 2.2, fin: 0.5 })
     for (const s of [-1, 1]) f.run('chord', [a, 0], [b, 0], s < 0 ? -BED : RAIL.slot, RAIL.rail, { tone: 1.25 })
     this._marks(f, marksOn('floor', side).filter(m => m[1] > d0 && m[1] < d1))
-    for (const s of [-1, 1]) f.plates([a, s < 0 ? -W : BED], [n, 3], [(b - a) / n, (W - BED) / 3])
+    for (const s of [-1, 1]) f.plates([a, s < 0 ? -W : BED], [n, 3], [(b - a) / n, (W - BED) / 3], undefined, !out)
   }
 
   /** The wall with slots in it, from a0 to a1 along z; `wound0`, `wound1`: what of each end is taken. Everything between them leans as they do. */
@@ -259,10 +269,11 @@ export class Barrel extends Station {
       for (const e of [-1, 1]) f.rib([s * (a + 1.8), e * (b + 1.8)], [s * 28.6, e * 28.6], 0.6, 1.1, { deep: 0.7 }) // braces, out to its corners
     }
     for (const s of [-1, 1]) {
-      f.plates([-W, s < 0 ? -W : b], [7, 3], [2 * W / 7, (W - b) / 3])
-      f.plates([s < 0 ? -W : a, -b], [3, 2], [(W - a) / 3, b])
+      f.plates([-W, s < 0 ? -W : b], [7, 3], [2 * W / 7, (W - b) / 3], undefined, true)
+      f.plates([s < 0 ? -W : a, -b], [3, 2], [(W - a) / 3, b], undefined, true)
     }
-    this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05)
+    const pane = this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05)
+    Object.assign(pane.material, NEARER)
   }
 
   // ------------------------------------------------------- what stands in the bore
@@ -278,8 +289,8 @@ export class Barrel extends Station {
       const run = (name, p, q, x0, x1, o) => F.part(name, [[x0, p(x0)], [x1, p(x1)], [x1, q(x1)], [x0, q(x0)]], o)
       for (let i = 0; i < m; i++) {
         const [x0, x1] = [-hd + d * i / m, -hd + d * (i + 1) / m]
-        run('band', x => slope(x) - b, slope, x0, x1, { tone: 1.2, turn: 0 })
-        run('band', lo, x => lo(x) + b, x0, x1, { tone: 1.0, turn: 0 })
+        run('band', x => slope(x) - b, slope, x0, x1, { tone: 1.2, turn: 0, rim: [b, b, 0, 0] })
+        run('band', lo, x => lo(x) + b, x0, x1, { tone: 1.0, turn: 0, rim: [0, 0, b, b] })
         run(i === 1 ? 'louvre' : 'slab', x => lo(x) + b, x => slope(x) - b, x0, x1, { tone, turn: 0 })
       }
     }
@@ -306,12 +317,12 @@ export class Barrel extends Station {
       front.edges([hw, (high - low) / 2], 0.6, 0, 1.15)
       plain(front, -hw + 0.6, -(high - low) / 2 + 0.6, hw - 0.6, (high - low) / 2 - 0.6, 3, 1)
       const B = face(Q(0, 0, back), fu.clone(), fn.clone(), ff.clone().negate()), T = face(Q(0, 0, hd - wallT / 2), fu.clone(), ff.clone(), fn.clone())
-      A.rect('band', -wallW / 2, high, wallW / 2, sill, { tone: 1.1, turn: 0 }); B.rect('band', -wallW / 2, fl(back), wallW / 2, sill, { tone: 1.05, turn: 0 })
+      A.rect('band', -wallW / 2, high, wallW / 2, sill, { tone: 1.1, turn: 0, rim: [sill - high, sill - high, 0, 0] }); B.rect('band', -wallW / 2, fl(back), wallW / 2, sill, { tone: 1.05, turn: 0, rim: [sill - fl(back), sill - fl(back), 0, 0] })
       for (const [a, b, h] of spans) {
         T.o.copy(Q(0, h, hd - wallT / 2))
-        T.rect('band', a, -wallT / 2, b, wallT / 2, { tone: h === top ? 1.15 : 1.35, turn: 0, cut: Math.min(1, (b - a) / 4 / wallT) })
+        T.rect('band', a, -wallT / 2, b, wallT / 2, { tone: h === top ? 1.15 : 1.35, turn: 0, cut: Math.min(1, (b - a) / 4 / wallT), rim: [wallT, wallT, 0, 0] })
         if (h !== top) continue
-        for (const X of [A, B]) X.rect('keel', a, sill, b, h, { tone: 1.7, turn: 0, cut: 1 })
+        for (const X of [A, B]) X.rect('keel', a, sill, b, h, { tone: 1.7, turn: 0, cut: 1, rim: [h - sill, h - sill, 0, 0] })
         for (const [x, s] of [[a, -1], [b, 1]]) {
           const S = face(Q(x, 0, 0), ff.clone(), fn.clone(), fu.clone().multiplyScalar(s)), outer = Math.abs(x) > wallW / 2 - 0.01
           S.part('keel', [[back, outer ? fl(back) : sill], [hd, outer ? fl(hd) : sill], [hd, h], [back, h]], { tone: 1.3, turn: 1, cut: 1 })
@@ -338,8 +349,8 @@ export class Barrel extends Station {
   }
 
   /** The inside corners, filled as far as a body cannot get; round each gate's wall they are lit in its colour. */
-  *_coves(sheet, lit) {
-    const who = p => this._who(p), put = (a, b, x, y, on) => { for (const side of [0, 1]) { const t = side ? turned : v => v; cove(sheet, t(a), t(b), t(x), t(y), PARTS, who, on ? lit[side] : null) } }
+  *_coves(sheet) {
+    const who = p => this._who(p), put = (a, b, x, y, on) => { for (const side of [0, 1]) { const t = side ? turned : v => v; cove(sheet, t(a), t(b), t(x), t(y), PARTS, who, on ? UNLIT : null) } }
     for (const [d0, d1] of BAYS) for (const x of [-1, 1]) for (const y of [-1, 1]) { put(V(x * W, y * W, -d0), V(x * W, y * W, -d1), V(-x, 0, 0), V(0, -y, 0)); yield }
     for (const s of [-1, 1]) {
       put(V(s * W, -W, -L), V(s * W, W, -L), V(-s, 0, 0), V(0, 0, 1), true)
@@ -374,6 +385,49 @@ const attrs = (g, list) => { for (const [name, a, k] of list) g.setAttribute(nam
 const WORLD = 'varying vec3 vW, vN; void main() { vN = normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }'
 
 /**
+ * The line of light round each gate's wall, in the corner's fillet, on both looks: lengths of 5.7 m with a gap of half a metre. It is one long
+ * strip a side, never less than 1.5 px wide on the screen: further off than that it goes fainter and not narrower, or it falls
+ * to bits and crawls. The gaps are worked out, and fill as they get too small to see.
+ */
+export function gateLines() {
+  const HALF = 0.08, IN = 0.44, step = 6, px = { value: new THREE.Vector2(1, 1) }
+  return [CYAN, AMBER].map((color, side) => {
+    const pos = [], off = [], way = [], t = side ? turned : v => v
+    for (const s of [-1, 1]) for (const up of [0, 1]) {
+      const a = up ? V(s * W, -W, -L) : V(-W, s * W, -L), l = up ? V(0, 1, 0) : V(1, 0, 0), x = up ? V(-s, 0, 0) : V(0, -s, 0), z = V(0, 0, 1)
+      const n = x.clone().add(z).normalize(), e = x.clone().sub(z).normalize(), P = (d, k) => [t(a.clone().addScaledVector(l, d).addScaledVector(n, IN)), t(e.clone().multiplyScalar(k * HALF)), d]
+      const q = [P(0.25, -1), P(2 * W - 0.25, -1), P(2 * W - 0.25, 1), P(0.25, 1)], flat = t(l.clone())
+      for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...q[i][0].toArray()); off.push(...q[i][1].toArray()); way.push(...flat.toArray(), q[i][2]) }
+    }
+    const m = neonMaterial(color, 0.8)
+    Object.assign(m, NEARER, { transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uPx = px
+      sh.vertexShader = 'attribute vec3 aOff; attribute vec4 aWay; uniform vec2 uPx; varying float vStrong, vAlong;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          // In px, from the middle of the line: how far off its side is, square to the way it runs.
+          mat4 vp = projectionMatrix * modelViewMatrix; vec4 mid = gl_Position, edge = vp * vec4(position + aOff, 1.0), on = vp * vec4(position + aWay.xyz * 0.5, 1.0);
+          vStrong = 1.0; vAlong = aWay.w; gl_Position = edge;
+          if (mid.w > 0.5 && edge.w > 0.5 && on.w > 0.5) {
+            vec2 c = mid.xy / mid.w, run = (on.xy / on.w - c) * uPx, d = (edge.xy / edge.w - c) * uPx; float l = length(run);
+            if (l > 1e-4) {
+              vec2 across = vec2(-run.y, run.x) / l; float w = dot(d, across);
+              if (abs(w) < 0.75) { gl_Position = vec4((c + across * (w < 0.0 ? -0.75 : 0.75) / uPx) * mid.w, mid.zw); vStrong = pow(abs(w) / 0.75, 0.7); }
+            }
+          }
+        }`)
+      sh.fragmentShader = 'varying float vStrong, vAlong;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { float f = max(fwidth(vAlong), 1e-3), k = abs(fract(vAlong / ${step.toFixed(1)}) - 0.5) * ${step.toFixed(1)}; // m from the middle of a length
+          diffuseColor.a *= vStrong * mix(1.0 - smoothstep(-0.5, 0.5, (k - ${(step / 2 - 0.25).toFixed(2)}) / f), ${((step - 0.5) / step).toFixed(3)}, smoothstep(0.35, 1.0, f)); }`)
+    }
+    m.customProgramCacheKey = () => 'gate-line'
+    const mesh = new THREE.Mesh(attrs(new THREE.BufferGeometry(), [['position', pos, 3], ['aOff', off, 3], ['aWay', way, 4]]), m)
+    mesh.onBeforeRender = r => { const to = r.getRenderTarget(); if (to) px.value.set(to.width / 2, to.height / 2); else r.getDrawingBufferSize(px.value).multiplyScalar(0.5) }
+    return Object.assign(mesh, { renderOrder: 1 })
+  })
+}
+
+/**
  * The light standing in the air, on both looks: a sheet down the middle of what each slot lets in, sills and all. Added to what is
  * behind it, and faint: it hides nobody. Being a sheet, it goes to nothing where you look along it, and as you come near.
  */
@@ -395,8 +449,9 @@ export function lightInAir() {
       void main() {
         vec3 to = cameraPosition - vW; float d = max(length(to), 1e-3);
         float out_ = clamp(vW.x / ${(2 * W).toFixed(1)} + 0.5, 0.0, 1.0), up = abs(vW.y) * ${(SUN.at[0] - W).toFixed(1)} / (SUN_AT.x - vW.x); // strongest a little way in, and gone before its own ends
-        float k = through(vW, 0.6) * (0.05 + 0.95 * out_ * out_) * smoothstep(${W.toFixed(1)}, ${(W - 16).toFixed(1)}, vW.x) * smoothstep(${TALL.toFixed(1)}, ${(TALL * 0.55).toFixed(1)}, up) * smoothstep(0.03, 0.45, abs(dot(to / d, normalize(vN)))) * smoothstep(4.0, 34.0, d) * smoothstep(150.0, 40.0, d);
-        if (k < 0.002) discard;
+        float k = (0.05 + 0.95 * out_ * out_) * smoothstep(${W.toFixed(1)}, ${(W - 16).toFixed(1)}, vW.x) * smoothstep(${TALL.toFixed(1)}, ${(TALL * 0.55).toFixed(1)}, up) * smoothstep(0.03, 0.45, abs(dot(to / d, normalize(vN)))) * smoothstep(4.0, 34.0, d) * smoothstep(150.0, 40.0, d);
+        if (k < 0.002) discard; // most of it: only then is it asked what the slots let by
+        k *= through(vW, 0.6);
         gl_FragColor = vec4(uLit * k, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -453,7 +508,7 @@ export function planet() {
         // Day, all the way round: the edge of its air.
         float ring = exp(-min(up * 85.0, 30.0)) * (1.0 - in_) + exp(-min((1.0 - min(r, 1.0)) * 26.0, 30.0)) * 0.55 * in_;
         c += (vec3(0.70, 0.90, 1.0) * ring * ring + vec3(0.36, 0.20, 0.55) * ring * 0.5 + vec3(0.05, 0.05, 0.12) * exp(-min(up * 9.0, 30.0)) * (1.0 - in_)) * 0.75;
-        c += (1.0 - in_) * vec3(0.0050, 0.0088, 0.0185) * (0.35 + 1.1 * fbm(vP * 1.7 + 11.0)); // and space is not quite black, or a slot from the side is a hole
+        if (in_ < 1.0) c += (1.0 - in_) * vec3(0.0050, 0.0088, 0.0185) * (0.35 + 1.1 * fbm(vP * 1.7 + 11.0)); // and space is not quite black, or a slot from the side is a hole
         gl_FragColor = vec4(c, in_);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
