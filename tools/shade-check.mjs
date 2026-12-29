@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR, CORNER and LANE (src/shade.js), no browser:
+// Who is in the sun on DEEP and LATTICE, or in the light on BIG STAR, CORNER, LANE and AIRLOCK (src/shade.js), no browser:
 //
 //   node tools/shade-check.mjs
 //
@@ -20,6 +20,8 @@
 //            no place has light of two (the shader looks no further than the first), and the fan's is steady
 //   slots    LANE's sun (src/slots.js) is by a slot or not at all, never on the wall it comes through, and no coil's
 //            slot runs into another; amber's half has exactly what cyan's has, and each stretch has light and dark
+//   lock     AIRLOCK's beams (src/locks.js) are where they are said to be, all of it inside a corridor and none beside its mouth;
+//            no place has light of two; amber's dock has exactly what cyan's has, at every depth some of both, and so has the lock's own face
 //   leaning  a box that leans, as a stone's floor does, throws a shadow its own shape
 //   guns     a gun goes dark with its holder, and comes back exactly as it was
 //
@@ -28,6 +30,7 @@ import { Shade, BodyLight, dim, undim } from '../src/shade.js'
 import { mulberry32 } from '../src/rng.js'
 import { A, E, J, LAMPS, ON, SOURCES, STEP, falls, world } from '../src/lamps.js'
 import { LEAN, PANE, RIBS, SILL, SLOTS, SUN, TALL, L as LONG, W, through } from '../src/slots.js'
+import { BEAMS, BORE, DEEP as BACK_OF, FACE, GUARD, LOCKS, L as DOCK, OFF, W as HALF_DOCK, halo } from '../src/locks.js'
 import { BETWEEN, CRACKS, HALF, coreLight, crackLight, gets, lantern } from '../src/core.js'
 
 let failed = 0
@@ -163,6 +166,26 @@ say(g.join() === 'false,true,true,0,1', 'beam: its own shape, along it and acros
   const stone = new Shade({ sun: v(1, 0, 0), blocks: [{ c: v(0, 0, 0), h: v(5, 2, 6), q: level, lean: 0.5 }] })
   g = [ray(stone, -20, 4.8, 5.8), ray(stone, -20, 5.1, 5.8), ray(stone, -20, 0.8, 5.8), ray(stone, -20, -4.8, -5.8), ray(stone, -20, 0, 6.2)]
   say(g.join() === 'false,true,true,false,true', 'leaning: up with its floor at one end, down at the other', g)
+}
+
+{
+  const guard = [-1, 1].map(s => ({ c: v(0, 0, s * GUARD.at), h: GUARD.h })), s = new Shade({ lights: BEAMS, blocks: guard }), far = DOCK - 1, half = BORE * (1 + (far - FACE) / BACK_OF)
+  g = LOCKS.flatMap(([x, y]) => [at(s, x, y, 0), at(s, x + 4, y - 4, -FACE + 1), at(s, x, y, FACE + 2)])
+  say(g.every(x => x > 0.99), 'lock: all of it inside each corridor, and at its mouth', g.length)
+  g = [at(s, OFF, OFF, far), at(s, OFF - half + 2, OFF, -far), at(s, OFF - half - 2, OFF, -far), at(s, OFF / 2, 0, far), at(s, 0, half - 2, far), at(s, 0, 0, far), at(s, BORE + 1.5, 0, FACE + 1)].map(x => +x.toFixed(2))
+  say(g[0] > 0.7 && g[1] > 0.7 && !g[2] && !g[3] && g[4] > 0.7 && !g[5] && !g[6], 'lock: at the far wall, in a corner\'s square, just in and out of it, between it and the middle one, in that, behind the guard; and beside a mouth', g)
+  const r = mulberry32(17), N = 60000, deep = Array.from({ length: 5 }, () => [0, 0])
+  let two = 0, differ = 0
+  for (let i = 0; i < N; i++) {
+    const p = [(r() * 2 - 1) * HALF_DOCK, (r() * 2 - 1) * HALF_DOCK, (r() < 0.5 ? -1 : 1) * (FACE + 0.01 + r() * (DOCK - FACE))], got = BEAMS.map(b => b.out(...p)), k = got.reduce((a, b) => a + b), d = deep[Math.min(4, (Math.abs(p[2]) - FACE) / 12 | 0)]
+    if (got.filter(x => x > 0.004).length > 1) two++
+    if (Math.abs(k - BEAMS.reduce((a, b) => a + b.out(p[0], -p[1], -p[2]), 0)) > 1e-9 || Math.abs(halo(p[0], p[1]) - halo(p[0], -p[1])) > 1e-9) differ++
+    if (k > 0.5) d[0]++
+    d[1]++
+  }
+  g = deep.map(([a, b]) => +(a / b).toFixed(2))
+  say(!two, 'lock: no place is lit by two', { two, of: N })
+  say(!differ && g.every((x, i) => x > 0.08 && x < 0.65 && (!i || x > g[i - 1])), "lock: amber's dock is lit just as cyan's is, more the further from it, and never all of it", { differ, 'by 12 m': g })
 }
 
 {

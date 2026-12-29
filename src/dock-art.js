@@ -1,7 +1,7 @@
 import { tools, cutBox, disc, U } from './station-art.js'
 import { drawFittings } from './chamber-art.js'
 import { PAINT, figure } from './barrel-art.js'
-import { LOCKS } from './locks.js'
+import { LOCKS, W } from './locks.js'
 
 // What AIRLOCK's docks are made of (src/dock.js), painted by station-art.js: armour laid in
 // lapped plates, the rods and the bolts that shut a door as big as a house, shutters, pipes. All of it
@@ -134,10 +134,11 @@ export const noAt = (no, side) => LOCKS.findIndex(([x, y]) => x === LOCKS[no][0]
  * from the middle of what it is on, `way` as chart.js signAt has it.
  *   lock     on the bulkhead's face: the corridors' numbers, by their mouths; x is the world's
  *   inside   on wall `k` of corridor `no`: its number, and the way to one of the gates; x runs to cyan's
- *   dock     a dock's letter, on its great door; x is from the bulkhead
+ *   dock     on a dock's long walls, `no` for the one it is: a letter on its great door (W), and on the others the way to its gate. x is from the bulkhead
  */
 export function marksOn(kind, side, no = 0, k = 0) {
   if (kind === 'lock') return LOCKS.flatMap(([x, y], i) => i < 4 ? [[number(noAt(i, side)), x - Math.sign(x) * 12.8, y, 2.9, 4.4]] : [-1, 1].map(s => [number(4), s * 17.2, 0, 1.8, 2.7]))
   if (kind === 'inside') return k % 2 ? [[number(no), -4.7, 0, 2.0, 3.0], [arrow(0), 4.7, 0, 2.5, 2.4, [1, 0]]] : [[number(no), 4.7, 0, 2.0, 3.0], [arrow(1), -4.7, 0, 2.5, 2.4, [-1, 0]]]
+  if (no !== W) return (no === 1 ? [22.5] : no ? [15, 45] : [30]).map(x => [arrow(side), x, 0, 3.4, 3.3, [1, 0]])
   return side ? [15, 45].map(x => [letter(1), x + 0, 0, 4.6, 7.2]) : [[letter(0), 30, 0, 6.6, 10.4]]
 }

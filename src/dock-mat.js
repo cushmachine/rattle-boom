@@ -3,7 +3,7 @@ import { VERT } from './yard-mat.js'
 import { roomFrag } from './room-mat.js'
 import { byMatter, v3 } from './barrel-mat.js'
 import { CYAN, AMBER } from './world.js'
-import { AIR, AIRY, BORE, CHAMFER, DARK, DEEP, EDGE, FACE, FADE, GUARD, HALO, L, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICK, THICKER, WASH, WITHIN } from './locks.js'
+import { AIR, AIRY, BACK, BORE, CHAMFER, DARK, DEEP, EDGE, FACE, FADE, GUARD, HALO, L, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICK, THICKER, WASH, WITHIN } from './locks.js'
 
 // How AIRLOCK's docks are lit (src/dock.js): by the lock between them (src/locks.js), five square
 // beams to a bay and what shines on its own armour, and next to nothing else. It is worked out here,
@@ -117,7 +117,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
   }
   e += mix(uEdge, uLit, smoothstep(0.02, 0.4, halo_)) * halo_ * ao * (0.55 + 0.45 * dot(n, g));
   // What the far wall sends back up the bay, on what looks that way: it is how the lock's own armour has a shape.
-  e += dark() * ao * (0.62 + 0.42 * max(n.z * side, 0.0) + 0.16 * n.y * n.y + 0.22 * nv);
+  e += ao * (dark() * (0.62 + 0.30 * max(n.z * side, 0.0) + 0.16 * n.y * n.y + 0.22 * nv) + ${v3(BACK)} * max(n.z * side, 0.0));
   spec += dark() * F * (0.30 + 0.75 * away3) * (1.0 - 0.5 * rough);
   float near_ = abs(p.z) - ${n2(L - 52)};
   if (near_ > 0.0) { // a gate lights its own bay
@@ -168,7 +168,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
 /** Everything the docks are built of, or with `paint` the marks on it. `cubes`: how many throw a shadow. */
 export function dockMaterial(uniforms, cubes, paint = false) {
   const mat = new THREE.ShaderMaterial({
-    vertexShader: VERT, fragmentShader: frag(cubes), uniforms, defines: { [paint ? 'ST_STENCIL' : 'ST_WALL']: 1, ST_WEAR: 'vec2(dot(vW, normalize(vT)), dot(vW, normalize(vB))) * 0.83' },
+    vertexShader: VERT, fragmentShader: frag(cubes), uniforms, defines: { [paint ? 'ST_STENCIL' : 'ST_WALL']: 1, ST_WEAR: 'vec2(dot(vW, normalize(vT)), dot(vW, normalize(vB))) * 0.11' },
     ...paint && { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 },
   })
   mat.station = uniforms // where Station.bake puts the art

@@ -9,14 +9,15 @@
 // then to a map that leaves it bare, came back to DEEP with nothing to say
 // whether it was in the sun (2026-12-26). On both looks, plain and CYAN:
 //
-//   sun      DEEP, airlock, DEEP, lattice, DEEP: your own body, drawn in the sun and
-//            out of it, is as bright each time as it was the first; and LATTICE, airlock,
-//            LATTICE, torus, LATTICE, DEEP, LATTICE; and BIG STAR, airlock, BIG STAR, deep,
-//            BIG STAR, torus, BIG STAR, by its core; and CORNER, airlock, CORNER, bigstar, CORNER, by its lamps;
-//            and LANE, airlock, LANE, corner, LANE, by its slots
+//   sun      DEEP, bare, DEEP, lattice, DEEP: your own body, drawn in the sun and
+//            out of it, is as bright each time as it was the first; and LATTICE, bare,
+//            LATTICE, torus, LATTICE, DEEP, LATTICE; and BIG STAR, bare, BIG STAR, deep,
+//            BIG STAR, torus, BIG STAR, by its core; and CORNER, bare, CORNER, bigstar, CORNER, by its lamps;
+//            and LANE, bare, LANE, corner, LANE, by its slots; and AIRLOCK, bare, AIRLOCK, lane, AIRLOCK, by its beams
 //   corpse   and one thrown on the last visit goes by its own light, not yours
-//   bare     on airlock a plain suit is on the program three gives an untouched one
-//   shine    TORUS, blocks, TORUS, airlock, TORUS (high): as bright as at first, with the reflection
+//   bare     where nothing is dressed and no shade falls a plain suit is on the program three gives an untouched one. No map is so on
+//            the high look any more, so the arena called `bare` here is AIRLOCK told not to dress (MAPS, in the page: nothing in the game asks for it)
+//   shine    TORUS, blocks, TORUS, bare, TORUS (high): as bright as at first, with the reflection
 //            of the TORUS that is up and not of the one that is gone
 //   late     a body whose guns have not come yet is lit like anybody else
 //
@@ -48,7 +49,7 @@ async function open(map, gfx, door) {
       mesh.position.set(0, 230, 0); mesh.quaternion.identity()
       c.clearViewOffset(); c.position.set(0, 230.2, 4); c.up.set(0, 1, 0); c.lookAt(0, 230, 0); c.layers.enable(1); c.updateMatrixWorld()
       if (light) { light.uniforms.uReach.value = sun; light.uniforms.uNear.value.fill(0) } // no neon, wherever it spawned
-      // BIG STAR's light is a place, as CORNER's and LANE's are, and each stretch of them has its own reflection: neither may hang on where you spawned.
+      // BIG STAR's light is a place, as CORNER's, LANE's and AIRLOCK's are, and each stretch of them has its own reflection: neither may hang on where you spawned.
       const kit = globalThis.__suit(mesh).kit, near = BR.world.shade?.lights && { at: [...light.uniforms.uSunAt.value], env: kit.uShine.value }
       if (near) { light.uniforms.uSunAt.value = [0, 0, 1]; if (BR.world.station) kit.uShine.value = BR.world.station.probes[0].env }
       const draw = seen => { mesh.visible = seen; mesh.updateMatrixWorld(true); BR.composer().render(); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px }
@@ -69,11 +70,19 @@ async function open(map, gfx, door) {
   return page
 }
 const dye = (page, team) => team && page.evaluate(async t => { (await import('/src/avatar.js')).wear(BR.player, { name: t }) }, team)
-const go = async (page, map) => { await page.evaluate(m => __set(m, 7, BR.modeKey), map); await page.waitForTimeout(700) }
+const go = async (page, map) => {
+  await page.evaluate(async m => {
+    const { airlock } = (await import('/src/maps.js')).MAPS, bare = m === 'bare'
+    airlock.dock = !bare
+    try { __set(bare ? 'airlock' : m, bare ? 8 : 7, BR.modeKey) } finally { airlock.dock = true }
+    if (bare && (BR.world.station || BR.world.shade)) throw new Error('the bare arena is dressed')
+  }, map)
+  await page.waitForTimeout(700)
+}
 const near = (a, b, by = 0.02) => Math.abs(a - b) <= by * Math.max(a, b) + 1
 
 for (const gfx of ['high', 'low']) {
-  for (const [home, away] of [['deep', ['airlock', 'lattice']], ['lattice', ['airlock', 'torus', 'deep']], ['bigstar', ['airlock', 'deep', 'torus']], ['corner', ['airlock', 'bigstar']], ['lane', ['airlock', 'corner']]]) for (const team of [null, 'CYAN']) {
+  for (const [home, away] of [['deep', ['bare', 'lattice']], ['lattice', ['bare', 'torus', 'deep']], ['bigstar', ['bare', 'deep', 'torus']], ['corner', ['bare', 'bigstar']], ['lane', ['bare', 'corner']], ['airlock', ['bare', 'lane']]]) for (const team of [null, 'CYAN']) {
     const HOME = home.toUpperCase(), who = `${HOME}, ${gfx}, ${team ?? 'plain'}`
     const page = await open(home, gfx)
     await dye(page, team)
@@ -87,7 +96,7 @@ for (const gfx of ['high', 'low']) {
       await go(page, home)
       seen.push(await look())
     }
-    const [[sun, dark]] = seen, by = home === 'bigstar' || home === 'corner' || home === 'lane' ? 0.05 : 0.02 // its reflection is of a room with moving gates in it, taken anew each time
+    const [[sun, dark]] = seen, by = ['bigstar', 'corner', 'lane', 'airlock'].includes(home) ? 0.05 : 0.02 // its reflection is of a room with moving gates in it, taken anew each time
     say(sun > 1.4 * dark && dark > 0 && seen.every(([s, d]) => near(s, sun, by) && near(d, dark, by)), `sun (${who}): in it and out of it, each time ${HOME} is up`, seen)
     if (!team) say(bare, `bare (${who}): a suit with nothing on is on three's own program`, bare)
     const corpse = await page.evaluate(() => {
@@ -125,7 +134,7 @@ for (const team of [null, 'CYAN']) {
     return { bright: __bright(BR.player.mesh, null, 1), up: BR.world.station.envs.has(live.uShine?.value) }
   })
   const seen = [await look()]
-  for (const m of ['blocks', 'airlock']) { await go(page, m); await go(page, 'torus'); seen.push(await look()) }
+  for (const m of ['blocks', 'bare']) { await go(page, m); await go(page, 'torus'); seen.push(await look()) }
   say(seen.every(s => s.up && near(s.bright, seen[0].bright)), `shine (high, ${team ?? 'plain'}): as at first, each time TORUS is up`, seen)
   await page.close()
 }

@@ -115,7 +115,7 @@ export class Dock extends Closed {
       f.part('jaw', c(D.bolt, D.out, 1), { tone: 1.5, ...o })
       f.full.push({ a: at(D.bolt, k), b: at(D.out, k), w: 2.8 })
       f.hoop('band', m, D.lip, SEAM.r - SEAM.w - D.lip, 1, { tone: 1.2 }, 72, arc)
-      f.moat(m, SEAM.r, SEAM.w, arc[0], arc[0] + arc[1] * 2 * Math.PI, { deep: 0.7, pitch: 1.45, fin: 0.2, glow: 1, lamp: 2 })
+      f.moat(m, SEAM.r, SEAM.w, arc[0], arc[0] + arc[1] * 2 * Math.PI, { deep: 0.25, pitch: 1.45, fin: 0.2, glow: 1, lamp: 2 })
       f.hoop('band', m, SEAM.r + SEAM.w, D.ring - SEAM.r - SEAM.w, 1, { tone: 1.35 }, 72, arc)
       f.hoop('keel', m, D.ring, 1.3, 1, { tone: 0.9 }, 72, arc)
       yield
@@ -157,7 +157,9 @@ export class Dock extends Closed {
   _frame(f, u, v0, v1, side) {
     const lean = side ? 5 : 0, at = v => [u + lean * (Math.abs(v) / W - 0.5) * 2, v], bent = side && v0 < 0 && v1 > 0
     if (bent) { const x = at(0)[0]; f.rect('jaw', x - 2.3, -4.6, x + 2.3, 4.6, { h: UP, tone: 1.1, turn: 1 }); f.fill(x - 2.3, -4.6, x + 2.3, 4.6) }
-    for (const [a, b] of bent ? [[v0, -5.1], [5.1, v1]] : [[v0, v1]]) f.rib(at(a), at(b), 0.6, 1.3, { deep: 0.9, pitch: 2.1, fin: 0.3 }, 1.2)
+    // Lit for a stretch at its middle, or at the end toward that, in its side's colour.
+    for (const [a, b, lit] of bent ? [[v0, -9], [-9, -5.1, 1], [5.1, 9, 1], [9, v1]] : v0 < 0 && v1 > 0 ? [[v0, -4], [-4, 4, 1], [4, v1]] : v0 > 0 ? [[v0, v0 + 5, 1], [v0 + 5, v1]] : [[v0, v1 - 5], [v1 - 5, v1, 1]]) f.trench(at(a), at(b), 0.6, 0.6, lit ? { deep: 0.3, pitch: 1.6, glow: 0.8 } : { deep: 0.9, pitch: 2.1, fin: 0.3 })
+    for (const [a, b] of bent ? [[v0, -5.1], [5.1, v1]] : [[v0, v1]]) for (const s of [-1, 1]) f.run('band', at(s < 0 ? b : a), at(s < 0 ? a : b), 0.6, 1.3, { tone: 1.2 })
   }
 
   /** The wall with the great door in it, and the dock's letter on that. */
@@ -167,7 +169,7 @@ export class Dock extends Closed {
       f.run('band', [u0 - 2.2, s * h], [u1 + 2.2, s * h], s < 0 ? -2.2 : 0, 2.2, { tone: 1.3 })
       f.run('band', [s < 0 ? u0 : u1, -h], [s < 0 ? u0 : u1, h], s < 0 ? 0 : -2.2, 2.2, { tone: 1.3 })
     }
-    this._marks(f, marksOn('dock', side))
+    this._marks(f, marksOn('dock', side, W))
     if (side) f.trench([30, -h], [30, h], 0.7, 0.7, { deep: 1.1, pitch: 2.0, fin: 0.3 })
     else for (const s of [-1, 1]) for (let i = 0; i < 6; i++) f.rect('shutter', u0 + (i % 2) * 21, s > 0 ? 13 + (i >> 1) * 11 / 3 : -h + (i >> 1) * 11 / 3, u0 + (i % 2 + 1) * 21, s > 0 ? 13 + ((i >> 1) + 1) * 11 / 3 : -h + ((i >> 1) + 1) * 11 / 3, { h: UP, tone: 0.95, turn: 0 })
     if (!side) for (const s of [-1, 1]) f.fill(u0, s > 0 ? 13 : -h, u1, s > 0 ? h : -13)
@@ -176,6 +178,7 @@ export class Dock extends Closed {
 
   /** Fuel: lines from the far end up to the lock, and what they are shut off by. */
   _lines(f, side) {
+    this._marks(f, marksOn('dock', side, -W))
     for (const v of [-17, 17]) {
       f.run('pipe', [2, v], [58, v], -1.4, 2.8, { tone: 1.6 })
       if (!side) for (const u of [18, 42]) { f.well([u, v + (v < 0 ? 8.5 : -8.5)], 4.2, 3); f.hoop('band', [u, v + (v < 0 ? 8.5 : -8.5)], 4.2, 1.3, 8, { tone: 1.25 }, 40) }
@@ -186,6 +189,7 @@ export class Dock extends Closed {
 
   /** The crane's rails, and the clamps a ship is held by. */
   _rails(f, side) {
+    this._marks(f, marksOn('dock', side, 0))
     for (const v of [-14, 14]) {
       f.trench([1, v], [LONG - 1, v], 1.3, 1.3, { deep: 1.0, pitch: 2.0, fin: 0.5 })
       for (const s of [-1, 1]) f.run('rod', [1, v], [LONG - 1, v], s < 0 ? -2.9 : 1.3, 1.6, { tone: 1.1 })
@@ -196,6 +200,7 @@ export class Dock extends Closed {
 
   /** The gantry's ribs, right across. */
   _gantry(f, side) {
+    this._marks(f, marksOn('dock', side, 1))
     for (const u of [15, 30, 45]) this._frame(f, u, -W + RIM, W - RIM, side)
     f.plates([0, -W], [5, 6], [LONG / 5, 2 * W / 6])
   }

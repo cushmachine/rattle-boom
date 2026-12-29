@@ -6,7 +6,7 @@ import { turned } from './closed.js'
 import { DOCK_ART, FIRST, NUMBERS, marksOn } from './dock-art.js'
 import { DOOR, STEP } from './dock.js'
 import { asked, facesOf, honest, pack, throwOn } from './thrown.js'
-import { AIRY, ARMOUR, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HULL, INSIDE, L, LAMP, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICKER, W, WASH, WITHIN, gain, halo, inside, lane, shows, source } from './locks.js'
+import { AIRY, ARMOUR, BACK, BORE, CARGO, CHAMFER, DARK, DEEP, EDGE, FACE, HULL, INSIDE, L, LAMP, LIT, LOCKS, MATTER, OFF, RAKE, RINGS, SEAM, SIZE, THICKER, W, WASH, WITHIN, gain, halo, inside, lane, shows, source } from './locks.js'
 
 // AIRLOCK on the low look: the same docks as src/dock.js, lit by the same lock, for next to nothing. Its
 // beams never move, so they are painted once on a chart (thrown.js); the shapes are flat pieces laid over that
@@ -25,7 +25,7 @@ const held = c => { const k = 1 + Math.max(0.2126 * c[0] + 0.7152 * c[1] + 0.072
 
 /** The light on plate at p facing n, with s of a beam, by the same sums as the shader's; `what` it is of. */
 function lit(gate, ends, p, n, s, what) {
-  const [dim, sunned] = MATTER[what], side = p.z < 0 ? -1 : 1, k = AMBIENT * (0.76 + 0.42 * Math.max(n.z * side, 0) + 0.16 * n.y * n.y), e = DARK.map((x, i) => x * k * dim[i])
+  const [dim, sunned] = MATTER[what], side = p.z < 0 ? -1 : 1, back = Math.max(n.z * side, 0), k = AMBIENT * (0.76 + 0.30 * back + 0.16 * n.y * n.y), e = DARK.map((x, i) => x * k * dim[i] + BACK[i] * back * AMBIENT)
   if (what === INSIDE) { const f = LIGHT * WITHIN * 0.8 * inside(p.z); LIT.forEach((x, i) => { e[i] += x * sunned[i] * f }); return e }
   if (s > 0) {
     const [x, y, z] = source(lane(p.x, p.y), p.z), a = x - p.x, b = y - p.y, c = z - p.z, cos = (a * n.x + b * n.y + c * n.z) / Math.hypot(a, b, c)
@@ -134,26 +134,27 @@ export function* dressLow(world) {
   // The docks' long walls, each as it is on high; u is from the middle of the wall there, so what is counted from the bulkhead is 30 less.
   what = HULL
   const H = (L - FACE) / 2, M = -(FACE + L) / 2
-  const frame = (c, u, v0, v1, side) => { const lean = side ? 5 : 0, at = v => [u - H + lean * (Math.abs(v) / W - 0.5) * 2, v], bent = side && v0 < 0 && v1 > 0; for (const [a, b] of bent ? [[v0, -5.1], [5.1, v1]] : [[v0, v1]]) rib(c, at(a), at(b), 0.6, 1.3); if (bent) { const x = at(0)[0]; box(on, c, x - 2.3, -4.6, x + 2.3, 4.6, FRAME); for (const e of [-1, 1]) on.disc(c, x, e * 1.9, 0.45, DARKER) } }
+  const frame = (c, u, v0, v1, side) => { const lean = side ? 5 : 0, at = v => [u - H + lean * (Math.abs(v) / W - 0.5) * 2, v], bent = side && v0 < 0 && v1 > 0; for (const [a, b] of bent ? [[v0, -5.1], [5.1, v1]] : [[v0, v1]]) rib(c, at(a), at(b), 0.6, 1.3); for (const [a, b] of bent ? [[-9, -5.1], [5.1, 9]] : v0 < 0 && v1 > 0 ? [[-4, 4]] : v0 > 0 ? [[v0, v0 + 5]] : [[v1 - 5, v1]]) { const m = Math.round((b - a) / 1.6); for (let i = 0; i < m; i++) { const q = e => at(a + (b - a) * (i + 0.5 + e * 0.42) / m); glow[side].poly(c, [[q(-1)[0] - 0.15, q(-1)[1]], [q(-1)[0] + 0.15, q(-1)[1]], [q(1)[0] + 0.15, q(1)[1]], [q(1)[0] - 0.15, q(1)[1]]], [0.8, 0.8, 0.8]) } } if (bent) { const x = at(0)[0]; box(on, c, x - 2.3, -4.6, x + 2.3, 4.6, FRAME); for (const e of [-1, 1]) on.disc(c, x, e * 1.9, 0.45, DARKER) } }
   both((t, side) => {
     const wall = (o, v, n, lay) => put(t(o), t(neg(Z)), t(v), t(n), H, W, 3, c => { rect(c, -H, -W, H, W); lay(c) })
     wall(V(W, 0, M), Y, neg(X), c => {
       for (const s of [-1, 1]) { box(on, c, -23.2, s * 24, 23.2, s * 26.2, FRAME); box(on, c, s * 21, -24, s * 23.2, 24, FRAME) }
       if (side) { box(on, c, -0.7, -24, 0.7, 24, DARKER) } else for (const s of [-1, 1]) for (let i = 0; i < 9; i++) box(on, c, -21, s * (13 + i * 11 / 9), 21, s * (13 + (i + 0.72) * 11 / 9), MIDDLE)
-      marks(c, marksOn('dock', side), H)
+      marks(c, marksOn('dock', side, W), H)
     })
     wall(V(-W, 0, M), Y, X, c => {
       for (const v of [-17, 17]) {
         box(on, c, 2 - H, v - 1.4, 58 - H, v + 1.4, DARKER); box(on, c, 2 - H, v - 1.1, 58 - H, v + 0.2, FRAME); box(on, c, 2 - H, v + 0.45, 58 - H, v + 1.15, RAIL)
         if (!side) for (const u of [18, 42]) { const y = v + (v < 0 ? 8.5 : -8.5); on.disc(c, u - H, y, 5.5, FRAME); on.disc(c, u - H, y, 4.2, DARKER); for (let i = -2; i < 3; i++) on.box(c, u - H, y + i * 1.4, Math.sqrt(17.6 - (i * 1.4) ** 2), 0.09, MIDDLE) }
       }
-      frame(c, 30, -W, -19, side); frame(c, 30, 19, W, side)
+      frame(c, 30, -W, -19, side); frame(c, 30, 19, W, side); marks(c, marksOn('dock', side, -W), H)
     })
     wall(V(0, -W, M), X, Y, c => {
       for (const v of [-14, 14]) { box(on, c, 1 - H, v - 2.9, H - 1, v + 2.9, RAIL); box(on, c, 1 - H, v - 1.3, H - 1, v + 1.3, DARKER); for (let u = 2; u < 59; u += 2) box(on, c, u - H - 0.25, v - 1.3, u - H + 0.25, v + 1.3, MIDDLE) }
       for (const u of [15, 45]) for (const s of [-1, 1]) { box(on, c, u - H - 2.3, s * 6 - 4.6, u - H + 2.3, s * 6 + 4.6, FRAME); for (const e of [-1, 1]) on.disc(c, u - H, s * 6 + e * 1.9, 0.45, DARKER) }
+      marks(c, marksOn('dock', side, 0), H)
     })
-    wall(V(0, W, M), X, neg(Y), c => { for (const u of [15, 30, 45]) frame(c, u, -W, W, side) })
+    wall(V(0, W, M), X, neg(Y), c => { for (const u of [15, 30, 45]) frame(c, u, -W, W, side); marks(c, marksOn('dock', side, 1), H) })
     put(t(V(0, 0, -L)), t(X), t(Y), t(Z), W, W, 3, c => {
       rect(c, -W, -W, W, W)
       const [a, b] = [gate.w / 2 + 3.2, gate.h / 2 + 3.2]

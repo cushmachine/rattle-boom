@@ -24,10 +24,12 @@ export const SEAM = { r: 25, w: 0.5, bolts: 12 }
 export const GUARD = { at: 52, h: 5.5 }
 
 // What it gives, linear. LIT in it, EDGE where it gives out, DARK out of it, LAMP the tubes themselves.
-export const LIT = [1.17, 1.90, 0.42], EDGE = [0.40, 1.75, 0.02], DARK = [0.186, 0.124, 0.268], LAMP = 0xc4ff48
+export const LIT = [1.17, 1.90, 0.42], EDGE = [0.40, 1.75, 0.02], DARK = [0.176, 0.126, 0.250], LAMP = 0xc4ff48
+/** What the lit far wall sends back up a dock: on what looks that way, the lock's own face before all, it takes the plum out of the dark and leaves gunmetal. */
+export const BACK = [0.022, 0.062, 0.015]
 /** What things are made of, as [how it takes the dark, how it takes the light]: the bays' plate, the bulkhead's armour, the cargo, the inside of the corridors. */
 export const HULL = 0, ARMOUR = 1, CARGO = 2, INSIDE = 3
-export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.25, 1.2, 1.05], [1, 1, 1]], [[1.35, 1.3, 1.1], [0.80, 0.78, 0.84]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
+export const MATTER = [[[1, 1, 1], [1, 1, 1]], [[1.12, 1.16, 1.02], [1, 1, 1]], [[1.28, 1.34, 1.12], [0.80, 0.78, 0.84]], [[1, 1, 1], [1.20, 1.10, 1.45]]]
 /** Of a gate's light, cyan's and amber's, on its own bay: amber thin over grey is brown. */
 export const WASH = [0.74, 0.40]
 /** It glances along the four long walls, and there it would be faint: this much of a cosine, for plate. */
