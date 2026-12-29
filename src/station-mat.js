@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DIES, ENDS, NEAR, PANEL, STANDS } from './bars.js'
 
 // How the station's surfaces are lit (src/station.js): three's own standard
 // material, with four things put in by hand.
@@ -63,11 +64,10 @@ const NEON = /* glsl */ `
 uniform vec3 uNeon;
 // c: where, across the tube. n: which way it faces, across the tube. The bars
 // stand a hand proud of the corner, which is what lets one light the wall it is on.
-// (Past a few metres it dies faster than a line of light should: at the honest
-// rate four bars washed the whole tube one flat cyan.)
-float stBar(vec2 n, vec2 d) { float q = dot(d, d); return max(dot(n, d), 0.0) / ((q + 0.03) * (1.0 + q * 0.035)); }
+// The numbers are bars.js's, which the pilots are lit by too.
+float stBar(vec2 n, vec2 d) { float q = dot(d, d); return max(dot(n, d), 0.0) / ((q + ${NEAR}) * (1.0 + q * ${DIES})); }
 float stNeon(vec2 c, vec2 n, vec3 box) {
-  vec2 a = vec2(box.x + 0.26, box.y - 0.26); float b = box.z - 0.26, e = 0.0;
+  vec2 a = vec2(box.x + ${STANDS}, box.y - ${STANDS}); float b = box.z - ${STANDS}, e = 0.0;
   vec2 d;
   d = vec2(a.x, b) - c;  e += stBar(n, d);
   d = vec2(a.x, -b) - c; e += stBar(n, d);
@@ -270,7 +270,7 @@ vec3 wN = inverseTransformDirection(geometryNormal, viewMatrix);
   irradiance += uNeon * 0.20 / (s * s * 2.2 + 0.32);
   vec2 q = abs(vLoc.zw) - uAccentBox;                   // the band or the gate let into this stretch
   float a = length(max(q, 0.0));
-  irradiance += uAccent * (1.5 / (a * a * 0.8 + 0.9) * smoothstep(16.0, 2.0, a) + vVar.z);
+  irradiance += uAccent * (${PANEL[0]} / (a * a * ${PANEL[1]} + ${PANEL[2]}) * smoothstep(${ENDS[0]}.0, ${ENDS[1]}.0, a) + vVar.z);
 }
 #endif
 #ifdef ST_ROCK

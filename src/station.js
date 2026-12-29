@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mulberry32 } from './rng.js'
+import { ACCENT, NEON } from './bars.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { stationMaterial, tubeMaterial, shared, HAZE } from './station-mat.js'
 import { stationArt, WHEEL_ART, MODULES, SHEET, STONE } from './station-art.js'
@@ -406,7 +407,8 @@ export class Wheel extends Station {
       this.probes.push({ pos: V(Math.cos(th) * R, 0, Math.sin(th) * R), tube: new THREE.Vector4(d.ci, d.Ri, d.S, i % 2 ? 2 : 1), mats: [], env: null })
     }
     this.wears.uAmber.set(Math.cos(d.gate + Math.PI), Math.sin(d.gate + Math.PI))
-    this.wears.uNeon = new THREE.Color(CYAN).lerp(_c.set(0xffffff), 0.12).multiplyScalar(9)
+    Object.assign(this.wears, { uMark: 4, uPlanetAt: V(0, 0, 0), uNebulaAt: V(0, 0, 0) }) // DEEP's two, and neither is here
+    this.wears.uNeon = new THREE.Color(CYAN).lerp(_c.set(0xffffff), 0.12).multiplyScalar(NEON)
   }
 
   // ------------------------------------------------------------------ the room
@@ -647,7 +649,7 @@ export class Wheel extends Station {
     }
     for (const [i, p] of this.probes.entries()) {
       p.accent ??= { color: new THREE.Color(0), box: new THREE.Vector2(0, 0) }
-      add(this.sheets[i], this._mat('WALL', p, { uAccent: { value: p.accent.color.clone().multiplyScalar(4) }, uAccentBox: { value: p.accent.box } }))
+      add(this.sheets[i], this._mat('WALL', p, { uAccent: { value: p.accent.color.clone().multiplyScalar(ACCENT) }, uAccentBox: { value: p.accent.box } }))
       if (i < 8) {
         const glass = this._mat('GLASS', p, {}, { color: 0x000000, roughness: 0.1, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
         this.moving.push(add(this.panes[i], glass))
