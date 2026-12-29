@@ -3,19 +3,22 @@ import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
 import { Shade } from './shade.js'
-import { Wheel } from './station.js'
+import { Wheel, fieldMaterial } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
 import { Chamber } from './chamber.js'
 import { Metro } from './metro.js'
 import { Barrel } from './barrel.js'
+import { Dock } from './dock.js'
 import { dressLow } from './chamber-low.js'
 import { dressLow as dressMetro } from './metro-low.js'
 import { dressLow as dressBarrel } from './barrel-low.js'
+import { dressLow as dressDock } from './dock-low.js'
 import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
+import { BEAMS } from './locks.js'
 import { layout, DIST } from './deep-sky.js'
 
 // Cold rock, so the orange player reads against it. Five is enough variety
@@ -81,14 +84,14 @@ export class World {
     this.ray = new THREE.Raycaster()
     this.cells = []          // the room's free space, a union of boxes; none on DEEP
     this.sky = null          // DEEP: { sun, planet, nebula } directions (World._space)
-    this.blocks = []         // DEEP, LATTICE, BIG STAR and CORNER: { c, h, q }, the rocks as boxes: middle, half side, how each lies
+    this.blocks = []         // DEEP, LATTICE, BIG STAR, CORNER, LANE and AIRLOCK: { c, h, q }, the rocks as boxes: middle, half side, how each lies
     this.beams = []          // LATTICE: { c, h }, its girders: middle and half sides. LANE: { c, h, q, lean }, what its stones are, for their shadows
     this.lamps = []          // LATTICE: its neon and its hub, for the shade: tubes (shade.js)
-    this.shade = null        // DEEP, LATTICE, BIG STAR and CORNER: what falls on a body there (shade.js), on either look
+    this.shade = null        // the same maps': what falls on a body there (shade.js), on either look
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
-    this.station = null      // TORUS, BLOCKS, DEEP, LATTICE, BIG STAR and CORNER on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js)
-    this.carry = null        // CORNER on low: told each frame of the lamp you carry (metro-low.js), which its unlit walls cannot see
+    this.station = null      // on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js, barrel.js, dock.js)
+    this.carry = null        // CORNER, LANE and AIRLOCK on low: told each frame of the lamp you carry (metro-low.js, barrel-low.js, dock-low.js), which their unlit walls cannot see
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -130,6 +133,10 @@ export class World {
       this.shade = this._barrelShade()
       if (!this.station) yield* dressBarrel(this)
     }
+    else if (CFG.dock) {
+      this.shade = this._dockShade()
+      if (!this.station) yield* dressDock(this)
+    }
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
       this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
@@ -162,7 +169,12 @@ export class World {
     const [x, y, z] = MIRROR.at, [{ w, h }] = this.gates
     return new Shade({ lights: [{ c: { x, y, z }, out: through }], blocks: this.casters(), gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.13, 1.17, 1.15] })
   }
-  /** All that throws a shadow there, as boxes: the stones' (addStone), the cubes, and the coils. */
+  /** AIRLOCK's: the beams out of the lock's five corridors (locks.js), past the cargo. */
+  _dockShade() {
+    const [{ w, h }] = this.gates
+    return new Shade({ lights: BEAMS, blocks: this.blocks, gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: 0.12, plate: 1, day: [1.68, 1.78, 1.50] })
+  }
+  /** All that throws a shadow on LANE, as boxes: the stones' (addStone), the cubes, and the coils. */
   casters() {
     const V = (x, y, z) => new THREE.Vector3(x, y, z), m = BORE - RIB.deep / 2, d = RIB.deep / 2
     return [...this.beams, ...this.blocks, ...RIBS.flatMap(r => [-r, r]).flatMap(z => [-1, 1].flatMap(s => [{ c: V(s * m, 0, z), h: V(d, BORE, RIB.half) }, { c: V(0, s * m, z), h: V(BORE, d, RIB.half) }]))]
@@ -249,7 +261,7 @@ export class World {
     if (CFG.room === 'torus') return yield* this._wheel()
     if (CFG.room === 'lattice') return yield* this._lattice()
     if (CFG.barrel) this._starfield() // through its slots
-    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : CFG.barrel ? new Barrel(this) : null
+    const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : CFG.barrel ? new Barrel(this) : CFG.dock ? new Dock(this) : null
     const mat = st ? st.hidden : roomMaterial()
 
     // One mesh per flat connected piece of wall, not per box face and not one
@@ -285,7 +297,7 @@ export class World {
 
     if (st) yield* st.build(outline)
     else if (CFG.chamber) for (const e of [-1, 1]) this._bars(outline.filter(([a, b]) => a.z === b.z && a.z * e > 0), 0.4, e < 0 ? CYAN : AMBER) // round each gate's wall, in its colour
-    else if (!CFG.metro && !CFG.barrel) this._neon(outline)
+    else if (!CFG.metro && !CFG.barrel && !CFG.dock) this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -350,11 +362,11 @@ export class World {
       g.position.copy(pos)
       g.quaternion.setFromUnitVectors(Z, normal)
 
-      // LANE's bars are thinner and further in, where the dressed gate's light is: its back stones stand right beside it.
-      const B = CFG.barrel ? 1.04 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : [W / 2, T / 2]
+      // LANE's and AIRLOCK's bars are thinner and further in, where the dressed gate's light is.
+      const B = CFG.barrel ? 1.04 : CFG.dock ? 1.6 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : CFG.dock ? [W / 2 - 1.7, T / 2 - 1.7] : [W / 2, T / 2]
       g.add(new THREE.Mesh(
         new THREE.PlaneGeometry(2 * X, 2 * Y),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false })
+        CFG.dock ? fieldMaterial(color, X, Y, true) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false }) // AIRLOCK's is the dressed one's, two metres to a unit
       ))
 
       // Four bars, so it reads as a doorway rather than a poster. The two along it
@@ -801,7 +813,7 @@ export class World {
     const edgeMat = new THREE.LineBasicMaterial({
       color: 0x8fd2ec, transparent: true, opacity: 0.22, fog: false,
     })
-    if (CFG.chamber || CFG.metro || CFG.barrel) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
+    if (CFG.chamber || CFG.metro || CFG.barrel || CFG.dock) { edgeMat.color.set(0x86a6c0); edgeMat.opacity = 0.14 }
     this._rockMat = rockMat // the sniper stones (_stones) are the same stone
     this._edgeMat = edgeMat
 
@@ -846,7 +858,7 @@ export class World {
         mesh.add(wire)
       }
 
-      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro || CFG.barrel) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
+      if (CFG.room === 'deep' || CFG.room === 'lattice' || CFG.chamber || CFG.metro || CFG.barrel || CFG.dock) this.blocks.push({ c: mesh.position, h: r, q: turn?.clone() ?? new THREE.Quaternion() })
 
       this.scene.add(mesh)
       this.stars.push(mesh)

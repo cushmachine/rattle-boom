@@ -12,8 +12,10 @@ import { AIR, DARK, EDGE, L, LEAN, LIT, MATTER, PANE, RAKE, SILL, SLOTS, SUN, TA
 
 export const MANY = 10 // boxes a piece can be told of
 const n2 = x => x.toFixed(2), n4 = x => x.toFixed(4)
-/** slots.js MATTER, by which of it a piece says it is (Face `core`): -1, -2, -3. */
-const v3 = c => `vec3(${c.map(n4).join(', ')})`, of = f => MATTER.map(m => v3(f(m))).reduceRight((rest, c, i) => `(vSec.w > ${n2(-1.5 - i)} ? ${c} : ${rest})`)
+export const v3 = c => `vec3(${c.map(n4).join(', ')})`
+/** What a list (slots.js MATTER) has for a piece, by which of it that says it is (Face `core`): -1, -2, -3. */
+export const byMatter = list => f => list.map(m => v3(f(m))).reduceRight((rest, c, i) => `(vSec.w > ${n2(-1.5 - i)} ? ${c} : ${rest})`)
+const of = byMatter(MATTER)
 const ats = [...new Set(SLOTS.map(l => Math.abs(l.at)))], half = at => SLOTS.find(l => l.at === at).half, WIDE = 256 // of the list of who is in whose way
 
 /** slots.js through(), for a shader: how much of the sun the wall lets by to p, its edges px softer. The light in the air has it too. */
@@ -27,6 +29,19 @@ float through(vec3 p, float px) {
   float r = abs(fract(v / ${n2(PANE)} + 0.5) - 0.5) * ${n2(PANE)};
   return smoothstep(-w, w, off * ${n4(1 / Math.sqrt(1 + LEAN * LEAN))}) * (1.0 - smoothstep(-w, w, ${n2(SILL)} - r)) * smoothstep(-w, w, ${n2(TALL)} - abs(v));
 }
+`
+
+/** Fine lines along each plate, for the last of a shader (room-mat.js `air`): AIRLOCK has it too. */
+export const MILLED = /* glsl */ `
+#ifdef ST_WALL
+  if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
+    // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
+    // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
+    float size = log2(1.0 / clamp(max(fine.x, fine.y) * 360.0, 1e-4, 1e4)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
+    float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
+    col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
+  }
+#endif
 `
 
 const FRAG = roomFrag({
@@ -125,17 +140,7 @@ vec3 metal(vec3 p, vec3 n, vec3 g, vec3 c, float bare, float rough, float ao, fl
     neon * vVar.z + dark() * rim_ * 2.2
 #endif
     `,
-  air: `
-#ifdef ST_WALL
-  if (vSec.z < 0.5 && (uZoom < 0.8 || dist < 4.0)) {
-    // Through a scope, or with your cheek to it, how it was milled: fine lines along each plate, whatever the range as fine as the screen shows. Two sizes of
-    // the same grain, one twice the other, and between them as you go: the picture's own small copies keep it from crawling.
-    float size = log2(1.0 / clamp(max(fine.x, fine.y) * 360.0, 1e-4, 1e4)), at = floor(size), k = exp2(at); vec2 lie = vec2(0.22, 1.0) * k;
-    float a = textureGrad(uGrain, vLoc.xy * lie + vVar.w, wx * lie, wy * lie).g, b = textureGrad(uGrain, vLoc.xy * lie * 2.0 + vVar.w, wx * lie * 2.0, wy * lie * 2.0).g;
-    col *= 1.0 + (mix(a, b, size - at) - 0.502) * 0.62 * max(smoothstep(0.8, 0.4, uZoom), smoothstep(4.0, 1.5, dist));
-  }
-#endif
-  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  air: `${MILLED}  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   if (vSec.z < 0.5 || vVar.z == 0.0) col /= 1.0 + max(l - 0.12, 0.0) * 2.0; // plate well under a suit
   col = mix(col, uAir, 1.0 - exp(-min(dist, 400.0) * ${THICKER}));`,
 })

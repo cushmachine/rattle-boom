@@ -1,7 +1,7 @@
 import { SLOPE, SURFACE, NORMAL, BARS } from './station-mat.js'
 
 // How the plate of a closed room is drawn whose light is worked out in the shader:
-// BIG STAR's (chamber-mat.js), CORNER's (metro-mat.js) and LANE's (barrel-mat.js). Each says for itself what
+// BIG STAR's (chamber-mat.js), CORNER's (metro-mat.js), LANE's (barrel-mat.js) and AIRLOCK's (dock-mat.js). Each says for itself what
 // lights a place; what they share is here. The cubes between it and a lamp (past). What is
 // let into a wall (Face.trench, Face.well): it is one flat quad, for nothing may be cut
 // into the walls or stand off them further than a stride, and what is inside it is
@@ -87,6 +87,7 @@ vec4 seams(vec2 q, vec2 cell, float w) {
  *   more    `more`, and `lit`: 1 in the light, 0 out of it
  *   calm    how still plate keeps, if it is not only by lit
  *   near    how far off it is, for what is only seen up close
+ *   grain   how much of the fine grain's own tone it has there, if not all
  *   glow    the last of metal's, for plate
  *   air     col, once all is in
  */
@@ -153,13 +154,13 @@ ${o.well ?? ''}    }
     float near_ = ${o.near ?? 'dist'}, by = smoothstep(12.0, 4.0, near_);
     if (by > 0.0) {
       vec4 gC = textureGrad(uGrain, vLoc.yx * 2.1 + 0.37, wx.yx * 2.1, wy.yx * 2.1);
-      diffuseColor.rgb *= 1.0 + (gC.a - 0.5) * 0.55 * by;
+      diffuseColor.rgb *= 1.0 + (gC.a - 0.5) * 0.55 * by${o.grain ? ' * ' + o.grain : ''};
       roughnessFactor = clamp(roughnessFactor + (gC.b - 0.5) * 0.3 * by, 0.16, 1.0);
       slope += stSlope(gC.rg) * 0.05 * by;
       float at = smoothstep(4.5, 1.5, near_); // your camera's cheek against it
       if (at > 0.0) {
         vec4 gX = textureGrad(uGrain, vLoc.xy * 7.3 + 0.11, wx * 7.3, wy * 7.3);
-        diffuseColor.rgb *= 1.0 + (gX.a - 0.5) * 0.9 * at; slope += stSlope(gX.rg) * 0.09 * at;
+        diffuseColor.rgb *= 1.0 + (gX.a - 0.5) * 0.9 * at${o.grain ? ' * ' + o.grain : ''}; slope += stSlope(gX.rg) * 0.09 * at;
       }
       if (vLoc.z > 0.5) {
         vec4 m = seams(vLoc.xy, vLoc.zw, 0.7 * max(fine.x, fine.y)) * by;

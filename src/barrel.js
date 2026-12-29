@@ -1,14 +1,13 @@
 import * as THREE from 'three'
-import { CFG } from './config.js'
-import { mulberry32 } from './rng.js'
 import { CYAN, AMBER, neonMaterial } from './world.js'
-import { Flat, Station, V } from './station.js'
+import { Flat, V } from './station.js'
+import { Closed, turned } from './closed.js'
 import { Frame } from './yard.js'
 import { axisOf } from './quarry.js'
-import { FITTINGS, Face, Lit, cove } from './face.js'
+import { FITTINGS, cove } from './face.js'
 import { BARREL_ART, FIRST, PARTS, marksOn } from './barrel-art.js'
 import { MANY, THROUGH, barrelMaterial, barrelUniforms, whoTexture } from './barrel-mat.js'
-import { PAPER, signAt } from './chart.js'
+import { PAPER } from './chart.js'
 import { AIR, COIL, GUN, HULL, L, LEAN, LIT, PANE, RIB, RIBS, SILL, SLOTS, SUN, TALL, THICK, W, through } from './slots.js'
 
 // LANE, dressed (the high look, src/gfx.js): the barrel of a railgun in orbit, a mass
@@ -26,7 +25,6 @@ export const RAIL = { slot: 1.5, rail: 1.4 }   // half the slot between the rail
 export const BED = RAIL.slot + RAIL.rail
 export const FRAME = 0.7                       // round a slot
 export const ENDS = 0.6                        // m the fillets take of a wall's edge
-export const turned = v => V(v.x, -v.y, -v.z)
 /** The bays between the coils, from the middle to cyan's gate: metres off the middle, and whether each end is against a coil. */
 export const BAYS = [[0, RIBS[0] - RIB.half, false, true], [RIBS[0] + RIB.half, RIBS[1] - RIB.half, true, true], [RIBS[1] + RIB.half, L, true, false]]
 
@@ -34,7 +32,7 @@ export const BAYS = [[0, RIBS[0] - RIB.half, false, true], [RIBS[0] + RIB.half, 
 const NEARER = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }
 const UNLIT = { quad() {} } // the lines in those fillets are gateLines()
 
-export class Barrel extends Station {
+export class Barrel extends Closed {
   constructor(world) {
     const lit = new THREE.Color(0xf2f6f4)
     super(world, BARREL_ART, { near: 60, far: 620, haze: [AIR, AIR], hemi: new THREE.Color(0x35506a), key: lit, rim: lit, rimLight: 0.5 })
@@ -45,9 +43,6 @@ export class Barrel extends Station {
     this.cubes = []       // { c, h }
   }
 
-  /** The walls wait until it is known what stands in their light (close). */
-  *build() { this._dust() }
-  *gates(gates) { this.doors = gates }
   stone(mesh, h) { this.cubes.push({ c: mesh.position, h }) }
 
   // ---------------------------------------------------------------- its shadows
@@ -99,42 +94,25 @@ export class Barrel extends Station {
       const into = p => { q.copy(p).sub(b.c); if (back) q.applyQuaternion(back); return [q.x, q.y - lean * q.z, q.z] }
       return { c: b.c, h, r: h.length() + Math.abs(lean) * h.z, into, sun: into(sun) }
     })
-    const v = value => ({ value }), black = () => ({ uA: v(null), uB: v(null), uGrain: v(null) })
-    this.light = { ...barrelUniforms(this.doors[0], world.casters()), uCarry: v(new THREE.Vector4()) }
     Object.assign(this, { list: [], lists: new Map() })
-    const make = (kind, paint) => { const m = barrelMaterial({ ...this.light, ...black() }, paint); m.userData.kind = kind; this.mats.push(m); return m }
-    const mat = make('WALL', false), laid = make('WALL', false) // one program: the second is for what lies over the first
-    Object.assign(laid, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
-    const show = (sheet, m, order) => { if (!sheet.pos.length) return; const o = new THREE.Mesh(sheet.geometry(), m); o.position.copy(sheet.middle); o.renderOrder = order; this.scene.add(o) }
-    const who = p => this._who(p)
-    this.stencils = new Lit(V(0, 0, 0), who)
-    /** Pieces of it, dealt the same each time off `key`: `put` is given a Face to lay for each it names. */
-    const sheets = function* (key, middle, order, what, put) {
-      const sheet = new Lit(middle, who), over = new Frame(middle)
-      this.rng = mulberry32(0x1a4e + key)
-      yield* put((o, u, v_, n) => new Face(this, sheet, over, { o, u, v: v_, n, who, core: -1 - what }))
-      show(over, laid, order); yield
-      show(sheet, mat, order + 1); yield
-    }.bind(this)
-    /** The same for both teams: `put(face, side)`, where a face is given as cyan has it. */
-    const both = function* (key, order, at, what, put) { for (const side of [0, 1]) { const t = side ? turned : v_ => v_; yield* sheets(key, t(at), order, what, face => put((o, u, v_, n) => face(t(o), t(u), t(v_), t(n)), side)) } }
+    this._begin(barrelMaterial, barrelUniforms(this.doors[0], world.casters()))
 
     // What hides something goes first, so that a card which shades in order works nothing out twice.
-    for (const [i, slab] of world.stones.entries()) yield* sheets(100 + i % 8, slab.position.clone(), -6, GUN, function* (face) { this._stone(face, slab.userData.frame, i) }.bind(this))
-    for (const [i, { c, h }] of this.cubes.slice(0, this.cubes.length / 2).entries()) yield* both(200 + i, -6, c, GUN, function* (face) { this._cube(face, c, h, i) }.bind(this)) // cyan's; amber's four are those, turned
-    for (const [i, r] of RIBS.entries()) yield* both(300 + i, -4, V(0, 0, -r), COIL, function* (face) { this._coil(face, r, i) }.bind(this))
+    for (const [i, slab] of world.stones.entries()) yield* this.sheets(100 + i % 8, slab.position.clone(), -6, GUN, function* (face) { this._stone(face, slab.userData.frame, i) }.bind(this))
+    for (const [i, { c, h }] of this.cubes.slice(0, this.cubes.length / 2).entries()) yield* this.both(200 + i, -6, c, GUN, function* (face) { this._cube(face, c, h, i) }.bind(this)) // cyan's; amber's four are those, turned
+    for (const [i, r] of RIBS.entries()) yield* this.both(300 + i, -4, V(0, 0, -r), COIL, function* (face) { this._coil(face, r, i) }.bind(this))
     const slotted = (face, ...how) => this._slotted(face(V(W, 0, 0), V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)), ...how), wide = HELD - RIB.half
-    for (const [i, bay] of BAYS.entries()) yield* both(400 + i, -2, V(0, 0, -(bay[0] + bay[1]) / 2), HULL, function* (face, side) { // its four walls
+    for (const [i, bay] of BAYS.entries()) yield* this.both(400 + i, -2, V(0, 0, -(bay[0] + bay[1]) / 2), HULL, function* (face, side) { // its four walls
       const out = V(0, 0, -1)
       this._far(face(V(-W, 0, 0), out, V(0, 1, 0), V(1, 0, 0)), bay, side); yield
       for (const s of [-1, 1]) { this._floor(face(V(0, s * W, 0), out, V(-s, 0, 0), V(0, -s, 0)), bay, side); yield }
       if (i) slotted(face, -bay[1], -bay[0], bay[3] ? wide : ENDS, wide, SLOTS.filter(l => -l.at > bay[0] - 8 && -l.at < bay[1]))
       yield
     }.bind(this))
-    yield* sheets(440, V(0, 0, 0), -2, HULL, function* (face) { slotted(face, -BAYS[0][1], BAYS[0][1], wide, wide, SLOTS.filter(l => Math.abs(l.at) < BAYS[0][1])) }) // the middle one is one wall
-    yield* both(500, -2, V(0, 0, -L), HULL, function* (face, side) { this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side) }.bind(this))
+    yield* this.sheets(440, V(0, 0, 0), -2, HULL, function* (face) { slotted(face, -BAYS[0][1], BAYS[0][1], wide, wide, SLOTS.filter(l => Math.abs(l.at) < BAYS[0][1])) }) // the middle one is one wall
+    yield* this.both(500, -2, V(0, 0, -L), HULL, function* (face, side) { this._gateWall(face(V(0, 0, -L), V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)), side) }.bind(this))
     const fillets = new Frame(V(0, 0, 0))
-    yield* this._coves(fillets); show(fillets, mat, -2)
+    yield* this._coves(fillets); this._show(fillets, this.mat, -2)
     this.scene.add(...gateLines())
     yield
     yield
@@ -142,7 +120,7 @@ export class Barrel extends Station {
     this.moving.push(...seen)
     this.scene.add(...seen, net())
     yield
-    this.scene.add(new THREE.Mesh(this.stencils.geometry(), make('STENCIL', true)))
+    this.scene.add(new THREE.Mesh(this.stencils.geometry(), this.make('STENCIL', true)))
     this.light.uWho.value = whoTexture(this.list)
     this.targets.push(this.light.uBox.value, this.light.uWho.value) // to be freed with them
     this.stencils = this.casters = this.lists = this.list = null
@@ -226,15 +204,6 @@ export class Barrel extends Station {
 
   _reveal(f, c) {
     for (const [pts, n] of reveal(c.map(p => f.at(...p)))) f.sheet.plain(pts, n, () => ({ sec: [-1, 0, 0, -1], loc: [0, 0, 0, 0] }))
-  }
-
-  /** The paint on a wall. It is faintly bright: how far you are has to be read in the dark. A long one is cut up, so that each part knows what is in its light. */
-  _marks(f, list) {
-    for (const [[u0, v0, u1, v1], x, y, w, h, way] of list) {
-      const [a, b] = way?.[1] ? [h, w] : [w, h], n = w > 2 ? 4 : 1
-      f.fill(x - a, y - b, x + a, y + b)
-      for (let i = 0; i < n; i++) { const [p, q] = [i, i + 1].map(k => u0 + (u1 - u0) * k / n); this.stencils.quad(signAt(f, x, y, w, h, way, [i / n, (i + 1) / n]), f.n, [[p, v0], [q, v0], [q, v1], [p, v1]], null, [1, 0, 0.13, 0]) }
-    }
   }
 
   // ---------------------------------------------------------------- the coils
@@ -359,15 +328,6 @@ export class Barrel extends Station {
     }
   }
 
-  // ----------------------------------------------------------------- the light
-
-  update(dt, camera, fog, height, lamp) {
-    super.update(dt, camera, fog, height)
-    const { x, y, z } = lamp.position
-    this.light.uCarry.value.set(x, y, z, lamp.intensity * 3)
-    this.light.uZoom.value = Math.min(1, Math.tan(camera.fov * Math.PI / 360) / Math.tan(CFG.fov * Math.PI / 360)) // 1 at the hip
-  }
-
   envAt(p) { return this.probes[p.z < -44 ? 0 : p.z > 44 ? 2 : 1].env }
 }
 
@@ -389,14 +349,14 @@ const WORLD = 'varying vec3 vW, vN; void main() { vN = normal; vec4 w = modelMat
  * strip a side, never less than 1.5 px wide on the screen: further off than that it goes fainter and not narrower, or it falls
  * to bits and crawls. The gaps are worked out, and fill as they get too small to see.
  */
-export function gateLines() {
+export function gateLines(W_ = W, L_ = L) {
   const HALF = 0.08, IN = 0.44, step = 6, px = { value: new THREE.Vector2(1, 1) }
   return [CYAN, AMBER].map((color, side) => {
     const pos = [], off = [], way = [], t = side ? turned : v => v
     for (const s of [-1, 1]) for (const up of [0, 1]) {
-      const a = up ? V(s * W, -W, -L) : V(-W, s * W, -L), l = up ? V(0, 1, 0) : V(1, 0, 0), x = up ? V(-s, 0, 0) : V(0, -s, 0), z = V(0, 0, 1)
+      const a = up ? V(s * W_, -W_, -L_) : V(-W_, s * W_, -L_), l = up ? V(0, 1, 0) : V(1, 0, 0), x = up ? V(-s, 0, 0) : V(0, -s, 0), z = V(0, 0, 1)
       const n = x.clone().add(z).normalize(), e = x.clone().sub(z).normalize(), P = (d, k) => [t(a.clone().addScaledVector(l, d).addScaledVector(n, IN)), t(e.clone().multiplyScalar(k * HALF)), d]
-      const q = [P(0.25, -1), P(2 * W - 0.25, -1), P(2 * W - 0.25, 1), P(0.25, 1)], flat = t(l.clone())
+      const q = [P(0.25, -1), P(2 * W_ - 0.25, -1), P(2 * W_ - 0.25, 1), P(0.25, 1)], flat = t(l.clone())
       for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...q[i][0].toArray()); off.push(...q[i][1].toArray()); way.push(...flat.toArray(), q[i][2]) }
     }
     const m = neonMaterial(color, 0.8)

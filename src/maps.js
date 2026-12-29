@@ -161,6 +161,7 @@ export const MAPS = {
     room: 'airlock', airHalfW: 42, airBayL: 60, airBulk: 14, airCore: 6, airVent: 6, airVentAt: 36,
     roomHalf: 74,             // the bounding half-extent, airBayL + airBulk
     starCount: 12, rockMin: 3.5, rockMax: 5.5, rockGap: 6,
+    dock: true,               // what it is dressed as: two docks, and the lock between them that lights both (src/dock.js, src/locks.js; src/dock-low.js on the low look)
   },
   // LATTICE (2026-12-05): an open-space 3x3x3 orbital girder skeleton over
   // DEEP's planet and nebula. Every beam is 7 m square on a 44 m grid (37 m

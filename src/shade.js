@@ -1,4 +1,4 @@
-// What falls on a body on DEEP, LATTICE, BIG STAR, CORNER and LANE (World.shade), on either look, worked out here and
+// What falls on a body on DEEP, LATTICE, BIG STAR, CORNER, LANE and AIRLOCK (World.shade), on either look, worked out here and
 // not on the GPU: how much of the sun, or of the core or the lamps, gets to it, and what the neon and the gates
 // near it add. The suit's shader (model.js) and the guns' own colours take it from
 // there. It is worked out from where a body is and nothing else, so a pilot is
@@ -76,7 +76,7 @@ export class Shade {
   /**
    * `sun`: which way it is. Or `core`: { c, h, q, out }, a block in the middle of things that is the light: nothing is
    * in its own shadow, and out(x, y, z) is how much of it gets out to there. Or `lights`: lamps, each { c, out }, a place
-   * too, and what gets to a body is the sum of them. `blocks`: [{ c, h, q }], middle, half side (or three of
+   * too, and what gets to a body is the sum of them; one that has `even(x, y, z)` says how much of its light there comes from that way, if not all. `blocks`: [{ c, h, q }], middle, half side (or three of
    * them, { x, y, z }: a beam), how it lies (nothing, if square to the axes), and `lean`: how much further up its y it is for each metre along its z.
    * `tubes`: [{ a, b, n, color, reach, power }], a length of neon and which way its
    * face looks; the last two only if it is not like the rest.
@@ -184,7 +184,7 @@ export class Shade {
     uLift.value = this.lift; uPlate.value = this.plate
     for (let i = 0; i < 3; i++) uDay.value[i] = this.day[i]
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
-    if (this.nearest) { const { c } = this.nearest, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; this.sun.x = (c.x - p.x) / l; this.sun.y = (c.y - p.y) / l; this.sun.z = (c.z - p.z) / l }
+    if (this.nearest) { const { c } = this.nearest, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; const k = this.nearest.even?.(p.x, p.y, p.z) ?? 1; this.sun.x = (c.x - p.x) / l * k; this.sun.y = (c.y - p.y) / l * k; this.sun.z = (c.z - p.z) / l * k }
     if (this.nearest || !this.lights) { uSunAt.value[0] = this.sun.x; uSunAt.value[1] = this.sun.y; uSunAt.value[2] = this.sun.z } // out of them all, the last it was lit by
     this.near(p)
     uReach.value += (sun - uReach.value) * k

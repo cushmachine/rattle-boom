@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import { canvas2d } from './world.js'
 import { mulberry32 } from './rng.js'
 
-// What the low looks of BIG STAR (chamber-low.js), CORNER (metro-low.js) and LANE (barrel-low.js) are painted with:
+// What the low looks of BIG STAR (chamber-low.js), CORNER (metro-low.js), LANE (barrel-low.js) and AIRLOCK (dock-low.js) are painted with:
 // their light never moves, so it is painted once on a chart, and drawn unlit, with one
-// small tile of plate over it. CORNER's and LANE's shapes are flat pieces laid over that (Laid),
+// small tile of plate over it. The last three's shapes are flat pieces laid over that (Laid),
 // so their edges are as sharp as the screen is.
 
 export const srgb = x => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.min(x, 1) ** (1 / 2.4) - 0.055)
@@ -111,22 +111,23 @@ export function plates() {
   return _plates
 }
 
-/** Off the chart; by the lamp you carry, a little more; and `self` of its own, for paint that is read in the dark. One program for all of it, and one for all that has `air`, [its colour, how fast a metre of it takes a thing's place], for three's fog. */
+/** Off the chart; by the lamp you carry, a little more; and `self` of its own, for paint that is read in the dark. One program for all of it, and one for all that has `air`, [its colour, how fast a metre of it takes a thing's place], for three's fog. AIRLOCK's has a third, { name, pars, main }: what it is like close by, if not milled as here. */
 export function worn(mat, carry, self = 0, air = null) {
   if (air) mat.fog = false
+  const own = air?.[2]
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uCarry: carry, uSelf: { value: self } })
     sh.vertexShader = 'varying vec3 vAt;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\nvAt = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     sh.fragmentShader = 'uniform vec4 uCarry; uniform float uSelf; varying vec3 vAt;\n' + sh.fragmentShader.replace('vec3 outgoingLight = reflectedLight.indirectDiffuse;', `vec3 outgoingLight = reflectedLight.indirectDiffuse, mine = uCarry.xyz - vAt; float m2 = dot(mine, mine);
       outgoingLight += diffuseColor.rgb * (vec3(0.72, 0.84, 1.0) * uCarry.w / (m2 + 4.0) + vec3(0.88, 1.0, 1.06) * uSelf);`)
-    if (air) sh.fragmentShader = 'float milled(float x) { float i = floor(x), f = fract(x); vec2 h = fract(vec2(i, i + 1.0) * 0.1031); h *= h + 33.33; h *= h + h; h = fract(h); return mix(h.x, h.y, f * f * (3.0 - 2.0 * f)); }\n' + sh.fragmentShader.replace('#include <opaque_fragment>', `
-      { // Close by, or through a scope, how it was milled: fine lines, as fine as the screen shows, in two sizes with a way between them (barrel-mat.js has the same).
+    if (air) sh.fragmentShader = (own ? own.pars : 'float milled(float x) { float i = floor(x), f = fract(x); vec2 h = fract(vec2(i, i + 1.0) * 0.1031); h *= h + 33.33; h *= h + h; h = fract(h); return mix(h.x, h.y, f * f * (3.0 - 2.0 * f)); }\n') + sh.fragmentShader.replace('#include <opaque_fragment>', `
+${own ? own.main : `      { // Close by, or through a scope, how it was milled: fine lines, as fine as the screen shows, in two sizes with a way between them (barrel-mat.js has the same).
         float line = dot(vAt, vec3(0.31, 0.87, 0.39)), f = max(fwidth(line), 1e-5), near_ = smoothstep(0.007, 0.003, f);
         if (near_ > 0.0) { float size = log2(0.4 / f), k = exp2(floor(size)); outgoingLight *= 1.0 + (mix(milled(line * k), milled(line * k * 2.0), fract(size)) - 0.5) * 0.24 * near_; }
-      }
+      }`}
       outgoingLight = mix(outgoingLight, vec3(${air[0].join(', ')}), 1.0 - exp(-min(distance(cameraPosition, vAt), 400.0) * ${air[1]}));\n#include <opaque_fragment>`)
   }
-  mat.customProgramCacheKey = () => air ? 'laid-air' : 'laid'
+  mat.customProgramCacheKey = () => own ? own.name : air ? 'laid-air' : 'laid'
   return mat
 }
 
