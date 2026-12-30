@@ -386,6 +386,14 @@ export class Room extends DurableObject {
         // before this never counted (died, below) and the board starts at 0.
         if (this._host()?.id !== me.id || this.started) return
         this.started = true
+        // The setup as the host saw it when they pressed: their last pick may
+        // not have come yet, or came too soon after the one before (SETTINGS_GAP).
+        const map = validMap(msg.map) ? msg.map : this.map
+        const mode = MODES.includes(msg.mode) ? msg.mode : this.mode
+        if (map !== this.map || mode !== this.mode) {
+          await this._apply(map, mode)
+          this._send(null, { t: 'settings', ...this._arena() })
+        }
         this.round = this._newRound(1)
         this.votes = {}
         for (const sc of Object.values(this.scores)) { sc.k = 0; sc.d = 0 }

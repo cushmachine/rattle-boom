@@ -331,7 +331,17 @@ export function wireRoom(getNet, onEnter) {
   })
   const note = $('setupnote')
   const btn = $('enter')
-  btn.addEventListener('click', onEnter)
+  // START takes the setup with it: a pick made just before is still held back
+  // above, and would land after the start, as the next round's.
+  btn.addEventListener('click', () => {
+    const net = getNet()
+    if (!net.started && net.isHost) {
+      net.send({ t: 'start', ...want(), ...held })
+      clearTimeout(timer)
+      held = {}
+    }
+    onEnter()
+  })
   const label = x => `${MAPS[resolveMap(x.map)].label} · ${MODES[x.mode]?.label ?? ''}`
   $('switchnow').addEventListener('click', () => {
     const to = draft ?? getNet().pending

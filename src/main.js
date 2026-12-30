@@ -773,7 +773,7 @@ if (match) {
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
   lobby.querySelector('.minus').addEventListener('click', () => match.setBots(match.botCount - 1))
   // START (host, before the round) or ENTER: the loadout the first time, then
-  // just back in. START is sent first, so the room has started by the time
+  // just back in. lobby.js sends START first, so the room has started by the time
   // the `in` from deploy() arrives.
   // A click on a pilot chip: a bot (the host's to move) or yourself. The
   // room checks it too; this only sends what it would accept.
@@ -788,7 +788,6 @@ if (match) {
   who.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chip(e) } })
   for (const t of ['roster', 'settings', 'round']) net.on(t, drawSide)
   roomUi = wireRoom(() => net, () => {
-    if (!net.started && net.isHost) net.send({ t: 'start' })
     if (started) enter()
     else loadout.show()
   })

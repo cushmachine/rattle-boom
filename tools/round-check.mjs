@@ -5,7 +5,8 @@
 // back, in the menu or at the drop-in prompt; a dropped room says DISCONNECTED
 // in the menu, not LIVE. And the next arena (2026-12-24): the room settles it
 // before the round and the round gets just that, whatever comes in after; the page
-// builds it off screen meanwhile and swaps it in. It builds, then starts
+// builds it off screen meanwhile and swaps it in. START right after a map is
+// picked plays that map. It builds, then starts
 // its own `wrangler dev` with 8 s rounds and 4 s breaks:
 //
 //   PLAYWRIGHT_DIR=<dir with playwright> node tools/round-check.mjs
@@ -58,7 +59,7 @@ function fakeLock() {
 let browser
 const errors = []
 /** A new pilot, host of a new room, through START and the loadout into the game. */
-async function pilot(code) {
+async function pilot(code, picks = []) {
   const page = await (await browser.newContext({ viewport: { width: 960, height: 640 } })).newPage()
   page.on('pageerror', e => errors.push(String(e)))
   await page.addInitScript(fakeLock)
@@ -67,7 +68,15 @@ async function pilot(code) {
   await page.click('#namego')
   // main.js wires START only once the room has answered and the world is built.
   await page.waitForFunction(() => globalThis.BR?.match && BR.net.isHost, null, { timeout: 30000 })
-  await page.click('#enter')
+  // One pick sent and applied, the rest and START on top of it, quicker than the lobby sends a pick.
+  if (picks.length > 1) {
+    await page.click(`#roommaps [data-k="${picks[0]}"]`)
+    await page.waitForFunction(k => BR.net.map === k, picks[0], { timeout: 10000 })
+  }
+  await page.evaluate(ks => {
+    for (const k of ks) document.querySelector(`#roommaps [data-k="${k}"]`).click()
+    document.querySelector('#enter').click()
+  }, picks.slice(-1))
   await page.click('#loadout .card[data-k="assault"]')
   await page.waitForFunction(() => globalThis.BR?.started() && BR.input.locked, null, { timeout: 20000 })
   return page
@@ -434,6 +443,13 @@ try {
   check(dropped(s), `d. dropped in a break, the menu reads "${s.live}" ${s.clock}`)
 
   await two.context().close()
+
+  for (const [code, picks] of [['CHKRC', ['bigstar']], ['CHKRD', ['deep', 'bigstar']]]) {
+    const p = await pilot(code, picks)
+    const [map, pending, url] = await p.evaluate(() => [BR.net.map, BR.net.pending, new URL(location.href).searchParams.get('map')])
+    check(map === 'bigstar' && url === map && !pending && await p.evaluate(() => BR.world.seed === BR.net.seed), `j. START right after picking ${picks.join(', then ')} plays ${map}`)
+    await p.context().close()
+  }
 
   await Promise.all([settled(), skipped(), switched(), emptied(), hostile()])
 
