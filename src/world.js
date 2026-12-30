@@ -16,6 +16,7 @@ import { dressLow as dressMetro } from './metro-low.js'
 import { dressLow as dressBarrel } from './barrel-low.js'
 import { dressLow as dressDock } from './dock-low.js'
 import { dressLow as dressQuarry } from './quarry-low.js'
+import { Laid, dressLow as dressWheel } from './station-low.js'
 import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
@@ -123,6 +124,7 @@ export class World {
     this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
     if (CFG.room === 'deep' && !this.station) yield* dressQuarry(this)
+    if (this._laid) yield* dressWheel(this, this._laid)
     if (CFG.chamber) {
       this.shade = this._reactorShade()
       if (!this.station) yield* dressLow(this)
@@ -139,7 +141,7 @@ export class World {
       this.shade = this._dockShade()
       if (!this.station) yield* dressDock(this)
     }
-    else if (this.strips) this.shade = new Shade({ strips: this.strips, level: shows, blocks: this.blocks, plate: 1, ...GFX_HIGH ? { day: [1.95, 1.95, 1.98], dusk: 1.85, lift: -0.45 } : { day: [1.65, 1.65, 1.69], dusk: 1.1, lift: 0.12 } }) // the dressed plate is far paler than the bare; that much dusk, and lifted as well up close, your own suit would not look hidden
+    else if (this.strips) this.shade = new Shade({ strips: this.strips, level: shows, blocks: this.blocks, plate: 1, ...GFX_HIGH ? { day: [1.95, 1.95, 1.98], dusk: 1.85, lift: -0.45 } : { day: [1.65, 1.65, 1.69], dusk: 1.9, lift: -0.3 } }) // as pale a plate on both looks (station-low.js), but the suits are not drawn alike
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
       this.shade = new Shade({ sun: this.sky.sun, blocks: [...this.beams, ...this.blocks], tubes: [...this.lamps, ...this.station?.tubes ?? []], gates: this.gates.map(g => ({ at: g.pos.z, color: new THREE.Color(g.color) })), w, h, lift: this.beams.length ? 0.12 : 0, plate: this.beams.length ? 1 : 0 }) // sunlit plate is paler than DEEP's rock: a dark pilot close by needs more to be seen on it
@@ -640,12 +642,13 @@ export class World {
     const ci = Ri * Math.tan(half), co = Ro * Math.tan(half)   // half an inner, an outer panel
     const S = CFG.wheelSpokeH / 2                               // half a spoke's height
     const V = (x, y, z) => new THREE.Vector3(x, y, z)
-    const st = this.station = GFX_HIGH ? new Wheel(this, { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }) : null
-    const mat = st ? st.hidden : roomMaterial()
-    const glass = st ? st.hidden : new THREE.MeshBasicMaterial({ color: 0x8fd2ec, transparent: true, opacity: 0.06, depthWrite: false })
+    const d = { N, Rc, Ri, Ro, W, Y, S, ci, co, half, gate: CFG.wheelGate }
+    const st = this.station = GFX_HIGH ? new Wheel(this, d) : null
+    const lay = st ?? (this._laid = new Laid(this, d)) // low lays high's plating too, and draws it its own way (station-low.js)
+    const mat = lay.hidden
     this.roomQuads = []
-    const wall = (polys, n, uvOf, m = mat) => {
-      const mesh = new THREE.Mesh(polyGeometry(polys, n, uvOf), m)
+    const wall = (polys, n, uvOf) => {
+      const mesh = new THREE.Mesh(polyGeometry(polys, n, uvOf), mat)
       mesh.userData.convex = false // seated by _seatInRoom, never projectOnHull
       this.scene.add(mesh)
       this.surfaces.push(mesh)
@@ -678,7 +681,7 @@ export class World {
     // band of solid, one tile a panel across.
     for (const sy of [-1, 1]) {
       const n = V(0, -sy, 0)
-      for (const [f0, f1, m] of [[0, 0.4, mat], [0.4, 0.6, glass], [0.6, 1, mat]]) {
+      for (const [f0, f1] of [[0, 0.4], [0.4, 0.6], [0.6, 1]]) {
         const polys = []
         for (let k = 0; k < N; k++) {
           const th = (2 * Math.PI * k) / N
@@ -689,7 +692,7 @@ export class World {
         // its trailing one, f0 the inner edge of the band and f1 the outer.
         // (Worked out from the point, a corner on the ray between two panels
         // could land in either, and the tile collapsed onto its glowing seam.)
-        wall(polys, n, (p, j) => [j === 1 || j === 2 ? 1 : 0, j < 2 ? f0 : f1], m)
+        wall(polys, n, (p, j) => [j === 1 || j === 2 ? 1 : 0, j < 2 ? f0 : f1])
       }
     }
 
@@ -714,51 +717,17 @@ export class World {
         edges.push([V(x0, -S, z), V(x0, S, z)])                              // the junction's corners
       }
     }
-    if (st) yield* st.build(edges)
-    else {
-      this._bars(edges, 0.7)
-      this._axisMarks(Ri, Ro, Y, W, co)
-    }
+    yield* lay.build(edges)
 
     const gate = th => V(Math.cos(th), 0, Math.sin(th))
     this.gates = [CFG.wheelGate, CFG.wheelGate + Math.PI].map((th, i) => ({
       pos: gate(th).multiplyScalar(Ro - 0.8), normal: gate(th).negate(),
       color: i ? AMBER : CYAN, w: 0.55 * W, h: 0.5 * CFG.wheelHeight,
     }))
-    if (st) yield* st.gates(this.gates)
-    else this._gates(this.gates)
+    yield* lay.gates(this.gates)
     this.strips = strung({ Ri, Ro, W, Y }, edges, this.gates.map(({ normal, color, w, h }) => ({ normal, color: new THREE.Color(color), w, h })))
     this._starfield()
     this.backdrop = NEBULA.clone()
-  }
-
-  /**
-   * Where the spokes' axes meet the tread (Charles, 2026-11-24: "some visual
-   * indicator of the axes on the outer wall so you can more easily see where
-   * they are when flying around the ring"). A band of light 3 m wide right
-   * across the tread opposite each spoke's mouth, and on up both side walls
-   * to the windows, in the colour of the gate whose half of the ring it is
-   * in: each gate has a spoke 45 deg either side of it. Unlit and unfogged,
-   * like the gates, so they read from across the ring. Not walls: nothing
-   * lands on them, they lie a few centimetres off the plating.
-   */
-  _axisMarks(Ri, Ro, Y, W, co) {
-    const V = (x, y, z) => new THREE.Vector3(x, y, z), w = 1.5, lift = 0.04
-    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-    for (let k = 0; k < 4; k++) {
-      const th = (k * Math.PI) / 2
-      const r = V(Math.cos(th), 0, Math.sin(th)), t = V(-Math.sin(th), 0, Math.cos(th))
-      const P = (R, u, y) => r.clone().multiplyScalar(R).addScaledVector(t, u).setY(y)
-      const color = off(th, CFG.wheelGate) < Math.PI / 2 ? CYAN : AMBER
-      const mat = neonMaterial(color)
-      const flat = () => [0, 0]
-      const tread = new THREE.Mesh(polyGeometry([[P(Ro - lift, -w, -Y), P(Ro - lift, w, -Y), P(Ro - lift, w, Y), P(Ro - lift, -w, Y)]], r.clone().negate(), flat), mat)
-      this.scene.add(tread)
-      for (const sy of [-1, 1]) {
-        const y = sy * (Y - lift)
-        this.scene.add(new THREE.Mesh(polyGeometry([[P(Ri + 0.6 * W, -w, y), P(Ro, -w, y), P(Ro, w, y), P(Ri + 0.6 * W, w, y)]], V(0, -sy, 0), flat), mat))
-      }
-    }
   }
 
   /** Light strips along any edges, square ones T thick: TORUS's slanting ones too. */
@@ -853,7 +822,7 @@ export class World {
       mesh.userData.convex = true
 
       if (this.station) this.station.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
-      else if (CFG.room !== 'deep') { // whose low look draws its edges itself (quarry-low.js)
+      else if (CFG.room !== 'deep' && CFG.room !== 'torus') { // whose low looks draw their edges themselves (quarry-low.js, station-low.js)
         const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
         // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
         // grazing angle the depth test wins and loses along the same line, which

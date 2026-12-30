@@ -61,7 +61,7 @@ export function tile(c, u, v, hu, hv, color, power) {
 
 /**
  * All that lights a pilot on TORUS, the same on both looks: a bar for each of `edges` ([a, b], World's), the gates ({ normal, color, w, h }, cyan's
- * first), and the bands of light opposite each spoke, across the tread and up both sides to the windows (World._axisMarks).
+ * first), and the bands of light opposite each spoke, across the tread and up both sides to the windows (station.js _bands, station-low.js).
  */
 export function strung({ Ri, Ro, W, Y }, edges, gates) {
   const out = edges.map(([a, b]) => bar(a, b)), up = { x: 0, y: 1, z: 0 }, in_ = Ri + 0.6 * W
