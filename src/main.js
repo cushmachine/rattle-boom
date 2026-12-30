@@ -104,16 +104,16 @@ rim.position.set(-130, -90, -100)
 scene.add(rim)
 
 // --- sky ----------------------------------------------------------------------
-// The rooms are lit by their gates and the three lights above. DEEP is open
-// space (World._space): one hard sun that the key light becomes, the planet's
-// warm bounce from below in place of the room's, a faint rim, black behind
-// everything, and the fog pushed out to a slight dimming of the far end. The
-// same lights either way, retuned: a map change never changes the light
-// count, which would rebuild every lit shader (see the lamp below).
+// The rooms are lit by their gates and the three lights above. DEEP and LATTICE
+// are open space (World._space, World._lattice): one hard sun that the key light
+// becomes, the planet's blue from below in place of the room's, the nebula's
+// violet for a rim, black behind everything, and the fog pushed out to a slight
+// dimming of the far end. The same lights either way, retuned: a map change never
+// changes the light count, which would rebuild every lit shader (see the lamp below).
 const roomBackground = scene.background
 const nebulaSize = IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined
-function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig) {
-  const air = station?.air
+function applySky({ sky: s, station, backdrop, air: laid }, { scene, hemi, key, rim } = rig) {
+  const air = station?.air ?? laid // BLOCKS on low has high's (hall-low.js)
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
@@ -123,24 +123,22 @@ function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig
   scene.fog.color.set(s ? 0x000000 : 0x070c15)
   scene.fog.near = s ? 140 : air?.near ?? 90
   scene.fog.far = s ? 700 : air?.far ?? 420
-  // LATTICE bare has the dressed one's colours, and its nebula as faint (src/world.js COLD).
-  scene.backgroundIntensity = s?.cold ? 0.42 : 1
-  if (own) return lightOwn(s, { hemi, key, rim })
-  hemi.color.set(s ? 0x3b5576 : air?.hemi ?? 0x5b82ab)
-  hemi.groundColor.set(s ? 0x8a6040 : 0x131d2b)
-  hemi.intensity = s ? 1.5 : 1.15
-  key.color.set(s ? 0xfff0dc : air?.key ?? 0xd2e4f7)
-  key.intensity = s ? 2.5 : 2.1
-  if (s) key.position.copy(s.sun).multiplyScalar(200)
-  else key.position.set(110, 150, 80)
-  // The rim comes off the nebula on DEEP, so the rock's edges facing it pick up its rose.
-  rim.color.set(s ? 0x9a6ad0 : air?.rim ?? 0x4d86bd)
-  rim.intensity = s ? 0.9 : air?.rimLight ?? 1.0
-  if (s) rim.position.copy(s.nebula).multiplyScalar(200)
-  else rim.position.set(-130, -90, -100)
-  if (!s?.cold) return
-  hemi.color.set(0x33406e); hemi.groundColor.set(0x24449a); hemi.intensity = 0.8
-  key.color.set(0xdcecff); rim.color.set(0x8a4cff)
+  // Bare, they have the dressed ones' colours, and their nebula as faint (src/world.js COLD).
+  scene.backgroundIntensity = s && !own ? 0.42 : 1
+  if (s) {
+    lightOwn(s, { hemi, key, rim })
+    if (!own) { hemi.intensity = 0.8; key.intensity = 2.5; rim.intensity = 0.9 }
+    return
+  }
+  hemi.color.set(air?.hemi ?? 0x5b82ab)
+  hemi.groundColor.set(0x131d2b)
+  hemi.intensity = 1.15
+  key.color.set(air?.key ?? 0xd2e4f7)
+  key.intensity = 2.1
+  key.position.set(110, 150, 80)
+  rim.color.set(air?.rim ?? 0x4d86bd)
+  rim.intensity = air?.rimLight ?? 1.0
+  rim.position.set(-130, -90, -100)
 }
 // Dressed, DEEP and LATTICE are colder and far darker, and a body in them is lit by the same
 // three things as its rock (src/quarry.js), only not left as black as rock is:
@@ -184,8 +182,8 @@ const contactShadow = new THREE.Mesh(
 )
 contactShadow.visible = false
 scene.add(contactShadow)
-if (world.station) { // here, once every light is in the scene
-  await inTime(world.station.bake(renderer, arenaObjects))
+if (world.station || world.bake) { // here, once every light is in the scene
+  await inTime(world.station ? world.station.bake(renderer, arenaObjects) : world.bake(renderer))
   renderer.setRenderTarget(null)
 }
 // Where the next arena is built (src/ahead.js): the same lights, for the light
@@ -200,7 +198,7 @@ function followLamp() {
   const vis = player.mesh.visible
   lamp.position.copy(LAMP_AT).applyQuaternion(player.mesh.quaternion).add(player.mesh.position)
   // On polished plate these two were a pool of blue light round your feet, and on LATTICE's bare plate too.
-  const faint = world.station || world.sky?.cold
+  const faint = world.station || world.sky
   lamp.intensity = vis ? (faint ? 2.5 : 12) : 0
   _rimBeyond.copy(player.pos).sub(camera.position)
   const hasRim = vis && _rimBeyond.lengthSq() > 1e-6

@@ -14,7 +14,7 @@
 //            LATTICE, torus, LATTICE, DEEP, LATTICE; and BIG STAR, bare, BIG STAR, deep,
 //            BIG STAR, torus, BIG STAR, by its core; and CORNER, bare, CORNER, bigstar, CORNER, by its lamps;
 //            and LANE, bare, LANE, corner, LANE, by its slots; and AIRLOCK, bare, AIRLOCK, lane, AIRLOCK, by its beams;
-//            and TORUS, bare, TORUS, blocks, TORUS, deep, TORUS, by its bars
+//            and TORUS, bare, TORUS, blocks, TORUS, deep, TORUS, by its bars; and BLOCKS, bare, BLOCKS, torus, BLOCKS (low), lit all over
 //   corpse   and one thrown on the last visit goes by its own light, not yours
 //   bare     where nothing is dressed and no shade falls a plain suit is on the program three gives an untouched one. No map is so on
 //            the high look any more, so the arena called `bare` here is AIRLOCK told not to dress (MAPS, in the page: nothing in the game asks for it)
@@ -85,7 +85,7 @@ const go = async (page, map) => {
 const near = (a, b, by = 0.02) => Math.abs(a - b) <= by * Math.max(a, b) + 1
 
 for (const gfx of ['high', 'low']) {
-  for (const [home, away] of [['deep', ['bare', 'lattice']], ['lattice', ['bare', 'torus', 'deep']], ['bigstar', ['bare', 'deep', 'torus']], ['corner', ['bare', 'bigstar']], ['lane', ['bare', 'corner']], ['airlock', ['bare', 'lane']], ['torus', ['bare', 'blocks', 'deep']]]) for (const team of [null, 'CYAN']) {
+  for (const [home, away] of [['deep', ['bare', 'lattice']], ['lattice', ['bare', 'torus', 'deep']], ['bigstar', ['bare', 'deep', 'torus']], ['corner', ['bare', 'bigstar']], ['lane', ['bare', 'corner']], ['airlock', ['bare', 'lane']], ['torus', ['bare', 'blocks', 'deep']], ...gfx === 'low' ? [['blocks', ['bare', 'torus']]] : []]) for (const team of [null, 'CYAN']) {
     const HOME = home.toUpperCase(), who = `${HOME}, ${gfx}, ${team ?? 'plain'}`
     const page = await open(home, gfx)
     await dye(page, team)

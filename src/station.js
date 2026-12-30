@@ -26,6 +26,7 @@ const FAR = 999            // "no lit band here"
 export const PROBE = 256          // px to a face of a reflection
 const HOT = 5              // how much brighter the neon is in a reflection than on the screen
 export const PROUD = 0.05         // m a rail or a frame stands off the wall
+export const MOTES = 420          // the dust's, each dealt four numbers
 const _c = new THREE.Color()
 const pick = (rng, list) => list[(rng() * list.length) | 0]
 
@@ -267,7 +268,7 @@ export class Station {
 
   /** A few hundred motes in a box that goes with you, drifting, seen only near by. */
   _dust() {
-    const n = 420, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
+    const n = MOTES, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
     for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) at[i * 3 + j] = rng(); seed[i] = rng() }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(at, 3))
@@ -594,9 +595,9 @@ export class Wheel extends Station {
   }
 
   /**
-   * World._axisMarks' bands, across the tread opposite each spoke and up both
-   * side walls, as wide and in the same colours: lit tiles in a frame now, not
-   * a painted stripe.
+   * The bands across the tread opposite each spoke and up both side walls, in
+   * the colour of the gate on their half of the ring: lit tiles in a frame. Low
+   * draws them in its walls' shader (station-low.js).
    */
   _bands() {
     const { Ri, Ro, W, Y } = this.d, w = 1.5, lift = 0.03

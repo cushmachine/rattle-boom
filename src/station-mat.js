@@ -60,7 +60,7 @@ vec3 stHit(vec3 p, vec3 r) {
   return p + r * max(t, 0.0);
 }
 `
-const NEON = /* glsl */ `
+export const NEON = /* glsl */ `
 uniform vec3 uNeon;
 // c: where, across the tube. n: which way it faces, across the tube. The bars
 // stand a hand proud of the corner, which is what lets one light the wall it is on.

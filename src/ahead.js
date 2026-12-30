@@ -88,6 +88,7 @@ export class Ahead {
     yield* sky(world)
     yield
     if (world.station) yield* world.station.bake(renderer, this.objects)
+    else if (world.bake) yield* world.bake(renderer)
     this.built = true
     yield
     yield* this._warm()

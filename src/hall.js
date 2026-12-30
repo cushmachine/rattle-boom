@@ -3,6 +3,7 @@ import { CYAN, AMBER, neonMaterial } from './world.js'
 import { Station, Sheet, Flat, sheetUv, V, PROUD, PALE } from './station.js'
 import { HALL_ART, PIECES, CAST } from './hall-art.js'
 import { CFG } from './config.js'
+import { fence } from './slices.js'
 
 // BLOCKS, dressed (the high look, src/gfx.js): an industrial hall 116 m across.
 // World._room still builds the cube you land on, crawl and shoot, undrawn, and
@@ -26,10 +27,10 @@ for (const k in PAINT) PAINT[k] = new THREE.Color(PAINT[k]).toArray()
 
 const RIB = 1.6           // half a channel's width, m
 const DEEP = 0.8          // and its depth
-const HOLD = 0.35         // how hard a block's face is held back when it is lit head on
-const CARRY = 8           // how much of the lamp you carry the walls get
+export const HOLD = 0.35  // how hard a block's face is held back when it is lit head on
+export const CARRY = 8    // how much of the lamp you carry the walls get
 const BAND = 1.2          // the fittings round a bay
-const WALL_PX = 128, FACE_PX = 16, MAP_W = 512, MAP_H = 384 // the light map: a wall, a block's face, the whole
+export const WALL_PX = 128, FACE_PX = 16, MAP_W = 512, MAP_H = 384 // the light map: a wall, a block's face, the whole
 
 export class Hall extends Station {
   constructor(world) {
@@ -83,13 +84,13 @@ export class Hall extends Station {
 
   /** The six walls, and the bars in their corners. `edges`: the corners World lights. */
   *build(edges) {
-    for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) { this._wall(axis, s); yield }
+    for (let axis = 0; axis < 3; axis++) for (const s of [-1, 1]) yield* this._wall(axis, s)
     for (const e of edges) this._cove(...e)
     yield
     this._dust()
   }
 
-  _wall(axis, s) {
+  *_wall(axis, s) {
     const { H, rng, grid } = this
     const n = V(0, 0, 0).setComponent(axis, -s), U = axis === 0 ? V(0, 0, 1) : V(1, 0, 0), W = axis === 1 ? V(0, 0, 1) : V(0, 1, 0)
     const c = n.clone().multiplyScalar(-H)
@@ -117,24 +118,30 @@ export class Hall extends Station {
     // The bays: a band of fittings round big plain plates.
     const stops = [-H, ...grid, H], spans = stops.slice(1).map((b, i) => [stops[i] + RIB, b - RIB])
     const marked = new Set([(rng() * 25) | 0, (rng() * 25) | 0, (rng() * 25) | 0])
-    spans.forEach(([v0, v1], j) => spans.forEach(([u0, u1], i) => {
-      if (gated && i % 4 && j % 4) return
-      const paint = marked.has(j * 5 + i) ? 'accent' : 'wall'
-      const e = () => rng() < 0.5 ? 'edgeA' : 'edgeB'
-      for (const [a, b] of [[v0, v0 + BAND], [v1 - BAND, v1]]) run(e(), u0, u1, a, b, false, 'rib')
-      for (const [a, b] of [[u0, u0 + BAND], [u1 - BAND, u1]]) run(e(), v0 + BAND, v1 - BAND, a, b, true, 'rib')
-      const [a0, a1, b0, b1] = [u0 + BAND, u1 - BAND, v0 + BAND, v1 - BAND], am = (a0 + a1) / 2, bm = (b0 + b1) / 2
-      const tone = 0.92 + 0.16 * rng(), o = () => ({ tone: tone * (0.97 + 0.06 * rng()), dirt: 0.8 })
-      if (rng() < 0.6) for (const [x0, x1] of [[a0, am], [am, a1]]) for (const [y0, y1] of [[b0, bm], [bm, b1]]) lay('slab', x0, y0, x1, y1, paint, o())
-      else for (const [y0, y1] of [[b0, bm], [bm, b1]]) lay('panel', a0, y0, a1, y1, paint, o())
-      if (paint === 'accent' || rng() < 0.05) this._number((j * 5 + i) % 16, P(a0 + 2.6, b1 - 3.2, -0.02), W, n, 4, at('mark'))
-    }))
+    for (const [j, [v0, v1]] of spans.entries()) {
+      for (const [i, [u0, u1]] of spans.entries()) {
+        if (gated && i % 4 && j % 4) continue
+        const paint = marked.has(j * 5 + i) ? 'accent' : 'wall'
+        const e = () => rng() < 0.5 ? 'edgeA' : 'edgeB'
+        for (const [a, b] of [[v0, v0 + BAND], [v1 - BAND, v1]]) run(e(), u0, u1, a, b, false, 'rib')
+        for (const [a, b] of [[u0, u0 + BAND], [u1 - BAND, u1]]) run(e(), v0 + BAND, v1 - BAND, a, b, true, 'rib')
+        const [a0, a1, b0, b1] = [u0 + BAND, u1 - BAND, v0 + BAND, v1 - BAND], am = (a0 + a1) / 2, bm = (b0 + b1) / 2
+        const tone = 0.92 + 0.16 * rng(), o = () => ({ tone: tone * (0.97 + 0.06 * rng()), dirt: 0.8 })
+        if (rng() < 0.6) for (const [x0, x1] of [[a0, am], [am, a1]]) for (const [y0, y1] of [[b0, bm], [bm, b1]]) lay('slab', x0, y0, x1, y1, paint, o())
+        else for (const [y0, y1] of [[b0, bm], [bm, b1]]) lay('panel', a0, y0, a1, y1, paint, o())
+        if (paint === 'accent' || rng() < 0.05) this._number((j * 5 + i) % 16, P(a0 + 2.6, b1 - 3.2, -0.02), W, n, 4, at('mark'))
+      }
+      yield // a row of bays at a time: a whole wall was too long a piece
+    }
 
     // The ribs, in channels, along u and along v.
-    grid.forEach((g, line) => spans.forEach(([a, b], i) => {
-      if (gated && (line === 1 || line === 2) && i % 4) return
-      for (const across of [false, true]) this._rib({ run, P, n, at, sheet }, g, a, b, across, across === (axis === 1) && rng() < 0.45)
-    }))
+    for (const [line, g] of grid.entries()) {
+      for (const [i, [a, b]] of spans.entries()) {
+        if (gated && (line === 1 || line === 2) && i % 4) continue
+        for (const across of [false, true]) this._rib({ run, P, n, at, sheet }, g, a, b, across, across === (axis === 1) && rng() < 0.45)
+      }
+      yield
+    }
     // Where they cross.
     for (const u of grid) for (const v of grid) {
       if (gated && Math.abs(u) < G && Math.abs(v) < G) continue
@@ -148,6 +155,7 @@ export class Hall extends Station {
       run('beam', -H + RIB, H - RIB, w0, w1, true, 'rib', { tone: 0.9 })
     }
     if (gated) this._surround({ run, lay }, G)
+    yield
   }
 
   _lay(sheet, box, pts, n, turn, flip, at, vary) { sheet.quad(pts, n, sheetUv(box, turn, flip), at, vary) }
@@ -337,9 +345,10 @@ export class Hall extends Station {
   /**
    * The light map, made ready, and what draws it. One instance a lamp, each
    * the whole map over again and added to what is there, so any number of lamps
-   * is one draw call. Into two targets: how much light, and how much from where.
+   * is one draw call. Into two targets: how much light, and how much from where
+   * (`both`: the low look has no bumps to want the second, hall-low.js).
    */
-  _map(renderer) {
+  _map(renderer, both = true) {
     const geo = new THREE.InstancedBufferGeometry(), pos = [], at = [], nrm = []
     for (const { x, y, px, c, U, W, n } of this.charts) {
       const out = px / (px - 1) // from the middles of the edge texels to their edges
@@ -378,12 +387,30 @@ export class Hall extends Station {
     })
     const mesh = new THREE.Mesh(geo, mat), cam = new THREE.Camera()
     mesh.frustumCulled = false
-    const map = new THREE.WebGLRenderTarget(MAP_W, MAP_H, { count: 2, type: THREE.HalfFloatType, depthBuffer: false })
+    const map = new THREE.WebGLRenderTarget(MAP_W, MAP_H, { count: both ? 2 : 1, type: THREE.HalfFloatType, depthBuffer: false })
     this.targets.push(map)
     this.lit.uLit.value = map.textures[0]; this.lit.uDir.value = map.textures[1]
     const into = f => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(map); f(); renderer.setRenderTarget(was) }
     into(() => renderer.compile(mesh, cam))
-    return { draw: () => into(() => { renderer.clear(); renderer.render(mesh, cam) }), done: () => { geo.dispose(); mat.dispose() } }
+    // The same a piece of the map at a time, each waited for, for a card that must not be kept from its frames (hall-low.js):
+    // a quarter of a wall, or of a row of faces, and only the charts in it, or every piece pays for all of them again.
+    const pieces = [] // [x, y, w, h, first chart, last]
+    this.charts.forEach(({ x, y, px }, i) => {
+      if (px === WALL_PX) for (let q = 0; q < 4; q++) pieces.push([x + (q % 2) * px / 2, y + (q >> 1) * px / 2, px / 2, px / 2, i, i])
+      else if (x % (MAP_W / 4) === 0) pieces.push([x, y, MAP_W / 4, px, i, i])
+      else pieces.at(-1)[5] = i
+    })
+    function* slowly() {
+      into(() => renderer.clear())
+      map.scissorTest = true
+      for (const [x, y, w, h, a, b] of pieces) {
+        map.scissor.set(x, y, w, h); geo.setDrawRange(6 * a, 6 * (b - a + 1))
+        into(() => renderer.render(mesh, cam))
+        yield fence(renderer)
+      }
+      map.scissorTest = false
+    }
+    return { draw: () => into(() => { renderer.clear(); renderer.render(mesh, cam) }), slowly, done: () => { geo.dispose(); mat.dispose() } }
   }
 
   update(dt, camera, fog, height, lamp) {
