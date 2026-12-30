@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, neonMaterial } from './world.js'
-import { Station, Sheet, Flat, sheetUv, V, PROUD } from './station.js'
+import { Station, Sheet, Flat, sheetUv, V, PROUD, PALE } from './station.js'
 import { HALL_ART, PIECES, CAST } from './hall-art.js'
 import { CFG } from './config.js'
 
@@ -258,7 +258,7 @@ export class Hall extends Station {
     for (const { pos, normal, color } of gates) {
       const end = pos.z < 0 ? 0 : 2, k = GATE.k, r = normal.clone().negate(), t = V(1, 0, 0), c = r.clone().multiplyScalar(this.H)
       this.probes[end].accent = new THREE.Color(color).multiplyScalar(1.6)
-      this._gate(this.sheets[end], this._at(this.charts[4 + end / 2].uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k, PROUD)
+      this._gate(this.sheets[end], this._at(this.charts[4 + end / 2].uv, 'rib', { gate: 1 }), (d, x, y) => c.clone().addScaledVector(r, d * k).addScaledVector(t, x * k).setY(y * k), r, t, GATE.w / k, GATE.h / k, color, k, PROUD, { floor: PALE })
       const glow = new THREE.Color(color)
       for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) {
         this.lamps.push({ p: V((i / 2.5 - 1) * GATE.w * 0.85, (j / 1.5 - 1) * GATE.h * 0.8, pos.z).addScaledVector(normal, 1.6), n: normal, color: glow, power: 120, beam: 1, soft: 30 })

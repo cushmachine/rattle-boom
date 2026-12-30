@@ -221,7 +221,7 @@ export class Dock extends Closed {
       f.plates([-W, s < 0 ? -W : b], [6, 2], [2 * W / 6, (W - b) / 2], undefined, true)
       f.plates([s < 0 ? -W : a, -b], [2, 2], [(W - a) / 2, b], undefined, true)
     }
-    const pane = this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05, true)
+    const pane = this._gate(f.sheet, undefined, (d, x, y) => c.clone().addScaledVector(r, d * K).addScaledVector(t, x * K).setY(y * K), r, t, hw / K, hh / K, color, K, 0.05)
     Object.assign(pane.material, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })
   }
 

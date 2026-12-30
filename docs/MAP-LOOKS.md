@@ -14,7 +14,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - [ ] A sunlit suit keeps its detail and is not flat white. (LATTICE)
 - [ ] A lit pilot is brighter only where the wall by them is lit too: look at one far from the lamp, where light grazes the walls. (CORNER)
 - [ ] A lit pilot on lit plate is 2.5 at every range the map has, and one in a keep's gap is looked at through the scope at the screen's own pixels, on both looks. (LANE)
-- [ ] A pilot in the colour of the gate they stand before, at 20, 40 and 80 m: 2 or more lit, 1.4 in shadow, on both looks. A gate is the brightest thing there is, and what moves on it is clutter. (AIRLOCK)
+- [ ] A pilot in the colour of the gate they stand before, at 20, 40 and 80 m: 2 or more lit, 1.4 in shadow, on both looks. A gate is the brightest thing there is, and what moves on it is clutter. Its pane is dark on every map (`fieldMaterial`); a new map's gate gets the same. (AIRLOCK)
 - [ ] A pilot walked slowly from one light into the next, through the middle of every tunnel: nothing about them jumps. (AIRLOCK)
 
 **The place**
@@ -96,6 +96,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 ## Pilots
 
+- **A gate's pane is dark, its frame bright.** A bright pane that moved hid every pilot in its colour before it, lit or not (1.1 to 1.4 in shade on the six maps with shade, 1.3 to 3.2 lit). The same dark, still pane on all eight took them to 2 to 3 in shade and 5 to 7 lit, the other team's too, and the gate still reads from the far end by its frame and the rim of its pane. In a pale room a hair less dark, or it is a hole; out in the open, see-through. (all maps)
 - **Light the pilot by the place they are in.** The suit's model is unlit, so left alone it glows, and on a dark map everybody is a lamp. On DEEP a pilot in the sun is bright and one in shadow is not (`src/shade.js`), and hiding became part of the game. Your own suit goes dark too, which tells you that you are hidden without a word of UI.
 - **Aim for contrast, and measure it.** Luminance against what is behind, at 20 and 40 m: 3 or more in the light, 1.4 to 2 in shadow. Always clear under 8 m.
 - **Both graphics levels must hide a pilot alike.** Otherwise `?gfx=low` is a cheat. Whatever changes how visible a player is ships on low and high together.
@@ -142,6 +143,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - On low, draw joints in the shader off the wall's own metres: sharp through any scope, each bay cut its own way, and no tile to repeat. Marks for close up need an end to them, and fade out at a slant. (AIRLOCK)
 - To say contrast has not dropped, put the same pilots in the same places on the old code and the new, forty to a kind of place: with fourteen the medians move by a tenth. (AIRLOCK)
 - Fillets stand in the light as well: they cut the corners off what comes through a hole. (AIRLOCK)
+- A dark pane is dark in the walls' reflections too: on TORUS and BLOCKS a few walls by a gate changed with it (under 1% of what is on screen by more than 4 of 255). Hide what you changed and shoot again to say nothing else did.
 - Leave what a seed deals out of the reflection, or a suit is another shade on every seed. (AIRLOCK)
 - Polygons that share an edge go into a canvas as one path wound one way. (LANE)
 - Look for holes. Rays shot at the collision hull from round about found channels open at the ends, which no planned view showed.
@@ -160,6 +162,5 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 
 ## To carry back
 
-- **A pilot in shadow before the gate of their own colour is all but lost** on DEEP, LATTICE, BIG STAR (high), CORNER, LANE and TORUS: mostly 1.1 to 1.4 at 20 to 80 m, as it was on AIRLOCK. A lit one is 1.5 to 2 in cyan on low on BIG STAR, CORNER, BLOCKS and TORUS, and on CORNER's and TORUS's high look. AIRLOCK's cure is `still` in `fieldMaterial` (`src/station.js`): a dark pane that does not move, in the same bright frame. Whether the rest get it is not decided.
 - **BLOCKS still treats a suit as a mark to find** (`SHINE` in `src/model.js`), and was left so on purpose. Its light map summed at 1,500 places a seed: nine in ten have within 2.3 to 6.3 of a median of 3.8, and none is dark. A pilot lit by it is 4 to 6 against the wall in the darkest seventh of the room, so nobody is hidden and far ones are a little harder to see. Made darker than the room they do hide (1.4 to 2), but nothing in the room says where. Its lamps are not mirrored either (31 floodlights in cyan's half, 21 in amber's), and low has none.
 - **DEEP on low** still has the old sky, a tan planet and black rock, as LATTICE's low had before its playtest.

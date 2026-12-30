@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { CYAN, AMBER, neonMaterial } from './world.js'
 import { mulberry32 } from './rng.js'
-import { Station, Flat, V, PROBE, fieldMaterial } from './station.js'
+import { Station, Flat, V, PROBE, fieldMaterial, GATE_K } from './station.js'
 import { shared } from './station-mat.js'
 import { rockMaterial, markMaterial, TUBES } from './quarry-mat.js'
 import { quarryArt, LAYER, MARKS } from './quarry-art.js'
@@ -344,11 +344,9 @@ export class Quarry extends Station {
     }
     const geo = cut.geometry(), border = lit.geometry(), sheet = new THREE.PlaneGeometry(W - 2.2, H - 2.2)
     for (const { pos, normal, color } of gates) {
-      const g = new THREE.Group(), field = new THREE.Mesh(sheet, fieldMaterial(color, W - 2.2, H - 2.2))
+      const g = new THREE.Group(), field = new THREE.Mesh(sheet, fieldMaterial(color, (W - 2.2) / GATE_K.deep, (H - 2.2) / GATE_K.deep, { through: true }))
       g.position.copy(pos)
       g.quaternion.setFromUnitVectors(z, normal)
-      // Seen through, from both sides, as the bare one is: there is playing room behind it.
-      Object.assign(field.material, { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusConstantAlphaFactor, blendAlpha: 0.35 })
       field.position.z = D
       const lamp = new THREE.PointLight(color, 1400, 300, 2) // for what is not the quarry's: guns
       lamp.position.z = 30
