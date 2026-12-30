@@ -23,7 +23,7 @@ import { compileEach, fence, reflector, takeUp } from './slices.js'
 const PX = 96                       // of the light map, to a face
 const COLS = 4                      // blocks across it, six faces each. The last of the last row is no block: the gates' light
 const LAMP = 0xd4e6ff
-const SUN_AT = [1.0, 0.0047]        // how strong, and how wide (its sine): the shadows' soft edge
+export const SUN_AT = [1.0, 0.0047] // how strong, and how wide (its sine): the shadows' soft edge
 
 // What the blocks are cut from: dark and pale of it, its stain, [stain, grains, half a vein's width in m], the vein.
 const STONE = {
@@ -37,6 +37,28 @@ const STONE = {
 }
 const DEAL = ['slate', 'indigo', 'ash', 'iced', 'basalt', 'graphite', 'slate', 'ore', 'ash', 'indigo', 'basalt', 'slate', 'iced', 'graphite', 'ash', 'ore', 'indigo', 'slate', 'basalt']
 for (const k in STONE) STONE[k] = STONE[k].map(c => typeof c === 'number' ? new THREE.Color(c) : c)
+
+/** The stone of the k-th pair of blocks: on the low look too (quarry-low.js), so each is the same rock on both. */
+export const stoneOf = k => STONE[DEAL[k % DEAL.length]]
+
+/** How much of the lamp you carry the rock gets. */
+export const CARRY = 8
+
+/**
+ * What lights the quarry, on either look (quarry-low.js has the low one): one cool sun, the planet's blue and the
+ * nebula's violet, the open sky, the gates (uGateAt: how far off they are), and the lamp you carry.
+ */
+export function skyLight({ sun, planet }, nebula) {
+  const v = value => ({ value })
+  return {
+    uCarry: v(new THREE.Vector4()), uLamp: v(new THREE.Color(LAMP).lerp(new THREE.Color(0xffffff), 0.3)), uFade: v(new THREE.Vector2(140, 700)),
+    uSun: v(sun), uSunColor: v(new THREE.Color(0.74, 0.88, 1.08).multiplyScalar(1.9)),
+    uPlanetDir: v(planet), uPlanetColor: v(new THREE.Color(0.16, 0.36, 0.95).multiplyScalar(0.55)),
+    uNebulaDir: v(nebula), uNebulaColor: v(new THREE.Color(0.52, 0.22, 0.95).multiplyScalar(0.55)),
+    uAmbient: v(new THREE.Color(0.36, 0.47, 0.74)),
+    uGateA: v(new THREE.Color(CYAN).multiplyScalar(3.0)), uGateB: v(new THREE.Color(AMBER).multiplyScalar(2.25)), uGateAt: v(0),
+  }
+}
 
 export const axisOf = i => V(0, 0, 0).setComponent(i, 1)
 const across = axis => [axis === 0 ? V(0, 0, 1) : V(1, 0, 0), axis === 1 ? V(0, 0, 1) : V(0, 1, 0)] // a face's two sides, as the shader has them
@@ -95,15 +117,11 @@ export class Quarry extends Station {
     this.rows = rows
     this.wiring = mulberry32(0xd33b) // the neon's own stream, so that it moves nothing else
     this.numbers = { pos: [], nrm: [], uv: [], lit: [] }
-    const v = value => ({ value }), white = new THREE.Color(LAMP).lerp(new THREE.Color(0xffffff), 0.3)
+    const v = value => ({ value })
     this.light = {
-      uLit: v(null), uA: v(null), uB: v(null), uGrain: v(null), uMarks: v(null), uCarry: v(new THREE.Vector4()), uLamp: v(white), uFade: v(new THREE.Vector2(140, 700)),
+      uLit: v(null), uA: v(null), uB: v(null), uGrain: v(null), uMarks: v(null),
       uMap: v(new THREE.Vector4(1 / (COLS * 6), 1 / rows, (PX - 1) / PX, 0)),
-      uSun: v(this.sky.sun), uSunColor: v(new THREE.Color(0.74, 0.88, 1.08).multiplyScalar(1.9)),
-      uPlanetDir: v(this.sky.planet), uPlanetColor: v(new THREE.Color(0.16, 0.36, 0.95).multiplyScalar(0.55)),
-      uNebulaDir: v(sky.nebula), uNebulaColor: v(new THREE.Color(0.52, 0.22, 0.95).multiplyScalar(0.55)),
-      uAmbient: v(new THREE.Color(0.36, 0.47, 0.74)),
-      uGateA: v(new THREE.Color(CYAN).multiplyScalar(3.0)), uGateB: v(new THREE.Color(AMBER).multiplyScalar(2.25)), uGateAt: v(0),
+      ...skyLight(this.sky, sky.nebula),
     }
     const c = () => v(new THREE.Color())
     this.own = { uHalf: v(1), uSeed: v(0), uChart: v(new THREE.Vector2()), uDark: c(), uPale: c(), uStain: c(), uVeinColor: c(), uGlow: c(), uNeon: c(), uTubes: v(0), uTubeA: v(_tubes), uTubeB: v(_tubes), uVein: v(new THREE.Vector4()), uMix: v(new THREE.Vector3()) }
@@ -143,7 +161,7 @@ export class Quarry extends Station {
 
   /** One pair's block: its stone, its faces, its broken edges and what is bolted to it. */
   _cut(h, k) {
-    const rng = this.rng, cut = new Cut(), kind = DEAL[k % DEAL.length], [dark, pale, stain, mix, vein] = this.cutFrom(STONE[kind])
+    const rng = this.rng, cut = new Cut(), [dark, pale, stain, mix, vein] = this.cutFrom(stoneOf(k))
     // Two or three faces sawn, one or two drilled, the rest split. Opposite faces off one saw.
     const how = [0, 0, 0, 0, 0, 0], saw = rng() * 3 | 0, drill = (saw + 1 + (rng() * 2 | 0)) % 3
     how[saw * 2] = how[saw * 2 + 1] = LAYER.sawn
@@ -512,7 +530,7 @@ export class Quarry extends Station {
     this.dust.material.uniforms.uSize.value = height
     this.uStar.value = height / 900
     const { x, y, z } = lamp.position
-    this.light.uCarry.value.set(x, y, z, lamp.intensity * 8)
+    this.light.uCarry.value.set(x, y, z, lamp.intensity * CARRY)
   }
 
   envAt() { return this.env ?? this.world.envMap }
