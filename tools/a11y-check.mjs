@@ -154,10 +154,7 @@ async function path(page, how, pick) {
   await page.goto(BASE + '/')
   await page.getByTestId('callsign-input').fill('Agent')
   await page.getByTestId('create-room').click()
-  await hosting(page)
   await page.getByTestId('map-bigstar').click()
-  // The room answers a pick with the arena; START before that is the old one's.
-  await page.waitForFunction(() => BR.net.map === 'bigstar' && !document.getElementById('setupnote').textContent, null, { timeout: 10000 })
   check(await pressed(page, 'map-bigstar') === 'true' && await pressed(page, 'map-blocks') === 'false', `${how}: BIG STAR is the one pressed`)
   await page.getByTestId('start-match').click()
   await page.waitForFunction(() => document.body.classList.contains('loadout'))

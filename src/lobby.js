@@ -339,6 +339,7 @@ export function wireRoom(getNet, onEnter) {
   })
   const note = $('setupnote')
   const btn = $('enter')
+  // Off in the page until the first draw() below: clicked before this, it did nothing.
   // START takes the setup with it: a pick made just before is still held back
   // above, and would land after the start, as the next round's.
   btn.addEventListener('click', () => {
