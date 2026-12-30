@@ -8,17 +8,8 @@ import { SLOPE, SURFACE, NORMAL, BARS } from './station-mat.js'
 // found by following the eye's ray into it. And what a bare plate has on it up close
 // (seams).
 
-const HEAD = /* glsl */ `
-uniform sampler2D uA, uB, uGrain;
-varying vec3 vW, vN, vT, vB; varying vec2 vS;
-varying vec4 vLoc;       // plate: where on its face, and, if it is bare enough to be given seams, how far apart. Trench: metres along it and across, half its width, its depth. Well: x, y, radius, depth
-varying vec4 vVar;       // plate: as on TORUS, tone, roughness, glow, and which plate (or -1, plain metal). Trench: pitch and thickness of its fins, how bright its lamp, and whose colour
-flat varying vec4 vSec;  // two numbers of what is in the way; plate 0, trench 1, well 2; which face of the core, or -1
-
-vec3 eye;                // the way to the camera
-float far_, px;          // m from here to the light; and to a pixel, a little more
-vec3 at_; vec2 rim;      // inside a trench or a well: the point the eye's ray met, and half its opening (or its radius, -1)
-/**
+/** What a cube does to light; it wants `far_`, m to the light, and `px`, m to a pixel. DEEP's low look has it too (quarry-low.js). */
+export const PAST = /* glsl */ `/**
  * How much of a light a cube lets by, or a box: 1 all, 0 none. p from its middle, in its own frame, d the way to the light, h half its sides, r how big the light is.
  * Seen along the ray a cube is six-sided: how far inside that is the least of how far inside each edge, and an edge is
  * where one pair of faces is left just as another is come in by. Outside it goes below nothing without a step.
@@ -38,7 +29,19 @@ float past(vec3 p, vec3 d, vec3 h, float r) {
   return 1.0 - smoothstep(-w, w, min(a.x, min(a.y, a.z)));
 }
 float past(vec3 p, vec3 d, float h, float r) { return past(p, d, vec3(h), r); }
-${BARS}vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
+`
+
+const HEAD = /* glsl */ `
+uniform sampler2D uA, uB, uGrain;
+varying vec3 vW, vN, vT, vB; varying vec2 vS;
+varying vec4 vLoc;       // plate: where on its face, and, if it is bare enough to be given seams, how far apart. Trench: metres along it and across, half its width, its depth. Well: x, y, radius, depth
+varying vec4 vVar;       // plate: as on TORUS, tone, roughness, glow, and which plate (or -1, plain metal). Trench: pitch and thickness of its fins, how bright its lamp, and whose colour
+flat varying vec4 vSec;  // two numbers of what is in the way; plate 0, trench 1, well 2; which face of the core, or -1
+
+vec3 eye;                // the way to the camera
+float far_, px;          // m from here to the light; and to a pixel, a little more
+vec3 at_; vec2 rim;      // inside a trench or a well: the point the eye's ray met, and half its opening (or its radius, -1)
+${PAST}${BARS}vec3 turn(vec4 t, vec3 v) { return v + 2.0 * cross(t.xyz, cross(t.xyz, v) + t.w * v); }
 /** Which cubes: n of eight, four to a number. */
 int cube(int n) { return int(uint(n < 4 ? vSec.x : vSec.y) >> uint((n & 3) * 6) & 63u) - 1; }
 /** How much of a light that way, in the face's own axes, gets past the lip of what is let in to where the eye's ray met it. */

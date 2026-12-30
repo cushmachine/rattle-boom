@@ -15,6 +15,7 @@ import { dressLow } from './chamber-low.js'
 import { dressLow as dressMetro } from './metro-low.js'
 import { dressLow as dressBarrel } from './barrel-low.js'
 import { dressLow as dressDock } from './dock-low.js'
+import { dressLow as dressQuarry } from './quarry-low.js'
 import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
@@ -33,11 +34,8 @@ export const AMBER = 0xffa42e
 // (main.js applySky), and the planet under the field. Fixed, not seeded: the
 // same sky over every seed, so you learn it.
 const SUN = new THREE.Vector3(0.4, 0.5, -0.75).normalize()
-const PLANET = { dir: new THREE.Vector3(-0.25, -0.92, 0.3).normalize(), dist: 3600, r: 1170 }
-// What the low look draws them as: the glows of its sun, [size, colour], and the planet's bands and streaks.
-const WARM = { glows: [[1500, 0xffe6c4], [260, 0xffffff]], bands: ['#c9a27a', '#a8774f', '#e0c9a6', '#8c5a3c', '#d6b48c', '#b88a62', '#efdcc0'], streaks: ['255,240,220', '90,50,30'], env: ['#5a2a70', '#9a6e48', '#fff2dc'] }
-// On the high look it is nearer the side the nebula is not on (src/deep-sky.js).
-const DRESSED_PLANET = new THREE.Vector3(-0.62, -0.76, 0.12).normalize()
+// The planet is nearer the side the nebula is not on (src/deep-sky.js).
+const PLANET = { dir: new THREE.Vector3(-0.62, -0.76, 0.12).normalize(), dist: 3600, r: 1170 }
 // LATTICE's own on the high look. The sun is nearly square to the line between the
 // gates, so neither side looks into it and both see lit faces and dark ones, and
 // off square to every beam, so that each throws its shadow slantwise over others.
@@ -46,6 +44,7 @@ const YARD = {
   sun: new THREE.Vector3(0.58, 0.80, -0.16).normalize(),
   planet: new THREE.Vector3(-0.93, -0.34, 0.10).normalize(),
 }
+// What the low look draws them as, on both maps: the glows of its sun, [size, colour], the planet's bands and streaks, and its reflection.
 const COLD = { glows: [[620, 0x9cc4ff], [230, 0xffffff]], bands: ['#0c1433', '#132a5c', '#241c58', '#143f73', '#154f60', '#3a2f7c', '#5470b4'], streaks: ['150,190,255', '6,8,30'], env: ['#5a2a70', '#24449a', '#e4f1ff'] }
 // Two gates in open space, Z either way.
 const floating = Z => [-1, 1].map(face => ({
@@ -123,6 +122,7 @@ export class World {
     // and you float there until the first crawl step re-seats you.
     this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
+    if (CFG.room === 'deep' && !this.station) yield* dressQuarry(this)
     if (CFG.chamber) {
       this.shade = this._reactorShade()
       if (!this.station) yield* dressLow(this)
@@ -404,9 +404,9 @@ export class World {
     this.roomQuads = []
     this.open = true
     const Z = CFG.deepField[2] + 14
-    if (!GFX_HIGH) return this._spaceSky(Z)
+    if (!GFX_HIGH) return this._spaceSky(Z, { sun: SUN, planet: PLANET.dir })
     this.gates = floating(Z)
-    this.sky = { sun: SUN.clone(), planet: DRESSED_PLANET.clone(), nebula: NEBULA.clone() }
+    this.sky = { sun: SUN.clone(), planet: PLANET.dir.clone(), nebula: NEBULA.clone() }
     this.station = new Quarry(this, this.sky)
     yield* this.station.gates(this.gates)
   }
@@ -481,7 +481,7 @@ export class World {
     this._bands(zone.white, B, 0xe8f6ff, 0.85) // under the bloom threshold, like the rest
     this._bands(zone.amber, B, AMBER)
     this._latticeHub(B)
-    this._spaceSky(CFG.latGateZ, YARD, COLD)
+    this._spaceSky(CFG.latGateZ, YARD)
   }
 
   /** What the bands and the hub put on a body near them, on either look: they are in the same places on both. */
@@ -553,16 +553,16 @@ export class World {
     this.scene.add(new THREE.PointLight(0xeef6ff, 315, 95, 2))
   }
 
-  /** Open-space sky, sun, banded planet and floating gates (DEEP & LATTICE). */
-  _spaceSky(Z, at = { sun: SUN, planet: PLANET.dir }, look = WARM) {
+  /** Open-space sky, sun, banded planet and floating gates, on the low look (DEEP & LATTICE): the high look's, in the same places. */
+  _spaceSky(Z, at) {
     this.gates = floating(Z)
     this._gates(this.gates)
-    this.sky = { sun: at.sun.clone(), planet: at.planet.clone(), nebula: NEBULA.clone(), cold: look === COLD }
+    this.sky = { sun: at.sun.clone(), planet: at.planet.clone(), nebula: NEBULA.clone() }
     // The sky's own stream, so drawing it never moves a rock.
     const rng = this._starfield()
 
     const glow = glowTexture()
-    for (const [size, color] of look.glows) {
+    for (const [size, color] of COLD.glows) {
       const sun = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glow, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
       }))
@@ -572,14 +572,15 @@ export class World {
     }
 
     const planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET.r, 96, 48),
-      new THREE.MeshLambertMaterial({ map: planetTexture(rng, look), fog: false }))
+      new THREE.MeshLambertMaterial({ map: planetTexture(rng), fog: false }))
     planet.position.copy(at.planet).multiplyScalar(PLANET.dist)
     planet.rotation.set(Math.PI / 2 - 0.3, 0, 0.35) // its bands across the view, not a pole at the field
     this.scene.add(planet)
-    if (look === COLD) { planet.material.color.setScalar(0.31); this._rings(planet) }
+    planet.material.color.setScalar(0.31)
+    this._rings(planet)
   }
 
-  /** The dressed planet's place, size and rings, without its picture: LATTICE's on the low look. */
+  /** The dressed planet's place, size and rings, without its picture: on the low look. */
   _rings(planet) {
     const { axis } = layout(this.sky.planet, this.sky.sun), r = PLANET.dist / DIST
     planet.scale.setScalar(r / PLANET.r)
@@ -807,7 +808,7 @@ export class World {
       envMap: this.envMap,
       envMapIntensity: 0.6,
     })
-    if (this.sky?.cold) { rockMat.color.setRGB(0.32, 0.46, 0.80); rockMat.emissive.set(0x0b1530) } // LATTICE's are as dark and as blue as the dressed ones
+    if (this.sky && !this.station) { rockMat.color.setRGB(0.32, 0.46, 0.80); rockMat.emissive.set(0x0b1530) } // LATTICE's are as dark and as blue as the dressed ones
 
     // Edge lines matter more than they look — in null-g they are most of how
     // you read a surface's angle before you land on it. Dimmer and colder than
@@ -852,7 +853,7 @@ export class World {
       mesh.userData.convex = true
 
       if (this.station) this.station.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
-      else {
+      else if (CFG.room !== 'deep') { // whose low look draws its edges itself (quarry-low.js)
         const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
         // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
         // grazing angle the depth test wins and loses along the same line, which
@@ -2246,11 +2247,11 @@ function glowTexture() {
   return (_glowTex = t)
 }
 
-const _planets = new Map()
-/** The planet on the low look: bands (DEEP's tan and rust), streaked so they are not ruled lines. */
-function planetTexture(rng, look) {
-  const { bands, streaks } = look
-  if (_planets.has(look)) return _planets.get(look)
+let _planet = null
+/** The planet on the low look: bands, streaked so they are not ruled lines. */
+function planetTexture(rng) {
+  const { bands, streaks } = COLD
+  if (_planet) return _planet
   const c = document.createElement('canvas')
   c.width = 512; c.height = 256
   const g = c.getContext('2d')
@@ -2267,17 +2268,16 @@ function planetTexture(rng, look) {
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.userData.shared = true
-  _planets.set(look, t)
-  return t
+  return (_planet = t)
 }
 
 /**
- * DEEP's reflection for the rock and the suits: black, the planet's tan on
- * the face it lies toward and the sun on its own. Rough, as the room's is:
+ * The reflection on the low look of DEEP and LATTICE: black, the nebula, the planet's
+ * blue on the face it lies toward and the sun on its own. Rough, as the room's is:
  * a few metallic glints, not a mirror.
  */
-function spaceEnv(F, { sun, planet, nebula, cold }) {
-  const [gas, ball, star] = (cold ? COLD : WARM).env
+function spaceEnv(F, { sun, planet, nebula }) {
+  const [gas, ball, star] = COLD.env
   const faces = Array.from({ length: 6 }, () => {
     const [c, g] = canvas2d(F)
     g.fillStyle = '#020306'
