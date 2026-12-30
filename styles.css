@@ -176,8 +176,8 @@ body.peek #keyhint { opacity: 0; }
    a shape you see in peripheral vision, not a word you have to read. The
    other slot stays on screen, dim, so 1 and 2 are a map and not a memory. */
 #weapslots { display: flex; gap: 4px; margin-bottom: 4px; }
-#weapslots span {
-  flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 7px;
+#weapslots button {
+  appearance: none; font: inherit; margin: 0; text-shadow: inherit; cursor: inherit; flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 7px;
   height: 26px; padding: 0 8px; border: 1px solid #24364c; border-radius: 2px;
   background: rgba(7, 12, 20, .72); color: var(--dim);
   font-size: 11px; letter-spacing: .14em; white-space: nowrap;
@@ -189,21 +189,21 @@ body.peek #keyhint { opacity: 0; }
   border: 1px solid #2a4060; border-radius: 2px;
 }
 #weapslots b { font-weight: 600; }
-#weapslots span.held {
+#weapslots button.held {
   flex-grow: 1.7; color: #05070c; border-color: var(--accent);
   /* The same top-lit gradient as the hp fill, in the accent. */
   background: linear-gradient(180deg, #ffe0b0, var(--accent) 55%, #f39a2a);
   font-size: 15px; font-weight: 700; text-shadow: none;
   box-shadow: 0 0 16px rgba(255, 179, 71, .45);
 }
-#weapslots span.held b { font-weight: 800; }
-#weapslots span.held kbd { border-color: rgba(5, 7, 12, .45); font-weight: 700; }
+#weapslots button.held b { font-weight: 800; }
+#weapslots button.held kbd { border-color: rgba(5, 7, 12, .45); font-weight: 700; }
 /* The swap: the new slot lands white-hot and cools to amber over .2 s. */
-#weapwrap.swap #weapslots span.held { background: #fff6e6; box-shadow: 0 0 24px rgba(255, 214, 150, .85); transition: none; }
+#weapwrap.swap #weapslots button.held { background: #fff6e6; box-shadow: 0 0 24px rgba(255, 214, 150, .85); transition: none; }
 /* Listed after .swap so a lockout beats the swap flash where both land in the
    same 0.35 s — which they do constantly, since swapping out of a locked gun
    is exactly what the lockout is for. Blinks with the heat bar. */
-#weapwrap.locked #weapslots span.held {
+#weapwrap.locked #weapslots button.held {
   background: linear-gradient(180deg, #ffc2d2, #ff3d6e 55%); border-color: #ff3d6e;
   box-shadow: 0 0 16px rgba(255, 61, 110, .6);
   animation: overheat .28s steps(1) infinite alternate;
@@ -282,8 +282,8 @@ body.down #reticle { display: none; }
   display: inline-flex; margin-top: 22px; border: 1px solid rgba(255, 179, 71, .35); border-radius: 3px;
   font-size: 11px; letter-spacing: .16em; overflow: hidden;
 }
-#downcls i { font-style: normal; padding: 4px 10px; color: var(--dim); }
-#downcls i.on { color: #05070c; background: var(--accent); }
+#downcls button { appearance: none; font: inherit; letter-spacing: inherit; text-shadow: inherit; cursor: inherit; margin: 0; border: 0; background: none; padding: 4px 10px; color: var(--dim); }
+#downcls button.on { color: #05070c; background: var(--accent); }
 #down #downhint { margin-top: 8px; font-size: 11px; letter-spacing: .14em; color: var(--dim); }
 
 /* --- tuning panel --- */
@@ -427,19 +427,20 @@ body.menu :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #banner, #roo
 #gate .count { margin-left: 12px; color: var(--dim); font-size: 11px; }
 #gate .link { color: var(--dim); font-size: 11px; }
 #gate .who { display: flex; flex-wrap: wrap; gap: 6px; }
-#gate .who span { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
-#gate .who span.me { border-color: var(--accent); color: var(--accent); }
-#gate .who span.bot { color: var(--dim); border-style: dashed; }
+#gate .who :is(span, button) { padding: 2px 8px; border: 1px solid #2a4060; border-radius: 10px; font-size: 12px; }
+#gate .who :is(span, button).me { border-color: var(--accent); color: var(--accent); }
+#gate .who :is(span, button).bot { color: var(--dim); border-style: dashed; }
+/* A chip you may move is a button (match.js _drawLobby), made to look the same as the span beside it. */
+#gate .who button { appearance: none; height: auto; margin: 0; letter-spacing: normal; white-space: normal; text-align: inherit; text-shadow: inherit; color: inherit; background: none; }
 #gate .bots > div { display: flex; align-items: center; gap: 8px; }
 #gate .bots button { height: 26px; padding: 0 10px; }
 #gate .bots b { min-width: 2ch; text-align: center; font-weight: 400; }
 #gate .leave { justify-self: start; height: auto; font-size: 11px; color: var(--dim); background: none; border: none; padding: 0; text-decoration: underline; letter-spacing: .06em; }
 #gate .leave:hover { background: none; color: var(--ink); }
 
-/* The same buttons say different things once you have been in: START comes
-   back as Back to the fight. body.started is main.js's, set on the first
-   spawn. */
-body.started #gate .pre, body:not(.started) #gate .post { display: none; }
+/* The room's warning is for a pilot who has been in: body.started is main.js's,
+   set on the first spawn. */
+body:not(.started) #gate .post { display: none; }
 /* Under the panel: what to do next, until you have been in. */
 #gate .foot { margin: 0; color: var(--dim); font-size: 11px; line-height: 1.5; }
 #gate .aboutline { margin: 10px 0 0; display: flex; gap: 18px; }
@@ -619,20 +620,20 @@ body.loadout #front, body:not(.loadout) #loadout { display: none; }
 .t0 { --team: #2fd8ff; --team-glow: rgba(47, 216, 255, .45); }
 .t1 { --team: #ffa42e; --team-glow: rgba(255, 164, 46, .45); }
 #feed div .t0, #feed div .t1 { color: var(--team); }
-#gate .who span.t0, #gate .who span.t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
-#gate .who span.me.t0, #gate .who span.me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
+#gate .who :is(span, button).t0, #gate .who :is(span, button).t1 { color: var(--team); border-color: color-mix(in srgb, var(--team) 45%, transparent); }
+#gate .who :is(span, button).me.t0, #gate .who :is(span, button).me.t1 { border-color: var(--team); box-shadow: 0 0 8px var(--team-glow); }
 /* A chip you may move to the other side (team mode): it is a button, so it
    looks like one under the pointer, and the swap glyph says what a click
    does. A side waiting for your next life shows where you are going. */
-#gate .who span.can { cursor: pointer; transition: background-color .12s, box-shadow .12s; }
-#gate .who span.can::after { content: ' ⇄'; opacity: 0; transition: opacity .12s; }
-#gate .who span.can:hover, #gate .who span.can:focus-visible {
+#gate .who :is(span, button).can { cursor: pointer; transition: background-color .12s, box-shadow .12s; }
+#gate .who :is(span, button).can::after { content: ' ⇄'; opacity: 0; transition: opacity .12s; }
+#gate .who :is(span, button).can:hover, #gate .who :is(span, button).can:focus-visible {
   outline: none; background: color-mix(in srgb, var(--team, var(--accent)) 16%, transparent);
   box-shadow: inset 0 0 0 1px var(--team, var(--accent));
 }
-#gate .who span.can:hover::after, #gate .who span.can:focus-visible::after { opacity: .85; }
-#gate .who span.pend { border-style: dashed; }
-#gate .who span.pend::after { content: ' → ' attr(data-to); opacity: .9; }
+#gate .who :is(span, button).can:hover::after, #gate .who :is(span, button).can:focus-visible::after { opacity: .85; }
+#gate .who :is(span, button).pend { border-style: dashed; }
+#gate .who :is(span, button).pend::after { content: ' → ' attr(data-to); opacity: .9; }
 /* The loadout's side picker, in the gate colours; only in a team room. */
 body:not(.teamroom) #loside { display: none; }
 #loside .seg button.on.t0, #loside .seg button.on.t1 { color: var(--team); box-shadow: inset 0 0 0 1px var(--team); background: color-mix(in srgb, var(--team) 14%, #0b1422); }
@@ -789,12 +790,15 @@ body.dropin :is(#reticle, #vitals, #keyhint, #threats, #hurt, #down, #side, #clo
   position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
   cursor: pointer; user-select: none;
   background: radial-gradient(ellipse 60% 45% at center, rgba(5, 7, 12, .5), rgba(5, 7, 12, .12));
+  /* A button, undone: the whole screen is the click. */
+  appearance: none; padding: 0; border: 0; font: inherit; color: inherit; white-space: normal;
 }
-#dropin h2 {
-  margin: 0; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 5vw, 44px);
+#dropin > span, #dropin #diround, #dropin #dimap { display: block; }
+#dropin #diround {
+  margin: 0; font-weight: bold; font-family: 'Tektur', ui-monospace, monospace; font-size: clamp(28px, 5vw, 44px);
   letter-spacing: .14em; color: var(--accent); text-shadow: 0 0 18px rgba(255, 179, 71, .45), 0 2px 8px #000;
 }
-#dropin p { margin: 8px 0 0; font-size: 13px; letter-spacing: .2em; color: var(--ink); text-shadow: 0 1px 3px #000; }
+#dropin #dimap { margin: 8px 0 0; font-size: 13px; letter-spacing: .2em; color: var(--ink); text-shadow: 0 1px 3px #000; }
 /* Words, not a button: the whole screen is the click. */
 #dropin .digo {
   display: block; margin-top: 26px; font-size: 14px; font-weight: 700; letter-spacing: .32em;

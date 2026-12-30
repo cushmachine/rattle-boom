@@ -758,7 +758,7 @@ export class Match {
       const n = counts[key] ?? 0
       const on = mine === key
       const lead = settled ? key === settled : top > 0 && n === top
-      return `<button type="button"${settled ? ' disabled' : ''} data-map="${key}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}">` +
+      return `<button type="button"${settled ? ' disabled' : ''} data-map="${key}" data-testid="vote-map-${key}" data-votes="${n}" class="${on ? 'on' : ''}${lead ? ' lead' : ''}" aria-pressed="${on}" aria-label="${esc(m.label)}" aria-keyshortcuts="${i + 1}">` +
         `<span class="mtop"><kbd>${i + 1}</kbd>${key === curMap ? '<i class="cur">current</i>' : ''}<em class="vc">${n || ''}</em></span>` +
         `<span class="mart">${mapSvg(key)}</span>` +
         `<span class="mlbl"><b>${esc(m.label)}</b><small>${esc(MAP_HINTS[key] ?? '')}</small></span>` +
@@ -800,13 +800,17 @@ export class Match {
     const mine = r => r.id === net.you
     const can = r => team && (mine(r) || (r.bot && net.isHost))
     const other = r => TEAMS[1 - (r.team ?? 0)].name
-    l.querySelector('.who').innerHTML = net.roster.map(r => {
+    const who = net.roster.map(r => {
       const pend = mine(r) && team && this.wantSide != null && this.wantSide !== r.team
-      return `<span data-id="${esc(r.id)}" class="${r.bot ? 'bot' : ''}${mine(r) ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}` +
+      const tag = can(r) ? 'button' : 'span'
+      return `<${tag} data-id="${esc(r.id)}" data-testid="pilot-${esc(r.id)}" class="${r.bot ? 'bot' : ''}${mine(r) ? ' me' : ''}${r.team != null ? ' t' + r.team : ''}` +
         `${can(r) ? ' can' : ''}${pend ? ' pend' : ''}"` +
-        (can(r) ? ` role="button" tabindex="0" title="move to ${other(r)}"` : '') +
-        (pend ? ` data-to="${TEAMS[this.wantSide].name}"` : '') + `>${esc(r.name)}</span>`
+        (team && r.team != null ? ` data-team="${TEAMS[r.team].name}"` : '') +
+        (can(r) ? ` type="button" aria-label="${esc(r.name)}, ${TEAMS[r.team ?? 0].name}, move to ${other(r)}" title="move to ${other(r)}"` : '') +
+        (pend ? ` data-to="${TEAMS[this.wantSide].name}"` : '') + `>${esc(r.name)}</${tag}>`
     }).join('')
+    // Not rewritten when it says the same: a chip being focused or clicked stays put.
+    if (who !== this._whoHtml) l.querySelector('.who').innerHTML = this._whoHtml = who // sec-guard-ok: SEC-XSS-001 every name and id in it went through esc() above
     const mode = MODES[net.mode]?.label ?? MODES.dm.label
     // Bodies: bots, and the humans who are in. Somebody still in the lobby is
     // on the roster but takes no slot (server, `in`).

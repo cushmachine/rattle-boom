@@ -65,7 +65,9 @@ function picker(el, entries, current, save, param, onPick, render = null) {
   }
   for (const [key, e] of Object.entries(entries)) {
     const b = document.createElement('button')
+    b.type = 'button'
     b.dataset.k = key
+    b.dataset.testid = `${param}-${key}`
     if (render) render(b, key, e)
     else b.textContent = e.label
     b.addEventListener('click', () => pick(key))
@@ -87,7 +89,12 @@ function picker(el, entries, current, save, param, onPick, render = null) {
 export function wireLoadout(current, onPick) {
   const box = $('loadout')
   const cards = [...box.querySelectorAll('.card')]
-  const light = k => { for (const c of cards) c.classList.toggle('on', c.dataset.k === k) }
+  const light = k => {
+    for (const c of cards) {
+      c.classList.toggle('on', c.dataset.k === k)
+      c.setAttribute('aria-pressed', c.dataset.k === k)
+    }
+  }
   let now = current
   const pick = key => {
     now = key
@@ -327,6 +334,7 @@ export function wireRoom(getNet, onEnter) {
   const modes = picker($('roommodes'), MODES, want().mode, modePref.save, 'mode', mode => pick({ mode }))
   const maps = picker($('roommaps'), MAPS, resolveMap(want().map), saveMap, 'map', map => pick({ map }), (b, key, e) => {
     b.title = `${e.label} — ${MAP_HINTS[key] ?? ''}`
+    b.setAttribute('aria-label', e.label)
     b.innerHTML = `<span class="mart">${mapSvg(key)}</span><b>${e.label}</b>`
   })
   const note = $('setupnote')
@@ -369,7 +377,9 @@ export function wireRoom(getNet, onEnter) {
       : later ? `${label(net.pending)} from the round after next.`
         : coming ? `${label(coming)} from the next round.`
           : host ? '' : `${hostName} is the host and sets the game and map.`
-    btn.querySelector('.pre').textContent = net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
+    // Once you have been in (body.started, main.js deploy) it is a way back.
+    btn.textContent = document.body.classList.contains('started') ? 'BACK TO THE FIGHT'
+      : net.started ? 'ENTER THE FIGHT' : host ? 'START' : 'WAITING FOR THE HOST'
     btn.disabled = !net.started && !host
   }
   const attach = net => {

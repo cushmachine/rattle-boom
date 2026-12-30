@@ -70,11 +70,11 @@ body.mobile #vitals .cap { font-size: 9px; margin-bottom: 2px; }
 body.mobile #hpbar { height: 9px; }
 body.mobile #weapwrap { margin-top: 5px; }
 body.mobile #weapslots { pointer-events: auto; gap: 4px; }
-body.mobile #weapslots span {
+body.mobile #weapslots button {
   height: 26px; padding: 0 7px; font-size: 10px; cursor: pointer;
   touch-action: manipulation;
 }
-body.mobile #weapslots span.held { font-size: 12px; }
+body.mobile #weapslots button.held { font-size: 12px; }
 body.mobile #weapslots kbd { display: none; }
 body.mobile #nextcls {
   left: 0; top: calc(100% + 6px); height: 22px; font-size: 9px; padding: 0 7px;
@@ -92,7 +92,7 @@ body.mobile #feed {
 body.mobile #banner { font-size: 12px; }
 body.mobile #down { z-index: 8; }
 body.mobile #downcls { pointer-events: auto; gap: 8px; }
-body.mobile #downcls i {
+body.mobile #downcls button {
   pointer-events: auto; cursor: pointer; padding: 7px 11px;
   touch-action: manipulation;
 }
@@ -502,49 +502,54 @@ export function installTouch({
   }
 
   // --- 3. Build Touch HUD DOM ---
-  const tbtn = (id, label, aria) =>
-    el('button', { type: 'button', class: 'tbtn', id, 'aria-label': aria }, el('span', {}, label))
-  const barBtn = (id, label, cls) =>
-    el('button', { type: 'button', id, ...(cls ? { class: cls } : {}) }, label)
+  // `testid` is the name a test finds it by; `toggle` buttons carry aria-pressed (lit()).
+  const tbtn = (id, label, aria, testid, toggle = false) =>
+    el('button', { type: 'button', class: 'tbtn', id, 'data-testid': testid, 'aria-label': aria, ...(toggle ? { 'aria-pressed': 'false' } : {}) }, el('span', {}, label))
+  const barBtn = (id, label, testid, cls, toggle = false) =>
+    el('button', { type: 'button', id, 'data-testid': testid, ...(cls ? { class: cls } : {}), ...(toggle ? { 'aria-pressed': 'false' } : {}) }, label)
+  const lit = (btn, on) => {
+    btn.classList.toggle('on', on)
+    btn.setAttribute('aria-pressed', on)
+  }
 
   const hud = el('div', { id: 'touch-hud' },
-    el('div', { id: 'touch-move-zone' },
+    el('div', { id: 'touch-move-zone', 'data-testid': 'touch-move-zone', 'aria-hidden': 'true' },
       el('div', { id: 'touch-stick' }, el('div', { class: 'nub' }))
     ),
-    el('div', { id: 'touch-look-zone' }),
+    el('div', { id: 'touch-look-zone', 'data-testid': 'touch-look-zone', 'aria-hidden': 'true' }),
     el('div', { id: 'touch-actions' },
-      tbtn('tb-fire', 'FIRE', 'Fire'),
-      tbtn('tb-jump', 'JUMP', 'Jump'),
-      tbtn('tb-ads', 'ADS', 'Zoom'),
-      tbtn('tb-swap', 'SWAP', 'Swap weapon')
+      tbtn('tb-fire', 'FIRE', 'Fire', 'touch-fire'),
+      tbtn('tb-jump', 'JUMP', 'Jump', 'touch-jump'),
+      tbtn('tb-ads', 'ADS', 'ADS, zoom', 'touch-ads', true),
+      tbtn('tb-swap', 'SWAP', 'Swap weapon', 'touch-swap')
     ),
     el('div', { id: 'touch-roll', hidden: true },
-      tbtn('tb-roll-l', '↺', 'Roll left'),
-      tbtn('tb-roll-r', '↻', 'Roll right')
+      tbtn('tb-roll-l', '↺', 'Roll left', 'touch-roll-left'),
+      tbtn('tb-roll-r', '↻', 'Roll right', 'touch-roll-right')
     ),
     el('div', { id: 'touch-bar' },
-      barBtn('tb-gyro', 'GYRO'),
-      barBtn('tb-scores', 'SCORES'),
-      barBtn('tb-cfg', 'TOUCH'),
-      hasTune ? barBtn('tb-tune', 'TUNE') : null,
-      barBtn('tb-menu', 'MENU', 'menu-btn')
+      barBtn('tb-gyro', 'GYRO', 'touch-gyro', null, true),
+      barBtn('tb-scores', 'SCORES', 'touch-scores', null, true),
+      barBtn('tb-cfg', 'TOUCH', 'touch-settings'),
+      hasTune ? barBtn('tb-tune', 'TUNE', 'touch-tune') : null,
+      barBtn('tb-menu', 'MENU', 'touch-menu', 'menu-btn')
     )
   )
   document.body.append(hud)
 
-  const dismissRotate = el('button', { type: 'button', 'aria-label': 'Dismiss' }, '×')
+  const dismissRotate = el('button', { type: 'button', 'data-testid': 'touch-rotate-dismiss', 'aria-label': 'Dismiss' }, '×')
   dismissRotate.addEventListener('click', () => document.body.classList.add('portrait-ok'))
   const rotateBanner = el('div', { id: 'touch-rotate' }, el('span', {}, 'ROTATE FOR LANDSCAPE'), dismissRotate)
   document.body.append(rotateBanner)
 
   // --- 4. Touch Settings modal (accessible mid-match or from in-game menu) ---
-  const settingsModal = el('div', { id: 'touch-settings', hidden: true },
+  const settingsModal = el('div', { id: 'touch-settings', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'TOUCH CONTROLS', hidden: true },
     el('div', { class: 'ts-card' },
       el('h3', {}, 'TOUCH CONTROLS'),
       el('div', { id: 'ts-body' }),
       el('div', { class: 'ts-acts' },
-        barBtn('ts-reset', 'RESET'),
-        barBtn('ts-close', 'DONE', 'primary')
+        barBtn('ts-reset', 'RESET', 'touch-settings-reset'),
+        barBtn('ts-close', 'DONE', 'touch-settings-done', 'primary')
       )
     )
   )
@@ -554,6 +559,7 @@ export function installTouch({
   for (const line of document.querySelectorAll('.aboutline')) {
     const btn = document.createElement('button')
     btn.type = 'button'
+    btn.dataset.testid = `${line.closest('#ingame') ? 'pause-' : ''}touch-settings-open`
     btn.textContent = 'touch'
     btn.addEventListener('click', () => openSettings())
     line.prepend(btn)
@@ -634,7 +640,7 @@ export function installTouch({
 
   function clearAds() {
     input.ads = false
-    adsBtn.classList.remove('on')
+    lit(adsBtn, false)
   }
 
   function releaseAllTouches() {
@@ -783,7 +789,7 @@ export function installTouch({
     e.stopPropagation()
     if (!input.locked || settingsOpen || isDown()) return
     input.ads = !input.ads
-    adsBtn.classList.toggle('on', input.ads)
+    lit(adsBtn, input.ads)
   })
 
   // --- SWAP weapon button + direct tap on #weapslots ---
@@ -911,7 +917,7 @@ export function installTouch({
       gyroOn = false
       gyroLastT = 0
       window.removeEventListener('devicemotion', onDeviceMotion)
-      gyroBtn.classList.remove('on')
+      lit(gyroBtn, false)
       return
     }
     if (typeof DeviceMotionEvent === 'undefined') return
@@ -926,7 +932,7 @@ export function installTouch({
     gyroOn = true
     gyroLastT = 0
     window.addEventListener('devicemotion', onDeviceMotion)
-    gyroBtn.classList.add('on')
+    lit(gyroBtn, true)
   }
 
   gyroBtn.addEventListener('click', e => {
@@ -938,7 +944,7 @@ export function installTouch({
   function setScores(on) {
     scoresOpen = on
     board?.classList.toggle('on', on)
-    scoresBtn.classList.toggle('on', on)
+    lit(scoresBtn, on)
   }
 
   scoresBtn.addEventListener('click', e => {
@@ -976,6 +982,7 @@ export function installTouch({
       closeTune.type = 'button'
       closeTune.textContent = '×'
       closeTune.setAttribute('aria-label', 'Close tuner')
+      closeTune.dataset.testid = 'touch-tune-close'
       Object.assign(closeTune.style, {
         float: 'right', border: '1px solid #2a4060', background: '#0e192a',
         color: '#e8eef6', borderRadius: '3px', padding: '0 7px', cursor: 'pointer',
@@ -1018,6 +1025,8 @@ export function installTouch({
       head.append(name, val)
       const range = document.createElement('input')
       Object.assign(range, { type: 'range', min, max, step, value: cfg[key] })
+      range.dataset.testid = `touch-settings-${key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}`
+      range.setAttribute('aria-label', label)
       range.addEventListener('input', () => {
         cfg[key] = parseFloat(range.value)
         val.textContent = cfg[key].toFixed(step < 0.05 ? 2 : step < 0.1 ? 2 : 1)
@@ -1043,6 +1052,7 @@ export function installTouch({
       span.textContent = label
       const box = document.createElement('input')
       box.type = 'checkbox'
+      box.dataset.testid = `touch-settings-${key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}`
       box.checked = !!cfg[key]
       box.addEventListener('change', () => {
         cfg[key] = box.checked

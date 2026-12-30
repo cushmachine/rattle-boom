@@ -68,7 +68,7 @@
          attached, so anything under it walks up and down the corner every time
          you jump, and a readout that moves is one you cannot find in a fight. -->
     <div id="weapwrap">
-      <div id="weapslots"><span><kbd>1</kbd><b>AR</b></span><span><kbd>2</kbd><b>PISTOL</b></span></div>
+      <div id="weapslots"><button type="button" tabindex="-1" data-testid="weapon-slot-1" aria-label="AR" aria-pressed="false" aria-keyshortcuts="1"><kbd>1</kbd><b>AR</b></button><button type="button" tabindex="-1" data-testid="weapon-slot-2" aria-label="PISTOL" aria-pressed="false" aria-keyshortcuts="2"><kbd>2</kbd><b>PISTOL</b></button></div>
       <div id="nextcls" hidden></div>
       <div id="heatbar"><i id="heatfill"></i></div>
     </div>
@@ -81,7 +81,7 @@
   </div>
 
   <div id="down"><div><b>DOWN</b><span>respawning…</span>
-    <div id="downcls"><i data-k="assault">ASSAULT</i><i data-k="marksman">MARKSMAN</i><i data-k="breacher">BREACHER</i></div>
+    <div id="downcls" role="group" aria-label="class next life"><button type="button" tabindex="-1" data-k="assault" data-testid="down-class-assault">ASSAULT</button><button type="button" tabindex="-1" data-k="marksman" data-testid="down-class-marksman">MARKSMAN</button><button type="button" tabindex="-1" data-k="breacher" data-testid="down-class-breacher">BREACHER</button></div>
     <span id="downhint"></span>
   </div></div>
 
@@ -106,44 +106,44 @@
         <!-- The front door: who you are, then a room. Everything is a room now;
              alone is a room with AI pilots in it. -->
         <div id="landing" class="rows">
-          <label class="row"><span class="lab">callsign</span><input id="namein" maxlength="16" spellcheck="false" autocomplete="off"></label>
+          <label class="row"><span class="lab">callsign</span><input id="namein" data-testid="callsign-input" maxlength="16" spellcheck="false" autocomplete="off"></label>
         </div>
 
         <!-- First time through an invite link: a callsign before anything else. -->
         <div id="namebox" class="rows" hidden>
-          <label class="row"><span class="lab">callsign</span><input id="namefirst" maxlength="16" spellcheck="false" autocomplete="off"></label>
-          <div class="row"><span class="lab"></span><button id="namego" class="primary">JOIN ROOM</button></div>
+          <label class="row"><span class="lab">callsign</span><input id="namefirst" data-testid="callsign-first-input" maxlength="16" spellcheck="false" autocomplete="off"></label>
+          <div class="row"><span class="lab"></span><button type="button" id="namego" data-testid="callsign-first-join" class="primary">JOIN ROOM</button></div>
         </div>
 
         <!-- In a room: the host sets it up, everybody else sees it read-only. -->
         <div id="lobby" class="rows" hidden>
-          <div class="row" id="r-room"><span class="lab">room</span><div><span class="code"></span><span class="count"></span></div></div>
-          <div class="row" id="r-invite"><span class="lab">invite</span><div class="pair wide"><input class="link" readonly><button class="copy">COPY INVITE</button></div></div>
-          <div class="row" id="r-game"><span class="lab">game</span><div id="roommodes" class="seg"></div></div>
-          <div class="row" id="r-map"><span class="lab">map</span><div id="roommaps" class="seg"></div><p class="note" id="setupnote"></p></div>
-          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who"></div></div>
-          <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button class="minus" aria-label="fewer AI pilots">−</button><b class="botn">0</b><button class="plus" aria-label="more AI pilots">+</button></div></div>
+          <div class="row" id="r-room"><span class="lab">room</span><div><span class="code" data-testid="room-code"></span><span class="count" data-testid="room-count"></span></div></div>
+          <div class="row" id="r-invite"><span class="lab">invite</span><div class="pair wide"><input class="link" data-testid="invite-link" aria-label="invite link" readonly><button type="button" class="copy" data-testid="copy-invite">COPY INVITE</button></div></div>
+          <div class="row" id="r-game"><span class="lab">game</span><div id="roommodes" class="seg" role="group" aria-label="game"></div></div>
+          <div class="row" id="r-map"><span class="lab">map</span><div id="roommaps" class="seg" role="group" aria-label="map"></div><p class="note" id="setupnote"></p></div>
+          <div class="row" id="r-pilots"><span class="lab">pilots</span><div class="who" data-testid="pilots"></div></div>
+          <div class="row bots" id="r-bots"><span class="lab">AI pilots</span><div><button type="button" class="minus" data-testid="ai-pilots-dec" aria-label="fewer AI pilots">−</button><b class="botn" data-testid="ai-pilots-count">0</b><button type="button" class="plus" data-testid="ai-pilots-inc" aria-label="more AI pilots">+</button></div></div>
         </div>
 
         <div id="landacts" class="rows acts">
-          <div class="row"><span class="lab">play</span><button id="mkroom" class="primary">CREATE ROOM</button></div>
+          <div class="row"><span class="lab">play</span><button type="button" id="mkroom" data-testid="create-room" class="primary">CREATE ROOM</button></div>
           <div class="row"><span class="lab">join</span><div class="pair wide">
-            <input id="joinin" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
-            <button id="joingo">JOIN</button>
+            <input id="joinin" data-testid="room-code-input" aria-label="room code" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
+            <button type="button" id="joingo" data-testid="join-room">JOIN</button>
           </div></div>
         </div>
 
         <div id="roomacts" class="rows acts" hidden>
           <div class="row post"><span class="lab"></span><p class="warn">A room does not pause. Your body is still out there, and it can be shot.</p></div>
-          <div class="row"><span class="lab"></span><button id="enter" class="primary"><span class="pre">START</span><span class="post">BACK TO THE FIGHT</span></button></div>
-          <div class="row"><span class="lab"></span><button class="leave">leave room</button></div>
+          <div class="row"><span class="lab"></span><button type="button" id="enter" data-testid="start-match" class="primary">START</button></div>
+          <div class="row"><span class="lab"></span><button type="button" class="leave" data-testid="leave-room">leave room</button></div>
         </div>
 
         <div id="gatestatus"></div>
         <div id="menuerr"></div>
       </div>
 
-      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button><button type="button" data-feedback hidden>feedback</button></p>
+      <p class="aboutline"><button type="button" data-open="controls" data-testid="controls-open">controls</button><button type="button" data-open="about" data-testid="about-open">about</button><button type="button" data-feedback data-testid="feedback-open" hidden>feedback</button></p>
     </div>
 
     <!-- ESC in a room you have been in: the room carries on behind this. The
@@ -156,7 +156,7 @@
         <div class="gatebar" aria-hidden="true"></div>
       </header>
       <div class="resume">
-        <button id="resume" class="primary">RESUME</button>
+        <button type="button" id="resume" data-testid="pause-resume" class="primary">RESUME</button>
         <p class="live" id="iglivewrap"><i aria-hidden="true"></i><span id="iglive">LIVE · the room keeps playing</span><span id="igclock"></span></p>
       </div>
       <div class="igcols">
@@ -165,23 +165,23 @@
           <div class="rows" id="igMap"></div>
           <div class="rows hostonly" id="igApply">
             <div class="row"><span class="lab"></span><div class="pair">
-              <button id="switchnow" class="primary">SWITCH NOW</button>
-              <button id="nextround">NEXT ROUND</button>
+              <button type="button" id="switchnow" data-testid="pause-switch-now" class="primary">SWITCH NOW</button>
+              <button type="button" id="nextround" data-testid="pause-next-round">NEXT ROUND</button>
             </div></div>
-            <div class="row"><span class="lab">round</span><button id="endround">END ROUND</button></div>
+            <div class="row"><span class="lab">round</span><button type="button" id="endround" data-testid="pause-end-round">END ROUND</button></div>
           </div>
           <div class="rows acts">
             <div class="row"><span class="lab">join</span><div class="pair wide">
-              <input id="igcode" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
-              <button id="igjoin">JOIN</button>
+              <input id="igcode" data-testid="pause-room-code-input" aria-label="room code" maxlength="12" placeholder="ROOM CODE" spellcheck="false" autocomplete="off">
+              <button type="button" id="igjoin" data-testid="pause-join-room">JOIN</button>
             </div></div>
-            <div class="row"><span class="lab">new</span><button id="ignew">CREATE NEW ROOM</button></div>
-            <div class="row"><span class="lab"></span><button id="igleave" class="quiet">LEAVE ROOM</button></div>
+            <div class="row"><span class="lab">new</span><button type="button" id="ignew" data-testid="pause-new-room">CREATE NEW ROOM</button></div>
+            <div class="row"><span class="lab"></span><button type="button" id="igleave" data-testid="pause-leave-room" class="quiet">LEAVE ROOM</button></div>
             <div id="igerr" class="err"></div>
           </div>
         </div>
       </div>
-      <p class="aboutline"><button type="button" data-open="controls">controls</button><button type="button" data-open="about">about</button><button type="button" data-feedback hidden>feedback</button></p>
+      <p class="aboutline"><button type="button" data-open="controls" data-testid="pause-controls-open">controls</button><button type="button" data-open="about" data-testid="pause-about-open">about</button><button type="button" data-feedback data-testid="pause-feedback-open" hidden>feedback</button></p>
     </div>
 
     <!-- Your loadout, once, right before your first spawn. -->
@@ -192,27 +192,27 @@
       </header>
       <!-- Team rooms: which side you drop in on. The room dealt you one; this
            is where a joiner can choose before the first spawn. -->
-      <div class="row" id="loside"><span class="lab">side</span><div class="seg">
-        <button class="t0" data-t="0">CYAN</button><button class="t1" data-t="1">AMBER</button>
+      <div class="row" id="loside"><span class="lab">side</span><div class="seg" role="group" aria-label="side">
+        <button type="button" class="t0" data-t="0" data-testid="loadout-side-cyan">CYAN</button><button type="button" class="t1" data-t="1" data-testid="loadout-side-amber">AMBER</button>
       </div></div>
-      <div class="cards">
-        <button class="card" data-k="assault">
+      <div class="cards" role="group" aria-label="class">
+        <button type="button" class="card" data-k="assault" data-testid="loadout-assault" aria-label="ASSAULT, AR" aria-keyshortcuts="1">
           <kbd>1</kbd><b>ASSAULT</b><i>AR</i>
           <span>Rounds fly at 490 m/s, ten a second. Five put a pilot down; past 75 m, lead them.</span>
           <em>SPOTTER · whoever you hit glows for 4&nbsp;s, to your whole side</em>
         </button>
-        <button class="card" data-k="marksman">
+        <button type="button" class="card" data-k="marksman" data-testid="loadout-marksman" aria-label="MARKSMAN, SNIPER" aria-keyshortcuts="2">
           <kbd>2</kbd><b>MARKSMAN</b><i>SNIPER</i>
           <span>Hitscan: the round lands the instant you fire. One every 0.85 s; two put a pilot down.</span>
           <em>QUIET · firing never lights you up</em>
         </button>
-        <button class="card" data-k="breacher">
+        <button type="button" class="card" data-k="breacher" data-testid="loadout-breacher" aria-label="BREACHER, SHOTGUN" aria-keyshortcuts="3">
           <kbd>3</kbd><b>BREACHER</b><i>SHOTGUN</i>
           <span>Ten pellets in a tight cone. One blast to the chest kills inside 25 m; past 46 m, nothing.</span>
           <em>LUNGE · jumps 25% faster</em>
         </button>
       </div>
-      <p class="foot"><button class="back">back</button></p>
+      <p class="foot"><button type="button" class="back" data-testid="loadout-back">back</button></p>
     </div>
   </div>
 
@@ -236,24 +236,24 @@
           <span class="lab" id="imvlab">VOTE NEXT MAP</span>
           <b id="imtimer"></b>
         </div>
-        <div id="immaps"></div>
-        <p id="imstatus"></p>
+        <div id="immaps" role="group" aria-label="vote next map"></div>
+        <p id="imstatus" role="status"></p>
       </div>
       <div class="imacts">
-        <button id="immenu" type="button">ESC · MENU</button>
-        <button id="imskip" type="button" class="primary hostonly">ENTER · START NOW</button>
+        <button id="immenu" type="button" data-testid="vote-menu" aria-keyshortcuts="Escape">ESC · MENU</button>
+        <button id="imskip" type="button" data-testid="vote-skip" aria-keyshortcuts="Enter" class="primary hostonly">ENTER · START NOW</button>
       </div>
     </div>
   </div>
 
-  <div id="dropin" role="button" tabindex="0">
-    <div>
-      <h2 id="diround"></h2>
-      <p id="dimap"></p>
-      <span class="digo">CLICK TO PLAY</span>
+  <button type="button" id="dropin" data-testid="dropin-play" aria-labelledby="diround dimap digo">
+    <span>
+      <span id="diround"></span>
+      <span id="dimap"></span>
+      <span class="digo" id="digo">CLICK TO PLAY</span>
       <small>ESC · MENU</small>
-    </div>
-  </div>
+    </span>
+  </button>
 
 <!-- Still an import map, because that is the only thing that makes the bare
      `three` specifier resolve in a browser — it just points at vendor/ now
@@ -294,19 +294,19 @@
     <p class="by">Made by Charles Cushing.</p>
     <dl>
       <dt>pilot</dt>
-      <dd><a href="https://sketchfab.com/3d-models/stylized-sci-fi-soldier-animated-9e19e517429c4077b800273890186456" target="_blank" rel="noopener noreferrer">Stylized Sci-Fi Soldier</a> by <a href="https://sketchfab.com/jungle_jim" target="_blank" rel="noopener noreferrer">Jungle Jim</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Decimated, WebP textures, trimmed loop.</dd>
+      <dd><a data-testid="about-link-soldier-model" href="https://sketchfab.com/3d-models/stylized-sci-fi-soldier-animated-9e19e517429c4077b800273890186456" target="_blank" rel="noopener noreferrer">Stylized Sci-Fi Soldier</a> by <a data-testid="about-link-jungle-jim" href="https://sketchfab.com/jungle_jim" target="_blank" rel="noopener noreferrer">Jungle Jim</a>, <a data-testid="about-link-cc-by-pilot" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Decimated, WebP textures, trimmed loop.</dd>
       <dt>guns</dt>
-      <dd><a href="https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e" target="_blank" rel="noopener noreferrer">AR-181</a>, <a href="https://sketchfab.com/3d-models/rl0n-25-c54ce41b7b854834a13ef1ed42aed6ba" target="_blank" rel="noopener noreferrer">RL0N-25</a>, <a href="https://sketchfab.com/3d-models/absolute-357-0bada928716d44a08fd70ea8323013f2" target="_blank" rel="noopener noreferrer">Absolute 357</a> by <a href="https://sketchfab.com/Frostoise" target="_blank" rel="noopener noreferrer">Frostoise</a>, and <a href="https://sketchfab.com/3d-models/sci-fi-shotgun-d56f8beecf96449e86614f62de89df5e" target="_blank" rel="noopener noreferrer">SCi-Fi Shotgun</a> by <a href="https://sketchfab.com/LesikStory" target="_blank" rel="noopener noreferrer">LesikStory</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Textures resized for the web.</dd>
+      <dd><a data-testid="about-link-ar-181" href="https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e" target="_blank" rel="noopener noreferrer">AR-181</a>, <a data-testid="about-link-rl0n-25" href="https://sketchfab.com/3d-models/rl0n-25-c54ce41b7b854834a13ef1ed42aed6ba" target="_blank" rel="noopener noreferrer">RL0N-25</a>, <a data-testid="about-link-absolute-357" href="https://sketchfab.com/3d-models/absolute-357-0bada928716d44a08fd70ea8323013f2" target="_blank" rel="noopener noreferrer">Absolute 357</a> by <a data-testid="about-link-frostoise" href="https://sketchfab.com/Frostoise" target="_blank" rel="noopener noreferrer">Frostoise</a>, and <a data-testid="about-link-shotgun-model" href="https://sketchfab.com/3d-models/sci-fi-shotgun-d56f8beecf96449e86614f62de89df5e" target="_blank" rel="noopener noreferrer">SCi-Fi Shotgun</a> by <a data-testid="about-link-lesikstory" href="https://sketchfab.com/LesikStory" target="_blank" rel="noopener noreferrer">LesikStory</a>, <a data-testid="about-link-cc-by-guns" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Textures resized for the web.</dd>
       <dt>sound</dt>
-      <dd>Public-domain (CC0) recordings from <a href="https://freesound.org" target="_blank" rel="noopener noreferrer">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, IdkMrGarcia, Deganoth, V-ktor, MRdeadH, hyperix6, db465 and zekybomb, and sci-fi sounds by <a href="https://kenney.nl" target="_blank" rel="noopener noreferrer">Kenney</a>. The rest is synthesised in the browser.</dd>
+      <dd>Public-domain (CC0) recordings from <a data-testid="about-link-freesound" href="https://freesound.org" target="_blank" rel="noopener noreferrer">Freesound</a> by serøutōnin--deprivəd, qubodup, mnslugger20, pushkin, craigsmith, u1769092, IdkMrGarcia, Deganoth, V-ktor, MRdeadH, hyperix6, db465 and zekybomb, and sci-fi sounds by <a data-testid="about-link-kenney" href="https://kenney.nl" target="_blank" rel="noopener noreferrer">Kenney</a>. The rest is synthesised in the browser.</dd>
       <dt>type</dt>
-      <dd><a href="https://fonts.google.com/specimen/Tektur" target="_blank" rel="noopener noreferrer">Tektur</a> by Adam Jagosz and <a href="https://fonts.google.com/specimen/Chakra+Petch" target="_blank" rel="noopener noreferrer">Chakra Petch</a> by Cadson Demak, SIL Open Font License.</dd>
+      <dd><a data-testid="about-link-tektur" href="https://fonts.google.com/specimen/Tektur" target="_blank" rel="noopener noreferrer">Tektur</a> by Adam Jagosz and <a data-testid="about-link-chakra-petch" href="https://fonts.google.com/specimen/Chakra+Petch" target="_blank" rel="noopener noreferrer">Chakra Petch</a> by Cadson Demak, SIL Open Font License.</dd>
       <dt>engine</dt>
-      <dd><a href="https://threejs.org" target="_blank" rel="noopener noreferrer">three.js</a> (MIT).</dd>
+      <dd><a data-testid="about-link-three-js" href="https://threejs.org" target="_blank" rel="noopener noreferrer">three.js</a> (MIT).</dd>
       <dt>feedback</dt>
-      <dd>Sent via <a href="https://clish.dev/pub/privacy" target="_blank" rel="noopener noreferrer">clish</a> and protected by Cloudflare Turnstile (<a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">privacy addendum</a>).</dd>
+      <dd>Sent via <a data-testid="about-link-clish" href="https://clish.dev/pub/privacy" target="_blank" rel="noopener noreferrer">clish</a> and protected by Cloudflare Turnstile (<a data-testid="about-link-turnstile-privacy" href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">privacy addendum</a>).</dd>
     </dl>
-    <form method="dialog"><button class="primary">CLOSE</button></form>
+    <form method="dialog"><button class="primary" data-testid="about-close">CLOSE</button></form>
   </dialog>
   <!-- Controls: keycap, then what it does, and nothing else. How a thing
        behaves is for playing to teach. -->
@@ -334,7 +334,7 @@
         <dt><kbd>CAPS LOCK</kbd></dt><dd>CONTROLS</dd>
       </dl></section>
     </div>
-    <form method="dialog"><button class="primary">CLOSE</button></form>
+    <form method="dialog"><button class="primary" data-testid="controls-close">CLOSE</button></form>
   </dialog>
   <script>
     // Plain script, not the game's modules: the credits and the controls open
