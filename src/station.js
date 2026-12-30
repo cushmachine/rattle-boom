@@ -594,9 +594,9 @@ export class Wheel extends Station {
   }
 
   /**
-   * World._axisMarks' bands, across the tread opposite each spoke and up both
-   * side walls, as wide and in the same colours: lit tiles in a frame now, not
-   * a painted stripe.
+   * The bands across the tread opposite each spoke and up both side walls, in
+   * the colour of the gate on their half of the ring: lit tiles in a frame. Low
+   * draws them in its walls' shader (station-low.js).
    */
   _bands() {
     const { Ri, Ro, W, Y } = this.d, w = 1.5, lift = 0.03
