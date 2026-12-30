@@ -312,7 +312,10 @@ export function wireRoom(getNet, onEnter) {
   let draft = null // the host's in-game pick, not yet sent
   // What a pick is a change to: the arena, or once the next round's is settled, that.
   const current = () => getNet().next ?? { map: resolveMap(getNet().map), mode: getNet().mode }
-  const want = () => draft ?? getNet().pending ?? current()
+  // The setup last sent before the start: the host's own until the room has
+  // answered, or a START or another pick made meanwhile would go out with the old one.
+  let sent = null
+  const want = () => draft ?? (getNet().started ? null : sent) ?? getNet().pending ?? current()
   const same = (a, b) => !!a && !!b && resolveMap(a.map) === resolveMap(b.map) && a.mode === b.mode
   // Held back to the last of a burst: before the start every settings change
   // rebuilds everybody's arena, and the room takes at most one per 250 ms
@@ -321,7 +324,11 @@ export function wireRoom(getNet, onEnter) {
   const send = change => {
     Object.assign(held, change)
     clearTimeout(timer)
-    timer = setTimeout(() => { getNet().send({ t: 'settings', ...want(), ...held }); held = {} }, 300)
+    timer = setTimeout(() => {
+      sent = { ...want(), ...held }
+      held = {}
+      getNet().send({ t: 'settings', ...sent })
+    }, 300)
   }
   // A draft only in the in-game menu, which has the buttons to say when. On
   // the setup screen — before the start, or a host who has not been in yet
@@ -368,7 +375,7 @@ export function wireRoom(getNet, onEnter) {
   const draw = () => {
     const net = getNet()
     const host = net.isHost
-    if (!host) draft = null
+    if (!host) draft = sent = null
     document.body.classList.toggle('host', host)
     const w = want()
     modes.light(w.mode)
@@ -397,6 +404,7 @@ export function wireRoom(getNet, onEnter) {
     clearTimeout(timer)
     timer = null
     held = {}
+    sent = null
     for (const t of ['roster', 'settings', 'round', 'next']) net.on(t, draw)
     draft = null
     draw()

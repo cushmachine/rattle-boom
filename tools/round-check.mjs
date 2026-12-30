@@ -59,7 +59,7 @@ function fakeLock() {
 let browser
 const errors = []
 /** A new pilot, host of a new room, through START and the loadout into the game. */
-async function pilot(code, picks = []) {
+async function pilot(code, picks = [], onSend = false) {
   const page = await (await browser.newContext({ viewport: { width: 960, height: 640 } })).newPage()
   page.on('pageerror', e => errors.push(String(e)))
   await page.addInitScript(fakeLock)
@@ -73,10 +73,15 @@ async function pilot(code, picks = []) {
     await page.click(`#roommaps [data-k="${picks[0]}"]`)
     await page.waitForFunction(k => BR.net.map === k, picks[0], { timeout: 10000 })
   }
-  await page.evaluate(ks => {
+  await page.evaluate(([ks, onSend]) => {
+    const start = () => document.querySelector('#enter').click()
+    if (onSend) { // START the moment the pick has gone out
+      const send = BR.net.send
+      BR.net.send = function (m) { send.call(this, m); if (m.t === 'settings') { BR.net.send = send; setTimeout(start) } }
+    }
     for (const k of ks) document.querySelector(`#roommaps [data-k="${k}"]`).click()
-    document.querySelector('#enter').click()
-  }, picks.slice(-1))
+    if (!onSend) start()
+  }, [picks.slice(-1), onSend])
   await page.click('#loadout .card[data-k="assault"]')
   await page.waitForFunction(() => globalThis.BR?.started() && BR.input.locked, null, { timeout: 20000 })
   return page
@@ -448,6 +453,13 @@ try {
     const p = await pilot(code, picks)
     const [map, pending, url] = await p.evaluate(() => [BR.net.map, BR.net.pending, new URL(location.href).searchParams.get('map')])
     check(map === 'bigstar' && url === map && !pending && await p.evaluate(() => BR.world.seed === BR.net.seed), `j. START right after picking ${picks.join(', then ')} plays ${map}`)
+    await p.context().close()
+  }
+  {
+    // And START between the pick going out and the room's answer to it.
+    const p = await pilot('CHKRE', ['bigstar'], true)
+    const map = await p.evaluate(() => BR.net.map)
+    check(map === 'bigstar', `j. START before the room has answered the pick of bigstar plays ${map}`)
     await p.context().close()
   }
 
