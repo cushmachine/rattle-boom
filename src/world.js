@@ -3,7 +3,7 @@ import { CFG } from './config.js'
 import { mulberry32, formatSeed, randomSeed, randomDir } from './rng.js'
 import { GFX_HIGH } from './gfx.js'
 import { Shade } from './shade.js'
-import { Wheel, fieldMaterial } from './station.js'
+import { Wheel, fieldMaterial, GATE_K } from './station.js'
 import { Hall } from './hall.js'
 import { Quarry } from './quarry.js'
 import { Yard } from './yard.js'
@@ -367,10 +367,9 @@ export class World {
 
       // LANE's and AIRLOCK's bars are thinner and further in, where the dressed gate's light is.
       const B = CFG.barrel ? 1.04 : CFG.dock ? 1.6 : 2.4, [X, Y] = CFG.barrel ? [W / 2 - 1.1, T / 2 - 1.1] : CFG.dock ? [W / 2 - 1.7, T / 2 - 1.7] : [W / 2, T / 2]
-      g.add(new THREE.Mesh(
-        new THREE.PlaneGeometry(2 * X, 2 * Y),
-        CFG.dock ? fieldMaterial(color, X, Y, true) : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, fog: false }) // AIRLOCK's is the dressed one's, two metres to a unit
-      ))
+      // The dressed one's pane, its rim at the bars' inner edge (AIRLOCK's runs on under them), in units of the gate's k metres.
+      const k = GATE_K[CFG.room], [x, y] = CFG.dock ? [X, Y] : [X - B / 2, Y - B / 2]
+      g.add(new THREE.Mesh(new THREE.PlaneGeometry(2 * x, 2 * y), fieldMaterial(color, 2 * x / k, 2 * y / k, { through: CFG.room === 'deep' || CFG.room === 'lattice' })))
 
       // Four bars, so it reads as a doorway rather than a poster. The two along it
       // have the corners, and the others stop at them.

@@ -185,9 +185,9 @@ export class Station {
    * step, and a sheet of light at the bottom. The wall you land on still runs
    * straight across the top of it. G(d, x, y) is the point d into the wall and
    * x, y from its middle; r points into the wall and t along it. All of it is in
-   * units of k metres, but for how far its frame stands `proud`; `still`: fieldMaterial's. Gives back the sheet of light.
+   * units of k metres, but for how far its frame stands `proud`; `pane`: fieldMaterial's. Gives back the sheet of light.
    */
-  _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06, still = false) {
+  _gate(sheet, at, G, r, t, hw, hh, color, k = 1, proud = 0.06, pane = {}) {
     const back = r.clone().negate()
     // Four sides of a rectangle ring at depth a to b, half sizes shrinking from i to j.
     const ring = (a, i, b, j, glow, flat) => {
@@ -221,7 +221,7 @@ export class Station {
     for (const x of [-0.5, 0, 0.5]) for (const s of [-1, 1]) sheet.block(G(0.4, x * hw, s * (hh - 0.85)), [t, V(0, 1, 0), r], [0.16 * k, 0.46 * k, 0.1 * k], at, 1.2)
     for (const y of [-0.33, 0.33]) for (const s of [-1, 1]) sheet.block(G(0.4, s * (hw - 0.85), y * hh), [t, V(0, 1, 0), r], [0.46 * k, 0.16 * k, 0.1 * k], at, 1.2)
 
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5) * k, 2 * (hh - 1.5) * k), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5), still))
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(2 * (hw - 1.5) * k, 2 * (hh - 1.5) * k), fieldMaterial(color, 2 * (hw - 1.5), 2 * (hh - 1.5), pane))
     field.position.copy(G(1.45, 0, 0))
     field.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(0, 1, 0).cross(back), V(0, 1, 0), back))
     this.scene.add(field)
@@ -702,13 +702,26 @@ export class Flat {
   }
 }
 
-/** The sheet of light in a gate: slow bands through a hex mesh, brighter at the rim. `still` (AIRLOCK, on both looks): dark but for its rim, and nothing on it moves, for whoever stands before it in its own colour. */
-export function fieldMaterial(color, w, h, still = false) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: shared.uTime, uColor: { value: new THREE.Color(color) }, uBox: { value: new THREE.Vector2(w, h) } },
+/** How big a gate's fittings are, by CFG.room (BLOCKS and BIG STAR are cubes): its pane is drawn in units of so many metres. */
+export const GATE_K = { cube: 2.2, torus: 1, deep: 2.2, lattice: 2.2, corner: 1.3, lane: 1.3, airlock: 2 }
+
+/** A gate's pane in a pale room (BLOCKS dressed) is not as dark, or it reads as a hole. */
+export const PALE = 0.045
+
+/**
+ * The sheet of light in a gate, on both looks: dark but for its rim, and nothing
+ * on it moves, so that whoever stands before it in its own colour shows. Its
+ * frame is what is bright. w, h: its size, in units of the gate's k metres.
+ * `floor`: how dark its middle is, a little less in a pale room (PALE).
+ * `through` (DEEP, LATTICE): seen through from both sides, for there is playing
+ * room behind it; what is behind is taken down by a third.
+ */
+export function fieldMaterial(color, w, h, { through = false, floor = 0.018 } = {}) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uBox: { value: new THREE.Vector2(w, h) } },
     vertexShader: 'varying vec2 vP; uniform vec2 uBox; void main() { vP = (uv - 0.5) * uBox; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uColor; uniform vec2 uBox; varying vec2 vP;
+      uniform vec3 uColor; uniform vec2 uBox; varying vec2 vP;
       float hex(vec2 p) { p = abs(p); return max(dot(p, vec2(0.5, 0.8660254)), p.x); }
       void main() {
         const vec2 s = vec2(1.0, 1.7320508);
@@ -718,14 +731,14 @@ export function fieldMaterial(color, w, h, still = false) {
         float px = fwidth(q.x) + 1e-4;
         float cell = smoothstep(0.5 - 0.05 - px, 0.5 - 0.02, hex(g)) * clamp(0.12 / px, 0.0, 1.0);
         float rim = max(min(uBox.x * 0.5 - abs(vP.x), uBox.y * 0.5 - abs(vP.y)), 0.0); // vP runs on past the edge (MSAA)
-        ${still ? `float v = 0.018 + 0.32 * exp(-rim * 2.8) + cell * (0.012 + 0.11 * exp(-rim * 1.3));
+        float v = ${floor.toFixed(3)} + 0.32 * exp(-rim * 2.8) + cell * (${(floor * 2 / 3).toFixed(3)} + 0.11 * exp(-rim * 1.3));
         gl_FragColor = vec4(uColor * v, 1.0);
-        #include <tonemapping_fragment>` : `float wave = 0.5 + 0.5 * sin(vP.y * 1.3 + sin(vP.x * 0.6 + uTime * 0.35) * 1.4 - uTime * 0.8);
-        float v = 0.12 + 0.13 * wave * wave + 0.30 * exp(-rim * 1.7) + cell * (0.05 + 0.10 * wave);
-        gl_FragColor = vec4(uColor * v, 1.0);`}
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   })
+  if (through) Object.assign(mat, { side: THREE.DoubleSide, forceSinglePass: true, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusConstantAlphaFactor, blendAlpha: 0.35 })
+  return mat
 }
 
 /**
