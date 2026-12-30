@@ -39,6 +39,7 @@ Two design invariants prevent motion sickness and crosshair jitter across edges:
 2. **Carried camera roll & carried crawl heading (`src/camera.js`, `src/player.js`):**
    - Recomputing camera `up` from the body normal each frame creates a singularity whenever you look parallel to your surface normal (which happens constantly when crossing edges). Instead, the camera carries its previous `up` forward via minimal rotation and gently settles roll toward the body normal.
    - Similarly, the crawl forward vector (`heading`) is transported across surface normal changes rather than recomputed from `aimDir` every frame, avoiding flip-flops when looking straight up off your feet.
+3. **The boom stays in the room (`src/camera.js`):** The camera hangs off the body along a boom whose offsets scale with its length, so the body keeps one place in frame however short a wall cuts it. Two sweeps set that length: one from 0.4 m above the body (so a body lying flat does not find its own face at once), and one along the camera's own line, which keeps the lens 0.2 m square off the first thing that line meets (`lensRoom`). The first alone runs parallel to the real line, and in a crease it passed the next wall by while the camera went through it. `tools/camera-check.mjs` measures it.
 
 ---
 
