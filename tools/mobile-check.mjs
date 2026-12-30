@@ -222,7 +222,7 @@ try {
       const before = BR.combat.weaponIndex
       document.getElementById('tb-swap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 16 }))
       const afterSwap = BR.combat.weaponIndex
-      document.querySelectorAll('#weapslots > span')[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 17 }))
+      document.querySelectorAll('#weapslots > button')[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 17 }))
       const afterSlot = BR.combat.weaponIndex
       return { before, afterSwap, afterSlot }
     })

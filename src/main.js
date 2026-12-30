@@ -333,7 +333,7 @@ const thrustWrap = document.getElementById('thrustwrap')
 const thrustBar = document.getElementById('thrustbar')
 const thrustFill = document.getElementById('thrustfill')
 const weapWrap = document.getElementById('weapwrap')
-const weapSlots = [...document.querySelectorAll('#weapslots > span')]
+const weapSlots = [...document.querySelectorAll('#weapslots > button')]
 const heatBar = document.getElementById('heatbar')
 const heatFill = document.getElementById('heatfill')
 const hpBar = document.getElementById('hpbar')
@@ -505,7 +505,10 @@ let weapFlash = 0 // up here, not with hitFlash: setClass below fires onWeapon a
 combat.onWeapon = w => {
   weapFlash = 0.35
   player.setWeapon(w.name)
-  combat.weapons.forEach((g, i) => { weapSlots[i].querySelector('b').textContent = g.name })
+  combat.weapons.forEach((g, i) => {
+    weapSlots[i].querySelector('b').textContent = g.name
+    weapSlots[i].setAttribute('aria-label', g.name)
+  })
 }
 
 // --- in, or not ---------------------------------------------------------------
@@ -563,7 +566,7 @@ const CLASS_KEYS = Object.keys(CLASSES)
 const nextClass = k => CLASS_KEYS[(CLASS_KEYS.indexOf(k) + 1) % CLASS_KEYS.length]
 input.onClass = () => { if (inGame()) loadout.pick(nextClass(wantClass)) }
 const nextCls = document.getElementById('nextcls')
-const downPill = [...document.querySelectorAll('#downcls i')]
+const downPill = [...document.querySelectorAll('#downcls button')]
 const downHint = document.getElementById('downhint')
 /** "MARKSMAN next life" beside the guns, and the death screen's pill. */
 function drawClassNote() {
@@ -571,7 +574,10 @@ function drawClassNote() {
   const side = wantSide != null ? TEAMS[wantSide].name : null
   nextCls.hidden = !cls && !side
   nextCls.textContent = `${[cls, side].filter(Boolean).join(' · ')} next life`
-  for (const i of downPill) i.classList.toggle('on', i.dataset.k === wantClass)
+  for (const i of downPill) {
+    i.classList.toggle('on', i.dataset.k === wantClass)
+    i.setAttribute('aria-pressed', i.dataset.k === wantClass)
+  }
   downHint.textContent = `next life · C to switch`
 }
 drawClassNote()
@@ -605,13 +611,18 @@ function applySide() {
   drawSide()
 }
 const loSide = [...document.querySelectorAll('#loside button')]
+// The pills are the touch way to pick (touch.js); with a mouse they are the same C.
+if (!IS_MOBILE) for (const b of downPill) b.addEventListener('click', () => { if (inGame()) loadout.pick(b.dataset.k) })
 /** Everywhere your side shows: the chip, the loadout, the next-life note. */
 function drawSide() {
   document.body.classList.toggle('teamroom', teamRoom())
   if (!teamRoom()) wantSide = null // the host made it a deathmatch
   if (match) { match.wantSide = wantSide; match._drawLobby() }
   const t = wantSide ?? net?.teamOf(net.you)
-  for (const b of loSide) b.classList.toggle('on', +b.dataset.t === t)
+  for (const b of loSide) {
+    b.classList.toggle('on', +b.dataset.t === t)
+    b.setAttribute('aria-pressed', +b.dataset.t === t)
+  }
   drawClassNote()
 }
 for (const b of loSide) b.addEventListener('click', () => chooseSide(+b.dataset.t))
@@ -625,6 +636,7 @@ function deploy() {
   net?.send({ t: 'in' })
   // From now on ESC is the in-game menu, and the room's rows move into it.
   if (net) layoutRoom(true)
+  roomUi?.draw() // START is BACK TO THE FIGHT now
   combat.onRespawn()
   combat.revive()
   if (roundOver()) enterPause()
@@ -771,22 +783,20 @@ if (match) {
   lobby.querySelector('.plus').addEventListener('click', () => match.setBots(match.botCount + 1))
   lobby.querySelector('.minus').addEventListener('click', () => match.setBots(match.botCount - 1))
   // START (host, before the round) or ENTER: the loadout the first time, then
-  // just back in. START is sent first, so the room has started by the time
+  // just back in. lobby.js sends START first, so the room has started by the time
   // the `in` from deploy() arrives.
   // A click on a pilot chip: a bot (the host's to move) or yourself. The
   // room checks it too; this only sends what it would accept.
   const who = document.querySelector('#gate .who')
   const chip = e => {
-    const id = e.target.closest('span.can')?.dataset.id
+    const id = e.target.closest('button.can')?.dataset.id
     if (!id) return
     if (id === net.you) chooseSide(1 - (wantSide ?? net.teamOf(net.you) ?? 0))
     else net.send({ t: 'side', id })
   }
   who.addEventListener('click', chip)
-  who.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chip(e) } })
   for (const t of ['roster', 'settings', 'round']) net.on(t, drawSide)
   roomUi = wireRoom(() => net, () => {
-    if (!net.started && net.isHost) net.send({ t: 'start' })
     if (started) enter()
     else loadout.show()
   })
@@ -811,7 +821,6 @@ if (match) {
   })
   const dropBtn = document.getElementById('dropin')
   dropBtn.addEventListener('click', () => { if (!switching) enter() })
-  dropBtn.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !switching) { e.preventDefault(); enter() } })
   addEventListener('keydown', e => {
     if (e.code !== 'Escape' || e.repeat || document.querySelector('dialog[open]')) return
     if (started && roundOver()) {
@@ -1604,7 +1613,10 @@ function updateVitals(dt) {
   const w = combat.weapon
   if (combat.weaponIndex !== hudCache.held) {
     hudCache.held = combat.weaponIndex
-    for (let i = 0; i < weapSlots.length; i++) weapSlots[i].classList.toggle('held', i === combat.weaponIndex)
+    for (let i = 0; i < weapSlots.length; i++) {
+      weapSlots[i].classList.toggle('held', i === combat.weaponIndex)
+      weapSlots[i].setAttribute('aria-pressed', i === combat.weaponIndex)
+    }
   }
   const heatQ = Math.round(Math.min(1, w.heat) * 1000) / 1000
   if (heatQ !== hudCache.heat) { hudCache.heat = heatQ; heatFill.style.transform = `scaleX(${heatQ})` }
@@ -1726,6 +1738,8 @@ function buildTuner() {
 
     const slider = document.createElement('input')
     Object.assign(slider, { type: 'range', min, max, step, value: CFG[key] })
+    slider.dataset.testid = `tune-${key}`
+    slider.setAttribute('aria-label', key)
     slider.addEventListener('input', () => {
       CFG[key] = parseFloat(slider.value)
       val.textContent = fmt(CFG[key])
