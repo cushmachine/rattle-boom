@@ -20,7 +20,7 @@ const TINT = 0.5        // how much of a gate's own colour is in what it gives, 
 /** What one body has falling on it, and the materials that cannot ask for it themselves: its guns'. */
 export class BodyLight {
   constructor() {
-    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] }, uLift: { value: 0 }, uPlate: { value: 0 }, uDusk: { value: 1 }, uDay: { value: [1, 1, 1] } }
+    this.uniforms = { uReach: { value: 1 }, uNear: { value: [0, 0, 0] }, uNearAt: { value: [0, 0, 0] }, uSunAt: { value: [0, 0, 0] }, uLift: { value: 0 }, uPlate: { value: 0 }, uDusk: { value: 1 }, uDay: { value: [1, 1, 1] }, uFar: { value: 0 } }
     this.guns = []       // standard materials, each with its `day` (dim)
     this.fresh = true    // the next word is where it is, not where it is going
     this.x = this.y = this.z = 0
@@ -32,6 +32,7 @@ export class BodyLight {
     a.uLift.value = b.uLift.value
     a.uPlate.value = b.uPlate.value
     a.uDusk.value = b.uDusk.value
+    a.uFar.value = b.uFar.value
     for (const k of ['uNear', 'uNearAt', 'uSunAt', 'uDay']) for (let i = 0; i < 3; i++) a[k].value[i] = b[k].value[i]
     this.fresh = o.fresh; this.x = o.x; this.y = o.y; this.z = o.z
     return this
@@ -88,10 +89,11 @@ export class Shade {
    * `lift`: how much more than on DEEP one in the dark, right in front of you, is lit.
    * `plate`: 1 where what is behind a body is blue steel: a suit in the dark is greyer there, and one in the sun is held down.
    * `day`: what the light does to the colour of a suit in it; `dusk`: how much of a suit is left out of it, 1 as on DEEP.
+   * `far`: how much brighter a suit is from 22 m on than within 5, on the low look: BLOCKS's, where a suit is a mark to find (model.js SHINE).
    */
-  constructor({ sun, core = null, lights = core && [core], blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0, day = [1, 1, 1], dusk = 1, strips = null, level = null }) {
+  constructor({ sun, core = null, lights = core && [core], blocks, tubes = [], gates = [], w = 0, h = 0, lift = 0, plate = 0, day = [1, 1, 1], dusk = 1, far = 0, strips = null, level = null }) {
     if (core) blocks = [core, ...blocks]
-    Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, lights, first: core ? 1 : 0, nearest: null, gates, w, h, lift, plate, day, dusk, strips, level, n: blocks.length })
+    Object.assign(this, { sun: sun ?? { x: 0, y: 0, z: 0 }, lights, first: core ? 1 : 0, nearest: null, gates, w, h, lift, plate, day, dusk, far, strips, level, n: blocks.length })
     // A block: its middle, its reach squared for a quick no, its half sides, and the turn undone.
     this.box = new Float64Array(blocks.length * SPAN)
     blocks.forEach(({ c, h, q, lean = 0 }, i) => {
@@ -211,8 +213,8 @@ export class Shade {
     const k = light.fresh || dx * dx + dy * dy + dz * dz > JUMP ? 1 : 1 - Math.exp(-dt / EASE)
     light.fresh = false
     light.x = p.x; light.y = p.y; light.z = p.z
-    const { uReach, uNear, uNearAt, uSunAt, uLift, uPlate, uDusk, uDay } = light.uniforms, e = this.e
-    uLift.value = this.lift; uPlate.value = this.plate; uDusk.value = this.dusk
+    const { uReach, uNear, uNearAt, uSunAt, uLift, uPlate, uDusk, uDay, uFar } = light.uniforms, e = this.e
+    uLift.value = this.lift; uPlate.value = this.plate; uDusk.value = this.dusk; uFar.value = this.far
     for (let i = 0; i < 3; i++) uDay.value[i] = this.day[i]
     const sun = this.reach(p, 2 * (q.x * q.y - q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z), 2 * (q.y * q.z + q.w * q.x))
     if (this.nearest) { const { c } = this.nearest, l = Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) || 1; const k = this.nearest.even?.(p.x, p.y, p.z) ?? 1; this.sun.x = (c.x - p.x) / l * k; this.sun.y = (c.y - p.y) / l * k; this.sun.z = (c.z - p.z) / l * k }

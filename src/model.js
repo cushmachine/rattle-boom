@@ -451,7 +451,7 @@ const SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
 // The same on the low look, which is what a phone gets: no reflection to read, a
 // colour and a few sums. Its shadow is as dark as the high look's, or turning the
 // graphics down would be a way to see in it.
-const PLAIN_SUN_PARS = `uniform float uReach, uLift, uPlate, uDusk; uniform vec3 uNear, uNearAt, uSunAt, uDay; varying vec3 vShineP;\n`
+const PLAIN_SUN_PARS = `uniform float uReach, uLift, uPlate, uDusk, uFar; uniform vec3 uNear, uNearAt, uSunAt, uDay; varying vec3 vShineP;\n`
 const PLAIN_SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
       {
         vec3 to = cameraPosition - vShineP, N = normalize(to);
@@ -460,6 +460,7 @@ const PLAIN_SUN = `vec3 outgoingLight = reflectedLight.indirectDiffuse;
 ${DARK}        dark += mix(mix(vec3(0.24, 0.26, 0.55), vec3(0.25, 0.27, 0.33), 0.85 * uPlate), paint / (top + 0.05), 0.5 * dyed) * 0.11;
         outgoingLight = mix(dark * uDusk, paint * (0.90 + 0.50 * smoothstep(-0.45, 0.9, dot(N, uSunAt))) * mix(1.0, 0.84, uPlate) * uDay, uReach);
         outgoingLight += (paint + 0.05) * uNear * (0.35 + 0.65 * max(dot(N, uNearAt), 0.0));
+        outgoingLight *= 1.0 + uFar * smoothstep(5.0, 22.0, length(to)); // a mark to find across the room, as SHINE has it: BLOCKS's, and 0 elsewhere
         outgoingLight /= 1.0 + max(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)) - 0.55, 0.0) * 1.2;
       }`
 

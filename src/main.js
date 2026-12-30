@@ -112,8 +112,8 @@ scene.add(rim)
 // changes the light count, which would rebuild every lit shader (see the lamp below).
 const roomBackground = scene.background
 const nebulaSize = IS_MOBILE ? MOBILE_GRAPHICS.nebulaSize : undefined
-function applySky({ sky: s, station, backdrop }, { scene, hemi, key, rim } = rig) {
-  const air = station?.air
+function applySky({ sky: s, station, backdrop, air: laid }, { scene, hemi, key, rim } = rig) {
+  const air = station?.air ?? laid // BLOCKS on low has high's (hall-low.js)
   // DEEP's nebula is baked once, on the first map that shows it, and kept
   // (src/nebula.js). TORUS shows it through its windows, under room lights.
   const outside = s?.nebula ?? backdrop
@@ -182,8 +182,8 @@ const contactShadow = new THREE.Mesh(
 )
 contactShadow.visible = false
 scene.add(contactShadow)
-if (world.station) { // here, once every light is in the scene
-  await inTime(world.station.bake(renderer, arenaObjects))
+if (world.station || world.bake) { // here, once every light is in the scene
+  await inTime(world.station ? world.station.bake(renderer, arenaObjects) : world.bake(renderer))
   renderer.setRenderTarget(null)
 }
 // Where the next arena is built (src/ahead.js): the same lights, for the light
