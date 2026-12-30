@@ -17,6 +17,7 @@ import { dressLow as dressBarrel } from './barrel-low.js'
 import { dressLow as dressDock } from './dock-low.js'
 import { dressLow as dressQuarry } from './quarry-low.js'
 import { Laid, dressLow as dressWheel } from './station-low.js'
+import { LaidHall } from './hall-low.js'
 import { gets } from './core.js'
 import { FAN, SOURCES, STRIPS, E as END, falls } from './lamps.js'
 import { RIB, RIBS, SUN as MIRROR, W as BORE, through } from './slots.js'
@@ -93,7 +94,9 @@ export class World {
     this.open = false        // DEEP: no walls, and past the margin you are lost
     this.backdrop = null     // TORUS: the nebula's direction, seen through the windows
     this.station = null      // on the high look: what is drawn over the walls and the rocks (station.js, hall.js, quarry.js, yard.js, chamber.js, metro.js, barrel.js, dock.js)
-    this.carry = null        // CORNER, LANE and AIRLOCK on low: told each frame of the lamp you carry (metro-low.js, barrel-low.js, dock-low.js), which their unlit walls cannot see
+    this.carry = null        // CORNER, LANE, AIRLOCK, TORUS and BLOCKS on low: told each frame of the lamp you carry (metro-low.js, barrel-low.js, dock-low.js, station-low.js, hall-low.js), which their walls cannot see
+    this.bake = null         // BLOCKS on low: renderer -> the pieces that draw its light map, once it is built (hall-low.js)
+    this.air = null          // and the air high has there, for the bodies (main.js applySky)
     if (staged) return
     for (const _ of this.build());
     this.station?.wear()
@@ -124,7 +127,7 @@ export class World {
     this.scene.updateMatrixWorld(true)
     this._indexSurfaces()
     if (CFG.room === 'deep' && !this.station) yield* dressQuarry(this)
-    if (this._laid) yield* dressWheel(this, this._laid)
+    if (this._laid) yield* CFG.hall ? this._laid.dress() : dressWheel(this, this._laid)
     if (CFG.chamber) {
       this.shade = this._reactorShade()
       if (!this.station) yield* dressLow(this)
@@ -141,6 +144,7 @@ export class World {
       this.shade = this._dockShade()
       if (!this.station) yield* dressDock(this)
     }
+    else if (this._laid && CFG.hall) this.shade = new Shade({ blocks: [], day: [0.82, 0.82, 0.82], far: 1.3 }) // lit all over, as on high: a suit is a mark to find (hall-low.js)
     else if (this.strips) this.shade = new Shade({ strips: this.strips, level: shows, blocks: this.blocks, plate: 1, ...GFX_HIGH ? { day: [1.95, 1.95, 1.98], dusk: 1.85, lift: -0.45 } : { day: [1.65, 1.65, 1.69], dusk: 1.9, lift: -0.3 } }) // as pale a plate on both looks (station-low.js), but the suits are not drawn alike
     else if (this.blocks.length) {
       const [{ w, h }] = this.gates
@@ -267,7 +271,9 @@ export class World {
     if (CFG.room === 'lattice') return yield* this._lattice()
     if (CFG.barrel) this._starfield() // through its slots
     const st = this.station = !GFX_HIGH ? null : CFG.hall ? new Hall(this) : CFG.chamber ? new Chamber(this) : CFG.metro ? new Metro(this) : CFG.barrel ? new Barrel(this) : CFG.dock ? new Dock(this) : null
-    const mat = st ? st.hidden : roomMaterial()
+    const lay = st ?? (CFG.hall ? (this._laid = new LaidHall(this)) : null) // low lays high's hall too, and draws it its own way (hall-low.js)
+    // Drawn by the station, or on low by what dresses the room after (chamber-low.js, metro-low.js, barrel-low.js, dock-low.js).
+    const mat = lay ? lay.hidden : new THREE.MeshBasicMaterial({ visible: false })
 
     // One mesh per flat connected piece of wall, not per box face and not one
     // inverted box: a mesh is what you are standing on (player.host), what a
@@ -300,9 +306,8 @@ export class World {
       }
     }
 
-    if (st) yield* st.build(outline)
+    if (lay) yield* lay.build(outline)
     else if (CFG.chamber) for (const e of [-1, 1]) this._bars(outline.filter(([a, b]) => a.z === b.z && a.z * e > 0), 0.4, e < 0 ? CYAN : AMBER) // round each gate's wall, in its colour
-    else if (!CFG.metro && !CFG.barrel && !CFG.dock) this._neon(outline)
     // Team 0 is cyan, team 1 amber, on opposite walls. A list, so a map that is
     // not a cube can put them anywhere, and teams (spawns near your own gate,
     // via starsNear) read them from here rather than from the room's shape.
@@ -324,36 +329,8 @@ export class World {
         w: lane ? 18 : airlock ? 36 : 58, h: lane ? 12 : airlock ? 24 : 36,
       }))
     }
-    if (st) yield* st.gates(this.gates)
+    if (lay) yield* lay.gates(this.gates)
     else this._gates(this.gates)
-  }
-
-  /**
-   * Light strips down every edge of the room. Pure glow, unlit. Corner's are
-   * half the cube's 1.4 m: in a 28 m tube that read as beams, not edges, and
-   * on an arm mouth's rim three quarters of the bar stands out in the open, so
-   * a body crawled up to the rim had a slab of glow across the bottom of the
-   * view. One size per room, because where a thick seam bar met a thinner
-   * rim bar its end stuck out past the rim as a tick.
-   */
-  _neon(edges, color = CYAN, boost = 1) {
-    if (!edges.length) return
-    const T = CFG.room === 'corner' ? 0.7 : CFG.room === 'airlock' ? 0.9 : 1.4
-    const geo = new THREE.BoxGeometry(1, 1, 1)
-    const mat = neonMaterial(color, boost)
-    const mesh = new THREE.InstancedMesh(geo, mat, edges.length)
-    const pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4()
-    for (let i = 0; i < edges.length; i++) {
-      const [a, b] = edges[i]
-      pos.copy(a).add(b).multiplyScalar(0.5)
-      scl.set(Math.abs(b.x - a.x) || T, Math.abs(b.y - a.y) || T, Math.abs(b.z - a.z) || T)
-      m.compose(pos, q, scl)
-      mesh.setMatrixAt(i, m)
-    }
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.frustumCulled = false
-    mesh.userData.neon = true
-    this.scene.add(mesh)
   }
 
   /**
@@ -815,13 +792,14 @@ export class World {
       placed.push({ p, r })
       const geo = cubeGeometry(r, turn, tint, rng)
 
-      const mesh = new THREE.Mesh(geo, this.station?.hidden ?? rockMat)
+      const dressed = this.station ?? (CFG.hall ? this._laid : null)
+      const mesh = new THREE.Mesh(geo, dressed?.hidden ?? rockMat)
       mesh.position.copy(p)
       // An OUTER bound: spawn probes read it.
       mesh.userData.radius = r * Math.sqrt(3)
       mesh.userData.convex = true
 
-      if (this.station) this.station.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
+      if (dressed) dressed.stone(mesh, r, turn, tint) // before the next line: a block's number is how many came before it
       else if (CFG.room !== 'deep' && CFG.room !== 'torus') { // whose low looks draw their edges themselves (quarry-low.js, station-low.js)
         const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat)
         // Stood off by 0.4% — the edges lie exactly IN the surface, and at a
@@ -2188,8 +2166,8 @@ export function neonMaterial(hex, boost = 1) {
   return new THREE.MeshBasicMaterial({ color: c, fog: false, toneMapped: false })
 }
 
-/** The rooms' plating: navy panels whose seams glow. */
-function roomMaterial(emissive = CYAN, emissiveIntensity = 0.7) {
+/** LATTICE's girders on low: panels whose seams glow. */
+function roomMaterial(emissive, emissiveIntensity) {
   return new THREE.MeshStandardMaterial({
     map: panelTexture(),
     emissiveMap: seamTexture(),

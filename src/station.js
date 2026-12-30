@@ -26,6 +26,7 @@ const FAR = 999            // "no lit band here"
 export const PROBE = 256          // px to a face of a reflection
 const HOT = 5              // how much brighter the neon is in a reflection than on the screen
 export const PROUD = 0.05         // m a rail or a frame stands off the wall
+export const MOTES = 420          // the dust's, each dealt four numbers
 const _c = new THREE.Color()
 const pick = (rng, list) => list[(rng() * list.length) | 0]
 
@@ -267,7 +268,7 @@ export class Station {
 
   /** A few hundred motes in a box that goes with you, drifting, seen only near by. */
   _dust() {
-    const n = 420, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
+    const n = MOTES, rng = this.rng, at = new Float32Array(n * 3), seed = new Float32Array(n)
     for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) at[i * 3 + j] = rng(); seed[i] = rng() }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(at, 3))

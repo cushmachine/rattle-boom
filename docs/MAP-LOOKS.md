@@ -1,6 +1,6 @@
 # Dressing a map: what we have learned
 
-Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. All eight maps are done.
+Read this before giving a map its high look, or changing one that has it. How each is built is in [ARCHITECTURE.md](ARCHITECTURE.md) under Graphics levels; this is what worked, what was sent back, and why. All eight maps have both looks.
 
 ## Checklist
 
@@ -109,6 +109,7 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - **Calm the surface before touching the suit.** Clutter hides a pilot more than darkness does. Then a step of hue parts a shaded suit from plate without making it brighter. If a sunlit suit burns out, look at its reflection before its paint, and when low's surfaces get paler, look again at every lamp near them.
 - **A lit pilot is easy, a dark one on a sunlit surface is not.** Their brightness is the same by design, so past 20 m that one stays near 1.3 on LATTICE. Up close it must not: `lift` in `src/shade.js` is there for a map with paler surfaces. Not too much of it, or your own suit no longer goes dark enough to tell you that you are hidden: `tools/suits-check.mjs` has the limit.
 - **The sun that lights pilots is one sun, on both looks**, even where low draws another.
+- **Where a suit is a mark to find, low must find it as high does.** BLOCKS's `SHINE` brightens a suit from 5 m to 22 m; a plain suit against low's walls, once they were as pale as high's, was 0.7 of high's contrast at 40 m. A `Shade` lit all over, with `far` (`PLAIN_SUN`), brought the same spots to within a third of high, most of them within a tenth. (BLOCKS)
 
 ## Building it
 
@@ -153,7 +154,11 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - Fillets stand in the light as well: they cut the corners off what comes through a hole. (AIRLOCK)
 - A dark pane is dark in the walls' reflections too: on TORUS and BLOCKS a few walls by a gate changed with it (under 1% of what is on screen by more than 4 of 255). Hide what you changed and shoot again to say nothing else did.
 - Leave what a seed deals out of the reflection, or a suit is another shade on every seed. (AIRLOCK)
-- A low look can be laid by high's own code: TORUS's `Laid` is a `Wheel` with its own `_finish`, so the same modules, numbers and fittings are in the same places with nothing written twice, and high's attributes carry its light's numbers. BLOCKS's `Hall` is a `Station` too: start there, with its light map drawn once. (TORUS)
+- A low look can be laid by high's own code: TORUS's `Laid` is a `Wheel` with its own `_finish`, so the same modules, numbers and fittings are in the same places with nothing written twice, and high's attributes carry its light's numbers. BLOCKS's `LaidHall` is a `Hall` the same way. (TORUS, BLOCKS)
+- A subclass that leaves something out must still draw its numbers: BLOCKS's low draws the dust's and shows none, or every block's paint after it would be dealt another way. (BLOCKS)
+- A light map high draws on the card can be drawn on low too, once, through the slices: a quarter of a wall at a time under a scissor, a fence before the next, and no second target for bumps low does not have (`Hall._map`, `slowly`). (BLOCKS)
+- What high's reflections give a pale room is mostly an even fill of it, but a face turned to a gate takes the gate's colour, concrete as well as metal, and more at a slant: without that low's blocks were all one grey, where high's are warm at amber's end and cold at cyan's (`ROOM`, `GATES` in hall-low.js). (BLOCKS)
+- What never moves goes into one mesh with whatever wears its material: BLOCKS's blocks went in with the walls, 42 meshes to none of their own, and the blocks are drawn before the walls behind them. (BLOCKS)
 - A plate pattern worked out in the shader (packing, hashes, a dozen marks a plate) cost 1 ms a frame at DPR 2 on TORUS, more than all of AIRLOCK's low. High's own drawing on one 1024 px texture, its relief baked into the colour, read once a pixel, cost less than the old bare walls. Measure the walls alone (hide them) before guessing where the time goes. (TORUS)
 - What high's polish gives back of a room lit by coloured neon is mostly a fill of that colour: without it low's plate was the right level and grey. More of it where the bars are all near (a spoke). (TORUS)
 - When low's plate came to high's, low's `dusk` came to high's too (1.1 to 1.9 against 1.85): set the walls first and the pilots after. (TORUS)
@@ -172,8 +177,9 @@ Every line here was found by a blind playtest or a review, on a map we thought w
 - On AIRLOCK a pilot in shadow against a lit wall or a lit corridor is 1.2 to 1.5 by brightness, told from it by hue: blue-grey on green. And its beams in the air run on through the shadows of the cargo, all but the block before each gate: there is no time left in the frame for more.
 - DEEP on low: the rock is smooth through an 8x scope, with none of high's cracks, veins or strata; its nebula is the old one, rosier than high's violet (shared with TORUS, both looks, and LATTICE's low, and baked once); and the planet is a lit ball with banded paint, blurred close up through the scope. Where high's light map lets about a quarter of the sun into a cast shadow that a pilot's `Shade` calls dark, low is dark with the pilot.
 - TORUS on low: no reflections, so none of the cyan streaks high's polished plate has along the bars; no glass in the windows; the stones are World's square cubes in World's grain, with none of high's broken edges or cracks; the paint is half high's size, soft at the cheek but for the joints and the numbers.
+- BLOCKS on low: no reflections, so none of the cyan and amber glints high's steel catches along the blocks' edges, and the plate's brightest is not as bright as high's polish makes it; the paint is half high's size, soft at the cheek but for the joints and the numbers; the concrete's grain is World's, calmer than high's cast texture; the guns still wear World's painted room, dark with neon edges, for their reflection.
 - A camera backed into a corner can come out through the wall behind it, and shows black beyond: the boom is measured from above the body and hung from its middle (`src/camera.js`). Seen on BIG STAR, on every closed map.
 
 ## To carry back
 
-- **BLOCKS still treats a suit as a mark to find** (`SHINE` in `src/model.js`), and was left so on purpose. Its light map summed at 1,500 places a seed: nine in ten have within 2.3 to 6.3 of a median of 3.8, and none is dark. A pilot lit by it is 4 to 6 against the wall in the darkest seventh of the room, so nobody is hidden and far ones are a little harder to see. Made darker than the room they do hide (1.4 to 2), but nothing in the room says where. Its lamps are not mirrored either (31 floodlights in cyan's half, 21 in amber's), and low has none.
+- **BLOCKS still treats a suit as a mark to find** (`SHINE` in `src/model.js`), and was left so on purpose. Its light map summed at 1,500 places a seed: nine in ten have within 2.3 to 6.3 of a median of 3.8, and none is dark. A pilot lit by it is 4 to 6 against the wall in the darkest seventh of the room, so nobody is hidden and far ones are a little harder to see. Made darker than the room they do hide (1.4 to 2), but nothing in the room says where. Its lamps are not mirrored either (31 floodlights in cyan's half, 21 in amber's), and low draws high's own light map, so it is as uneven, and no more: a pilot against what is behind them is 3.0 in cyan's half and 2.8 in amber's on low, 3.05 and 2.9 on high (median of 360 each, three seeds, both teams, 10 to 40 m).

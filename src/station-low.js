@@ -115,11 +115,14 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-/** High's paint at half its size, with its relief put in: lit from up the sheet, dark in what is sunk. In pieces, as World.build is. */
-function* paint() {
+/**
+ * High's paint (`art`, station-art.js) at half its size, with its relief put in: lit from up the sheet, dark in what is
+ * sunk. In pieces, as World.build is. `put(c, i, k, h)` writes px i of the colour, k being how much the relief makes it.
+ */
+export function* paint(art, put = (c, i, k) => { for (let j = 0; j < 3; j++) c[i * 4 + j] = Math.min(255, c[i * 4 + j] * k) }) {
   const p = new Pen(SIZE)
   for (const g of [p.h, p.c]) g.scale(SIZE / N, SIZE / N)
-  WHEEL_ART.kit(p)
+  art.kit(p)
   yield
   const h = p.h.getImageData(0, 0, SIZE, SIZE).data, im = p.c.getImageData(0, 0, SIZE, SIZE), c = im.data, R = 6, L = SIZE - 1
   // What is round each px, a box 2R + 1 across, two ways: what is lower than that is in a recess.
@@ -128,11 +131,16 @@ function* paint() {
   yield
   for (let y = 0; y < SIZE; y++) { let s = 0; for (let x = -R; x <= R; x++) s += H[y * SIZE + Math.min(L, Math.max(0, x))]; for (let x = 0; x < SIZE; x++) { row[y * SIZE + x] = s; s += H[y * SIZE + Math.min(L, x + R + 1)] - H[y * SIZE + Math.max(0, x - R)] } }
   yield
-  for (let x = 0; x < SIZE; x++) { let s = 0; for (let y = -R; y <= R; y++) s += row[Math.min(L, Math.max(0, y)) * SIZE + x]; for (let y = 0; y < SIZE; y++) { round[y * SIZE + x] = s / (2 * R + 1) ** 2; s += row[Math.min(L, y + R + 1) * SIZE + x] - row[Math.max(0, y - R) * SIZE + x] } }
+  for (let x = 0; x < SIZE; x++) {
+    let s = 0
+    for (let y = -R; y <= R; y++) s += row[Math.min(L, Math.max(0, y)) * SIZE + x]
+    for (let y = 0; y < SIZE; y++) { round[y * SIZE + x] = s / (2 * R + 1) ** 2; s += row[Math.min(L, y + R + 1) * SIZE + x] - row[Math.max(0, y - R) * SIZE + x] }
+    if (x % 256 === 255) yield
+  }
   for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
     const i = y * SIZE + x, up = H[Math.max(0, y - 1) * SIZE + Math.max(0, x - 1)] - H[Math.min(L, y + 1) * SIZE + Math.min(L, x + 1)]
     const k = Math.max(0.25, Math.min(2, 1 + up * 0.012)) * Math.max(0.55, 1 - Math.max(0, round[i] - H[i]) * 0.007)
-    for (let j = 0; j < 3; j++) c[i * 4 + j] = Math.min(255, c[i * 4 + j] * k)
+    put(c, i, k, h)
     if (x === L && y % 256 === 255) yield
   }
   p.c.putImageData(im, 0, 0)
@@ -153,7 +161,7 @@ export class Laid extends Wheel {
       uGate: { value: this.world.gates.map(g => new THREE.Color(g.color).lerp(white, 0.2).multiplyScalar(150)) }, uGateAt: { value: this.world.gates.map(g => g.pos.clone().addScaledVector(g.normal, 5 - 0.8)) },
       uCarry: { value: new THREE.Vector4() },
     }
-    const kit = yield* paint(), wall = WALL(d)
+    const kit = yield* paint(WHEEL_ART), wall = WALL(d)
     const make = (i, map, paints = false) => {
       const p = this.probes[i]
       return Object.assign(new THREE.ShaderMaterial({
